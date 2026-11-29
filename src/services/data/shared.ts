@@ -219,6 +219,14 @@ export function normalizeUserProfile(
     notificationPreferences: raw.notificationPreferences
       ? normalizeNotificationPreferences(raw.notificationPreferences)
       : undefined,
+    sessionNonce:
+      typeof raw.sessionNonce === 'string' && raw.sessionNonce.trim().length > 0
+        ? raw.sessionNonce.trim().slice(0, 80)
+        : undefined,
+    sessionsRevokedAt:
+      typeof raw.sessionsRevokedAt === 'string' && raw.sessionsRevokedAt.trim().length > 0
+        ? raw.sessionsRevokedAt.trim().slice(0, 64)
+        : undefined,
     createdAt: raw.createdAt || now,
     updatedAt: raw.updatedAt || now
   });

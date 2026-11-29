@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Plus,
   Trash2,
@@ -12,7 +12,9 @@ import {
   Loader2,
   FileText,
   Image as ImageIcon,
-  Pencil
+  Pencil,
+  ClipboardPaste,
+  X
 } from 'lucide-react';
 import {
   UserProfile,
@@ -39,6 +41,11 @@ import {
   formatFileSize
 } from '../../utils/pdfUtils';
 import { EditDailyReportModal } from './EditDailyReportModal';
+import {
+  parseExcelSubmittalRows,
+  parseTsvMatrix,
+  isSubmittalRowEmpty
+} from '../../utils/excelPasteUtils';
 
 interface Props {
   currentUser: UserProfile;
@@ -107,6 +114,38 @@ export const DailyReportForm: React.FC<Props> = ({
   const [validationError, setValidationError] = useState<string | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState<boolean>(false);
   const [editSuccessMsg, setEditSuccessMsg] = useState<string | null>(null);
+
+  // Excel paste modal & feedback state
+  const [pasteModalTarget, setPasteModalTarget] = useState<'submitted' | 'received' | null>(null);
+  const [pasteRawText, setPasteRawText] = useState<string>('');
+  const [pasteMode, setPasteMode] = useState<'append' | 'replace'>('append');
+  const [pasteClipboardError, setPasteClipboardError] = useState<string | null>(null);
+  const [pasteFeedback, setPasteFeedback] = useState<{
+    target: 'submitted' | 'received';
+    count: number;
+  } | null>(null);
+  const pasteFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (pasteFeedbackTimerRef.current) {
+        clearTimeout(pasteFeedbackTimerRef.current);
+      }
+    };
+  }, []);
+
+  const parsedModalPreview = useMemo(() => {
+    if (!pasteModalTarget || !pasteRawText.trim()) return [];
+    const defaultStatus: SubmittalStatusCode = pasteModalTarget === 'submitted' ? 'W' : 'A';
+    const prefix: 'sub' | 'rec' = pasteModalTarget === 'submitted' ? 'sub' : 'rec';
+    return parseExcelSubmittalRows(pasteRawText, defaultStatus, prefix);
+  }, [pasteModalTarget, pasteRawText]);
+
+  const targetHasExistingRows = useMemo(() => {
+    if (!pasteModalTarget) return false;
+    const rows = pasteModalTarget === 'submitted' ? submittedWorks : receivedWorks;
+    return rows.some((r) => !isSubmittalRowEmpty(r));
+  }, [pasteModalTarget, submittedWorks, receivedWorks]);
 
   const allReports = reports ?? dataService.getReports();
   const existingReportForDate = allReports.find(
@@ -221,6 +260,134 @@ export const DailyReportForm: React.FC<Props> = ({
       const filtered = prev.filter((_, i) => i !== index);
       return filtered.map((item, idx) => ({ ...item, rowNumber: idx + 1 }));
     });
+  };
+
+  // Excel paste helpers (Submitted Works & Received Works)
+  const triggerPasteFeedback = (target: 'submitted' | 'received', count: number) => {
+    if (pasteFeedbackTimerRef.current) {
+      clearTimeout(pasteFeedbackTimerRef.current);
+    }
+    setPasteFeedback({ target, count });
+    pasteFeedbackTimerRef.current = setTimeout(() => {
+      setPasteFeedback(null);
+    }, 4500);
+  };
+
+  const applyPastedRows = (
+    target: 'submitted' | 'received',
+    incomingRows: SubmittalItem[],
+    mode: 'append' | 'replace'
+  ) => {
+    if (incomingRows.length === 0) return;
+    const setter = target === 'submitted' ? setSubmittedWorks : setReceivedWorks;
+
+    setter((prev) => {
+      const baseRows =
+        mode === 'replace' ? [] : prev.filter((item) => !isSubmittalRowEmpty(item));
+      return [...baseRows, ...incomingRows].map((item, idx) => ({
+        ...item,
+        rowNumber: idx + 1
+      }));
+    });
+
+    triggerPasteFeedback(target, incomingRows.length);
+  };
+
+  const handleOpenPasteModal = (target: 'submitted' | 'received') => {
+    setPasteModalTarget(target);
+    setPasteRawText('');
+    setPasteMode('append');
+    setPasteClipboardError(null);
+  };
+
+  const handleReadClipboardIntoModal = async () => {
+    setPasteClipboardError(null);
+    try {
+      if (!navigator.clipboard || !navigator.clipboard.readText) {
+        setPasteClipboardError('المتصفح لا يدعم القراءة المباشرة من الحافظة. اضغط Ctrl + V داخل المربع أدناه.');
+        return;
+      }
+      const text = await navigator.clipboard.readText();
+      if (!text.trim()) {
+        setPasteClipboardError('الحافظة فارغة حالياً. انسخ الصفوف من شيت الإكسيل أولاً.');
+        return;
+      }
+      setPasteRawText(text);
+    } catch {
+      setPasteClipboardError('تعذّر قراءة الحافظة تلقائياً. اضغط داخل المربع أدناه ثم اضغط Ctrl + V.');
+    }
+  };
+
+  const handleConfirmPasteModal = () => {
+    if (!pasteModalTarget || parsedModalPreview.length === 0) return;
+    applyPastedRows(pasteModalTarget, parsedModalPreview, pasteMode);
+    setPasteModalTarget(null);
+    setPasteRawText('');
+    setPasteClipboardError(null);
+  };
+
+  const handleDirectTablePaste = (
+    e: React.ClipboardEvent<HTMLInputElement>,
+    target: 'submitted' | 'received',
+    rowIndex: number,
+    column: 'itemDescription' | 'submittalNumber'
+  ) => {
+    const text = e.clipboardData.getData('text/plain');
+    if (!text) return;
+
+    const hasTabs = text.includes('\t');
+    const hasNewlines = /[\r\n]/.test(text.trim());
+
+    // Normal single-cell paste: let browser handle it untouched
+    if (!hasTabs && !hasNewlines) return;
+
+    const defaultStatus: SubmittalStatusCode = target === 'submitted' ? 'W' : 'A';
+    const prefix: 'sub' | 'rec' = target === 'submitted' ? 'sub' : 'rec';
+    const setter = target === 'submitted' ? setSubmittedWorks : setReceivedWorks;
+
+    if (hasTabs) {
+      const parsed = parseExcelSubmittalRows(text, defaultStatus, prefix);
+      if (parsed.length === 0) return;
+
+      e.preventDefault();
+      setter((prev) => {
+        const currentIsEmpty = prev[rowIndex] ? isSubmittalRowEmpty(prev[rowIndex]) : false;
+        const nextRows = currentIsEmpty
+          ? [...prev.slice(0, rowIndex), ...parsed, ...prev.slice(rowIndex + 1)]
+          : [...prev.slice(0, rowIndex + 1), ...parsed, ...prev.slice(rowIndex + 1)];
+        return nextRows.map((item, idx) => ({ ...item, rowNumber: idx + 1 }));
+      });
+      triggerPasteFeedback(target, parsed.length);
+      return;
+    }
+
+    // Multi-line single-column paste: fill down the active column
+    const matrix = parseTsvMatrix(text);
+    const values = matrix.map((r) => (r[0] || '').trim()).filter(Boolean);
+    if (values.length <= 1) return;
+
+    e.preventDefault();
+    const stamp = Date.now().toString(36);
+    setter((prev) => {
+      const next = [...prev];
+      values.forEach((val, offset) => {
+        const targetIdx = rowIndex + offset;
+        if (targetIdx < next.length) {
+          next[targetIdx] = { ...next[targetIdx], [column]: val };
+        } else {
+          next.push({
+            id: `${prefix}-col-${stamp}-${offset}-${Math.random().toString(36).substring(2, 5)}`,
+            rowNumber: next.length + 1,
+            itemDescription: column === 'itemDescription' ? val : '',
+            submittalNumber: column === 'submittalNumber' ? val : '',
+            rev: 0,
+            status: defaultStatus
+          });
+        }
+      });
+      return next.map((item, idx) => ({ ...item, rowNumber: idx + 1 }));
+    });
+    triggerPasteFeedback(target, values.length);
   };
 
   // Real attachment handler (validates <= 5 files & <= 5MB each, compresses images)
@@ -557,7 +724,7 @@ export const DailyReportForm: React.FC<Props> = ({
             TABLE 1: الأعمال المقدمة (Submitted Works)
             ========================================================================= */}
         <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="w-3 h-3 rounded-full bg-blue-600" />
               <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
@@ -567,15 +734,33 @@ export const DailyReportForm: React.FC<Props> = ({
                 {submittedWorks.length}
               </span>
             </div>
-            <button
-              type="button"
-              onClick={addSubmittedRow}
-              className="text-xs sm:text-sm px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"
-            >
-              <Plus className="w-4 h-4" />
-              <span>إضافة سطر</span>
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleOpenPasteModal('submitted')}
+                className="text-xs sm:text-sm px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/70 dark:hover:bg-blue-900/70 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
+                title="نسخ ولصق عدة صفوف مرة واحدة من شيت إكسيل"
+              >
+                <ClipboardPaste className="w-4 h-4" />
+                <span>لصق من إكسيل</span>
+              </button>
+              <button
+                type="button"
+                onClick={addSubmittedRow}
+                className="text-xs sm:text-sm px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"
+              >
+                <Plus className="w-4 h-4" />
+                <span>إضافة سطر</span>
+              </button>
+            </div>
           </div>
+
+          {pasteFeedback?.target === 'submitted' && (
+            <div className="px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs font-semibold flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <span>تم لصق {pasteFeedback.count} بند في الأعمال المقدمة بنجاح.</span>
+            </div>
+          )}
 
           {/* Table Container */}
           <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
@@ -610,6 +795,7 @@ export const DailyReportForm: React.FC<Props> = ({
                         placeholder="مثال: Columns for hydrotherapy (أعمدة مبنى العلاج المائي)"
                         value={row.itemDescription}
                         onChange={(e) => updateSubmittedRow(index, 'itemDescription', e.target.value)}
+                        onPaste={(e) => handleDirectTablePaste(e, 'submitted', index, 'itemDescription')}
                         className="w-full px-2.5 py-1.5 text-xs sm:text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
                       />
                     </td>
@@ -621,6 +807,7 @@ export const DailyReportForm: React.FC<Props> = ({
                         placeholder="MAS_RAV_IR_STR_0055"
                         value={row.submittalNumber}
                         onChange={(e) => updateSubmittedRow(index, 'submittalNumber', e.target.value)}
+                        onPaste={(e) => handleDirectTablePaste(e, 'submitted', index, 'submittalNumber')}
                         className="w-full px-2.5 py-1.5 text-xs sm:text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white font-submittal font-mono text-left tracking-wide"
                       />
                     </td>
@@ -686,7 +873,7 @@ export const DailyReportForm: React.FC<Props> = ({
             TABLE 2: الأعمال المستلمة (Received Works)
             ========================================================================= */}
         <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="w-3 h-3 rounded-full bg-emerald-600" />
               <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
@@ -696,15 +883,33 @@ export const DailyReportForm: React.FC<Props> = ({
                 {receivedWorks.length}
               </span>
             </div>
-            <button
-              type="button"
-              onClick={addReceivedRow}
-              className="text-xs sm:text-sm px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"
-            >
-              <Plus className="w-4 h-4" />
-              <span>إضافة سطر</span>
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleOpenPasteModal('received')}
+                className="text-xs sm:text-sm px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/70 dark:hover:bg-emerald-900/70 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
+                title="نسخ ولصق عدة صفوف مرة واحدة من شيت إكسيل"
+              >
+                <ClipboardPaste className="w-4 h-4" />
+                <span>لصق من إكسيل</span>
+              </button>
+              <button
+                type="button"
+                onClick={addReceivedRow}
+                className="text-xs sm:text-sm px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"
+              >
+                <Plus className="w-4 h-4" />
+                <span>إضافة سطر</span>
+              </button>
+            </div>
           </div>
+
+          {pasteFeedback?.target === 'received' && (
+            <div className="px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs font-semibold flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <span>تم لصق {pasteFeedback.count} بند في الأعمال المستلمة بنجاح.</span>
+            </div>
+          )}
 
           {/* Table Container */}
           <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
@@ -739,6 +944,7 @@ export const DailyReportForm: React.FC<Props> = ({
                         placeholder="مثال: Columns for hydrotherapy (أعمدة مبنى العلاج المائي)"
                         value={row.itemDescription}
                         onChange={(e) => updateReceivedRow(index, 'itemDescription', e.target.value)}
+                        onPaste={(e) => handleDirectTablePaste(e, 'received', index, 'itemDescription')}
                         className="w-full px-2.5 py-1.5 text-xs sm:text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none dark:text-white"
                       />
                     </td>
@@ -750,6 +956,7 @@ export const DailyReportForm: React.FC<Props> = ({
                         placeholder="MAS_RAV_SD_STR_0055"
                         value={row.submittalNumber}
                         onChange={(e) => updateReceivedRow(index, 'submittalNumber', e.target.value)}
+                        onPaste={(e) => handleDirectTablePaste(e, 'received', index, 'submittalNumber')}
                         className="w-full px-2.5 py-1.5 text-xs sm:text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none dark:text-white font-submittal font-mono text-left tracking-wide"
                       />
                     </td>
@@ -994,6 +1201,232 @@ export const DailyReportForm: React.FC<Props> = ({
           )}
         </div>
       </form>
+
+      {pasteModalTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+          onClick={() => setPasteModalTarget(null)}
+        >
+          <div
+            className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-slate-200 dark:border-slate-800">
+              <div className="flex items-center gap-2.5">
+                <div
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                    pasteModalTarget === 'submitted'
+                      ? 'bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300'
+                      : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                  }`}
+                >
+                  <ClipboardPaste className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+                    لصق بنود من إكسيل —{' '}
+                    {pasteModalTarget === 'submitted' ? 'الأعمال المقدمة' : 'الأعمال المستلمة'}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    انسخ الصفوف من Excel ثم اضغط Ctrl + V في المربع أدناه
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPasteModalTarget(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                aria-label="إغلاق"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-4 sm:p-6 space-y-4 overflow-y-auto">
+              {/* Expected Order Hint */}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2.5 text-slate-700 dark:text-slate-300">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-bold">ترتيب الأعمدة:</span>
+                  <span className="px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold">
+                    1. البند
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold">
+                    2. رقم التقديم
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold">
+                    3. REV
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold">
+                    4. الموقف (W / A / B / C / D)
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleReadClipboardIntoModal}
+                    className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 font-semibold transition-colors cursor-pointer flex items-center gap-1"
+                  >
+                    <ClipboardPaste className="w-3.5 h-3.5" />
+                    <span>لصق من الحافظة</span>
+                  </button>
+                  {pasteRawText && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPasteRawText('');
+                        setPasteClipboardError(null);
+                      }}
+                      className="px-2 py-1 rounded-lg text-slate-500 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400 font-semibold cursor-pointer"
+                    >
+                      مسح
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {pasteClipboardError && (
+                <div className="px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-xs font-semibold flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{pasteClipboardError}</span>
+                </div>
+              )}
+
+              {/* Paste Textarea */}
+              <div>
+                <textarea
+                  autoFocus
+                  rows={5}
+                  value={pasteRawText}
+                  onChange={(e) => {
+                    setPasteRawText(e.target.value);
+                    if (pasteClipboardError) setPasteClipboardError(null);
+                  }}
+                  placeholder={
+                    'اضغط Ctrl + V هنا للصق الصفوف المنسوخة من شيت الإكسيل...\nمثال:\nColumns for hydrotherapy\tMAS_RAV_IR_STR_0055\t0\tW'
+                  }
+                  className="w-full p-3 text-xs sm:text-sm font-mono bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
+                />
+              </div>
+
+              {/* Insertion Mode Toggle (only if table already has non-empty items) */}
+              {targetHasExistingRows && (
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <span className="font-bold text-slate-700 dark:text-slate-300">طريقة الإدراج:</span>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-700 dark:text-slate-300">
+                    <input
+                      type="radio"
+                      name="excel-paste-mode"
+                      checked={pasteMode === 'append'}
+                      onChange={() => setPasteMode('append')}
+                      className="accent-blue-600"
+                    />
+                    <span>إضافة أسفل البنود الحالية</span>
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-700 dark:text-slate-300">
+                    <input
+                      type="radio"
+                      name="excel-paste-mode"
+                      checked={pasteMode === 'replace'}
+                      onChange={() => setPasteMode('replace')}
+                      className="accent-blue-600"
+                    />
+                    <span>استبدال البنود الحالية بالكامل</span>
+                  </label>
+                </div>
+              )}
+
+              {/* Live Preview Table */}
+              {parsedModalPreview.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-slate-700 dark:text-slate-300">
+                      معاينة البنود المستخرجة
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 font-bold">
+                      {parsedModalPreview.length} بند جاهز للإدراج
+                    </span>
+                  </div>
+                  <div className="max-h-52 overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
+                    <table className="w-full text-right border-collapse text-xs">
+                      <thead className="sticky top-0 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">
+                        <tr>
+                          <th className="py-2 px-2.5 w-10 text-center">م</th>
+                          <th className="py-2 px-2.5">البند</th>
+                          <th className="py-2 px-2.5 text-left">رقم التقديم</th>
+                          <th className="py-2 px-2.5 w-14 text-center">REV</th>
+                          <th className="py-2 px-2.5 w-24 text-center">الموقف</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                        {parsedModalPreview.map((item) => (
+                          <tr
+                            key={item.id}
+                            className="bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800/50"
+                          >
+                            <td className="py-1.5 px-2.5 text-center font-mono text-slate-500">
+                              {item.rowNumber}
+                            </td>
+                            <td className="py-1.5 px-2.5 text-slate-800 dark:text-slate-200 max-w-[240px] truncate">
+                              {item.itemDescription || (
+                                <span className="text-slate-400 italic">بدون وصف</span>
+                              )}
+                            </td>
+                            <td className="py-1.5 px-2.5 text-left font-mono text-slate-800 dark:text-slate-200" dir="ltr">
+                              {item.submittalNumber || (
+                                <span className="text-amber-600 dark:text-amber-400">—</span>
+                              )}
+                            </td>
+                            <td className="py-1.5 px-2.5 text-center font-mono text-slate-700 dark:text-slate-300">
+                              {item.rev}
+                            </td>
+                            <td className="py-1.5 px-2.5 text-center">
+                              <span
+                                className={`inline-block px-2 py-0.5 rounded-md border font-bold ${
+                                  SUBMITTAL_STATUS_CONFIG[item.status]?.badgeClass || ''
+                                }`}
+                              >
+                                {item.status}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Modal Footer */}
+            <div className="flex items-center justify-end gap-2 px-4 sm:px-6 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80">
+              <button
+                type="button"
+                onClick={() => setPasteModalTarget(null)}
+                className="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                disabled={parsedModalPreview.length === 0}
+                onClick={handleConfirmPasteModal}
+                className={`px-5 py-2 rounded-xl text-xs sm:text-sm font-bold text-white transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                  pasteModalTarget === 'submitted'
+                    ? 'bg-blue-600 hover:bg-blue-700'
+                    : 'bg-emerald-600 hover:bg-emerald-700'
+                }`}
+              >
+                <ClipboardPaste className="w-4 h-4" />
+                <span>
+                  إدراج {parsedModalPreview.length > 0 ? `(${parsedModalPreview.length} بند)` : 'البنود'}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {isEditModalOpen && existingReportForDate && (
         <EditDailyReportModal

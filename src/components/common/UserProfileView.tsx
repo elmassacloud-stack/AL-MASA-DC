@@ -17,7 +17,9 @@ import {
   ShieldCheck,
   Building2,
   UserCheck,
-  Info
+  Info,
+  MonitorSmartphone,
+  LogOut
 } from 'lucide-react';
 import { UserProfile, Project } from '../../types';
 import { dataService, formatFirestoreError } from '../../services/dataService';
@@ -130,6 +132,14 @@ export const UserProfileView: React.FC<Props> = ({ currentUser, projects }) => {
   const [showConfirmPassword, setShowConfirmPassword] = useState<boolean>(false);
   const [isSavingPassword, setIsSavingPassword] = useState<boolean>(false);
   const [passwordFeedback, setPasswordFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
+  // Sign out other devices state
+  const [showSignOutOthersConfirm, setShowSignOutOthersConfirm] = useState<boolean>(false);
+  const [isSigningOutOthers, setIsSigningOutOthers] = useState<boolean>(false);
+  const [sessionsFeedback, setSessionsFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
   } | null>(null);
@@ -353,6 +363,46 @@ export const UserProfileView: React.FC<Props> = ({ currentUser, projects }) => {
       setIsSavingPassword(false);
     }
   };
+
+  const handleSignOutOtherDevices = async () => {
+    setSessionsFeedback(null);
+    setIsSigningOutOthers(true);
+    try {
+      await dataService.signOutOtherDevices();
+      setShowSignOutOthersConfirm(false);
+      setSessionsFeedback({
+        type: 'success',
+        text: 'تم تسجيل الخروج من جميع الأجهزة الأخرى بنجاح. حسابك لا يزال مفتوحاً على هذا الجهاز فقط.'
+      });
+    } catch (err) {
+      setSessionsFeedback({
+        type: 'error',
+        text: formatProfileError(
+          err,
+          'تعذر تسجيل الخروج من الأجهزة الأخرى. يرجى المحاولة مرة أخرى.'
+        )
+      });
+    } finally {
+      setIsSigningOutOthers(false);
+    }
+  };
+
+  const formattedLastSessionRevoke = (() => {
+    if (!currentUser.sessionsRevokedAt) return null;
+    const dt = new Date(currentUser.sessionsRevokedAt);
+    if (Number.isNaN(dt.getTime())) return null;
+    try {
+      return dt.toLocaleString('ar-EG', {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+    } catch {
+      return dt.toISOString();
+    }
+  })();
 
   // Password strength indicator
   const passwordStrength = (() => {
@@ -920,6 +970,105 @@ export const UserProfileView: React.FC<Props> = ({ currentUser, projects }) => {
           </button>
         </div>
       </form>
+
+      {/* Section 4: Session & Device Security */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
+        <div className="flex items-center gap-2.5 border-b border-slate-100 dark:border-slate-800 pb-3">
+          <div className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-950/70 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+            <MonitorSmartphone className="w-5 h-5" />
+          </div>
+          <div>
+            <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+              أمان الجلسات والأجهزة المتصلة
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              إنهاء تسجيل الدخول على أي جهاز قديم أو متصفح آخر مع إبقاء جهازك الحالي مفتوحاً
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-3.5 sm:p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/70">
+          <div className="space-y-1">
+            <p className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200">
+              هل نسيت حسابك مفتوحاً على جهاز آخر؟
+            </p>
+            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              سيتم إخراج حسابك فوراً من جميع الهواتف وأجهزة الكمبيوتر والمتصفحات الأخرى، بينما يظل هذا الجهاز متصلاً دون انقطاع.
+            </p>
+            {formattedLastSessionRevoke && (
+              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 pt-1">
+                آخر تسجيل خروج من الأجهزة الأخرى: <span className="font-bold">{formattedLastSessionRevoke}</span>
+              </p>
+            )}
+          </div>
+
+          {!showSignOutOthersConfirm && (
+            <button
+              type="button"
+              disabled={isSigningOutOthers}
+              onClick={() => {
+                setSessionsFeedback(null);
+                setShowSignOutOthersConfirm(true);
+              }}
+              className="w-full sm:w-auto px-5 h-11 rounded-xl bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm shadow-rose-600/20 transition-colors disabled:opacity-60 cursor-pointer shrink-0 touch-manipulation"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>تسجيل الخروج من جميع الأجهزة الأخرى</span>
+            </button>
+          )}
+        </div>
+
+        {showSignOutOthersConfirm && (
+          <div className="p-3.5 sm:p-4 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2 text-xs text-rose-800 dark:text-rose-200">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+              <span className="font-bold leading-relaxed">
+                تأكيد الإجراء: سيتم إنهاء الجلسة فوراً على كل الأجهزة الأخرى، وسيُطلب منها تسجيل الدخول مرة أخرى. هل تريد المتابعة؟
+              </span>
+            </div>
+            <div className="flex items-center justify-end gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={isSigningOutOthers}
+                onClick={() => setShowSignOutOthersConfirm(false)}
+                className="px-4 h-10 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-bold transition-colors disabled:opacity-60 cursor-pointer"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                disabled={isSigningOutOthers}
+                onClick={handleSignOutOtherDevices}
+                className="px-4 h-10 rounded-xl bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors disabled:opacity-60 cursor-pointer"
+              >
+                {isSigningOutOthers ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <LogOut className="w-4 h-4" />
+                )}
+                <span>تأكيد الخروج من الأجهزة الأخرى</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {sessionsFeedback && (
+          <div
+            className={`p-3 rounded-xl text-xs font-bold flex items-center gap-2 border ${
+              sessionsFeedback.type === 'success'
+                ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+                : 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300'
+            }`}
+          >
+            {sessionsFeedback.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 shrink-0" />
+            )}
+            <span>{sessionsFeedback.text}</span>
+          </div>
+        )}
+      </div>
     </div>
   );
 };

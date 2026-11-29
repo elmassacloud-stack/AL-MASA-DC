@@ -143,6 +143,14 @@ import * as usersDomain from './data/users';
 import * as notificationsDomain from './data/notifications';
 import * as deliverablesDomain from './data/deliverables';
 import * as excelLogsDomain from './data/excelLogs';
+import {
+  clearFreshDeviceLogin,
+  clearLocalDeviceSessionNonce,
+  consumeFreshDeviceLoginIfMatching,
+  generateSessionNonce,
+  getLocalDeviceSessionNonce,
+  setLocalDeviceSessionNonce
+} from '../utils/deviceSession';
 
 export type {
   CreateUserPayload,
@@ -177,6 +185,11 @@ class DataService {
   private attemptedAutoSyncKeys: Set<string> = new Set();
   private olderLoadedByCollection: Map<string, Map<string, unknown>> = new Map();
   private syncWindowCutoffIso: string | null = null;
+  private lastSessionRevocationReason:
+    | 'manual'
+    | 'disabled_or_deleted'
+    | 'signed_out_elsewhere'
+    | null = null;
 
   constructor() {
     this.ensureInitialized();
@@ -256,8 +269,47 @@ class DataService {
     this.notify();
   }
 
-  public clearSession() {
+  public consumeSessionRevocationReason():
+    | 'manual'
+    | 'disabled_or_deleted'
+    | 'signed_out_elsewhere'
+    | null {
+    const reason = this.lastSessionRevocationReason;
+    this.lastSessionRevocationReason = null;
+    return reason;
+  }
+
+  private verifyOrAdoptDeviceSession(profile: UserProfile): boolean {
+    const remoteNonce = profile.sessionNonce?.trim();
+    if (!remoteNonce) {
+      // No cross-device revocation has been triggered for this account yet
+      consumeFreshDeviceLoginIfMatching(profile.id, profile.email);
+      return true;
+    }
+
+    const localNonce = getLocalDeviceSessionNonce(profile.id);
+    if (localNonce === remoteNonce) {
+      consumeFreshDeviceLoginIfMatching(profile.id, profile.email);
+      return true;
+    }
+
+    // Allow and bind fresh interactive logins completed on this browser
+    if (consumeFreshDeviceLoginIfMatching(profile.id, profile.email)) {
+      setLocalDeviceSessionNonce(profile.id, remoteNonce);
+      return true;
+    }
+
+    return false;
+  }
+
+  public clearSession(
+    reason: 'manual' | 'disabled_or_deleted' | 'signed_out_elsewhere' = 'manual'
+  ) {
+    const activeUid = this.getCurrentUser()?.id;
+    this.lastSessionRevocationReason = reason;
     this.stopRealtimeSync();
+    clearLocalDeviceSessionNonce(activeUid);
+    clearFreshDeviceLogin();
     localStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
     localStorage.removeItem(STORAGE_KEYS.PROJECTS);
     localStorage.removeItem(STORAGE_KEYS.REPORTS);
@@ -305,6 +357,8 @@ class DataService {
         phone: cachedProfile?.phone || '',
         photoUrl: cachedProfile?.photoUrl || firebaseUser.photoURL || undefined,
         notificationPreferences: cachedProfile?.notificationPreferences,
+        sessionNonce: cachedProfile?.sessionNonce,
+        sessionsRevokedAt: cachedProfile?.sessionsRevokedAt,
         createdAt: cachedProfile?.createdAt || now,
         updatedAt: cachedProfile?.updatedAt || now
       };
@@ -315,6 +369,11 @@ class DataService {
             const remoteProfile = snap.exists()
               ? normalizeUserProfile(snap.data() as Partial<UserProfile>, uid, email)
               : null;
+
+            if (remoteProfile && !this.verifyOrAdoptDeviceSession(remoteProfile)) {
+              this.clearSession('signed_out_elsewhere');
+              return undefined;
+            }
 
             const mergedProfile: UserProfile = {
               id: uid,
@@ -334,6 +393,8 @@ class DataService {
               photoUrl: remoteProfile?.photoUrl ?? superProfile.photoUrl,
               notificationPreferences:
                 remoteProfile?.notificationPreferences ?? superProfile.notificationPreferences,
+              sessionNonce: remoteProfile?.sessionNonce ?? superProfile.sessionNonce,
+              sessionsRevokedAt: remoteProfile?.sessionsRevokedAt ?? superProfile.sessionsRevokedAt,
               createdAt: remoteProfile?.createdAt || superProfile.createdAt,
               updatedAt: remoteProfile?.updatedAt || superProfile.updatedAt
             };
@@ -400,6 +461,10 @@ class DataService {
 
     if (profile.status === 'disabled') {
       throw new Error('ACCOUNT_DISABLED');
+    }
+
+    if (!this.verifyOrAdoptDeviceSession(profile)) {
+      throw new Error('SESSION_REVOKED_REMOTE');
     }
 
     // Sync Firestore email for admins only (non-admin email changes are restricted to admins in firestore.rules)
@@ -650,6 +715,14 @@ class DataService {
             const active = this.getCurrentUser();
             const refreshedSelf = list.find((u) => u.id === user.id);
             if (active && refreshedSelf && refreshedSelf.id === active.id) {
+              if (!isSuperAdminEmail(refreshedSelf.email) && refreshedSelf.status === 'disabled') {
+                this.clearSession('disabled_or_deleted');
+                return;
+              }
+              if (!this.verifyOrAdoptDeviceSession(refreshedSelf)) {
+                this.clearSession('signed_out_elsewhere');
+                return;
+              }
               safeStorage.setJson(STORAGE_KEYS.CURRENT_USER, refreshedSelf);
             }
             this.notify();
@@ -665,7 +738,7 @@ class DataService {
         (snap) => {
           if (!snap.exists()) {
             // User deleted by admin
-            this.clearSession();
+            this.clearSession('disabled_or_deleted');
             return;
           }
           const updatedProfile = normalizeUserProfile(
@@ -674,7 +747,11 @@ class DataService {
             user.email
           );
           if (updatedProfile.status === 'disabled') {
-            this.clearSession();
+            this.clearSession('disabled_or_deleted');
+            return;
+          }
+          if (!this.verifyOrAdoptDeviceSession(updatedProfile)) {
+            this.clearSession('signed_out_elsewhere');
             return;
           }
           this.upsertLocalUser(updatedProfile);
@@ -3498,6 +3575,80 @@ class DataService {
 
     this.notify();
     return updatedUser;
+  }
+
+  /**
+   * Signs out all other devices/browsers for the currently logged-in user
+   * while keeping this device signed in.
+   */
+  public async signOutOtherDevices(): Promise<{ sessionsRevokedAt: string }> {
+    assertFirestoreWriteAvailable();
+    const activeUser = this.getCurrentUser();
+    if (!activeUser) {
+      throw new Error('يرجى تسجيل الدخول أولاً.');
+    }
+
+    const sessionNonce = generateSessionNonce();
+    const sessionsRevokedAt = new Date().toISOString();
+    const previousNonce = getLocalDeviceSessionNonce(activeUser.id);
+    const userDocRef = doc(db, 'users', activeUser.id);
+
+    // Save the new nonce synchronously on THIS device BEFORE writing to Firestore
+    // so our own real-time onSnapshot listener recognizes this device as authorized.
+    setLocalDeviceSessionNonce(activeUser.id, sessionNonce);
+
+    try {
+      await updateDoc(userDocRef, {
+        sessionNonce,
+        sessionsRevokedAt,
+        updatedAt: sessionsRevokedAt
+      });
+    } catch (error) {
+      if (
+        getFirestoreErrorCode(error) === 'not-found' &&
+        isSuperAdminEmail(activeUser.email)
+      ) {
+        try {
+          const fullDoc: UserProfile = stripUndefined({
+            ...activeUser,
+            sessionNonce,
+            sessionsRevokedAt,
+            updatedAt: sessionsRevokedAt
+          });
+          await setDoc(userDocRef, fullDoc);
+        } catch (setErr) {
+          if (previousNonce) {
+            setLocalDeviceSessionNonce(activeUser.id, previousNonce);
+          } else {
+            clearLocalDeviceSessionNonce(activeUser.id);
+          }
+          handleFirestoreError(setErr, OperationType.UPDATE, `users/${activeUser.id}`);
+        }
+      } else {
+        if (previousNonce) {
+          setLocalDeviceSessionNonce(activeUser.id, previousNonce);
+        } else {
+          clearLocalDeviceSessionNonce(activeUser.id);
+        }
+        handleFirestoreError(error, OperationType.UPDATE, `users/${activeUser.id}`);
+      }
+    }
+
+    const updatedUser = normalizeUserProfile(
+      {
+        ...activeUser,
+        sessionNonce,
+        sessionsRevokedAt,
+        updatedAt: sessionsRevokedAt
+      },
+      activeUser.id,
+      activeUser.email
+    );
+    this.upsertLocalUser(updatedUser);
+    this.setCurrentUser(updatedUser);
+    this.notify();
+
+    return { sessionsRevokedAt };
   }
 
   /**

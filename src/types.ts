@@ -176,6 +176,8 @@ export interface UserProfile {
   phone?: string;
   photoUrl?: string;
   notificationPreferences?: NotificationPreferences;
+  sessionNonce?: string;
+  sessionsRevokedAt?: string;
   createdAt: string;
   updatedAt: string;
 }

@@ -100,7 +100,7 @@ service cloud.firestore {
         request.auth.uid == userId
         && userDataIsActive(u)
         && inc.email == ext.email
-        && inc.diff(ext).affectedKeys().hasOnly(['displayName', 'jobTitle', 'phone', 'photoUrl', 'notificationPreferences', 'updatedAt'])
+        && inc.diff(ext).affectedKeys().hasOnly(['displayName', 'jobTitle', 'phone', 'photoUrl', 'notificationPreferences', 'sessionNonce', 'sessionsRevokedAt', 'updatedAt'])
       );
     }
 
@@ -573,7 +573,7 @@ service cloud.firestore {
 
     function isValidUserProfile(data) {
       return data.keys().hasAll(['id', 'email', 'displayName', 'role', 'assignedProjects', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'email', 'displayName', 'jobTitle', 'role', 'allProjects', 'canAccessExecutedWorks', 'canAccessSiteDeliverables', 'assignedProjects', 'status', 'phone', 'photoUrl', 'notificationPreferences', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'email', 'displayName', 'jobTitle', 'role', 'allProjects', 'canAccessExecutedWorks', 'canAccessSiteDeliverables', 'assignedProjects', 'status', 'phone', 'photoUrl', 'notificationPreferences', 'sessionNonce', 'sessionsRevokedAt', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 150
@@ -587,6 +587,8 @@ service cloud.firestore {
         && (!('phone' in data) || data.phone == null || (data.phone is string && data.phone.size() <= 40))
         && (!('photoUrl' in data) || data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 350000))
         && (!('notificationPreferences' in data) || data.notificationPreferences == null || isValidNotificationPreferences(data.notificationPreferences))
+        && (!('sessionNonce' in data) || data.sessionNonce == null || (data.sessionNonce is string && data.sessionNonce.size() <= 80))
+        && (!('sessionsRevokedAt' in data) || data.sessionsRevokedAt == null || (data.sessionsRevokedAt is string && data.sessionsRevokedAt.size() <= 64))
         && data.createdAt is string && data.createdAt.size() <= 64
         && data.updatedAt is string && data.updatedAt.size() <= 64;
     }

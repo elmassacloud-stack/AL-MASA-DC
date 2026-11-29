@@ -30,6 +30,11 @@ import {
 import firebaseAppletConfig from '../../firebase-applet-config.json';
 import { SITE_DELIVERABLE_RETENTION_MS, TASK_ATTACHMENT_RETENTION_MS } from '../config';
 import { SiteDeliverable, ProjectTask, TaskAttachment } from '../types';
+import {
+  clearFreshDeviceLogin,
+  markFreshDeviceLogin,
+  markPendingFreshLogin
+} from '../utils/deviceSession';
 
 // Primary Firestore & App Authentication configuration (gen-lang-client-0751190379)
 const PRIMARY_FIRESTORE_FALLBACK_CONFIG = {
@@ -411,8 +416,16 @@ export function stripUndefined<T extends Record<string, any>>(obj: T): T {
 }
 
 export async function signInWithEmail(email: string, password: string): Promise<User> {
-  const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
-  return cred.user;
+  const cleanEmail = email.trim();
+  markPendingFreshLogin(cleanEmail);
+  try {
+    const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
+    markFreshDeviceLogin(cred.user.uid, cred.user.email || cleanEmail);
+    return cred.user;
+  } catch (err) {
+    clearFreshDeviceLogin();
+    throw err;
+  }
 }
 
 export async function signOutUser(): Promise<void> {

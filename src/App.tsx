@@ -222,11 +222,17 @@ export default function App() {
           await signOutUser().catch(() => undefined);
           dataService.clearSession();
           setCurrentUser(null);
+        } else if (code === 'SESSION_REVOKED_REMOTE') {
+          setAuthError('تم تسجيل الخروج من هذا الجهاز لأنك قمت بإنهاء الجلسات من جهاز آخر.');
+          setAuthTimedOut(false);
+          await signOutUser().catch(() => undefined);
+          dataService.clearSession('manual');
+          setCurrentUser(null);
         } else if (code === 'ACCOUNT_NOT_AUTHORIZED') {
           setAuthError('هذا الحساب غير مسجل أو تم حذفه من قبل مسؤول النظام.');
           setAuthTimedOut(false);
           await signOutUser().catch(() => undefined);
-          dataService.clearSession();
+          dataService.clearSession('manual');
           setCurrentUser(null);
         } else {
           setAuthError('تعذر التحقق من صلاحيات الحساب. يرجى المحاولة مرة أخرى.');
@@ -274,9 +280,14 @@ export default function App() {
       setBrandColor(dataService.getBrandColor());
       setCurrentUser((prev) => {
         if (prev && !activeUser) {
-          // Session was revoked (disabled or deleted in real-time)
-          signOutUser().catch(() => undefined);
-          setAuthError('تم تحديث حالة حسابك أو إيقافه من قبل مسؤول النظام.');
+          const reason = dataService.consumeSessionRevocationReason();
+          if (reason === 'signed_out_elsewhere') {
+            signOutUser().catch(() => undefined);
+            setAuthError('تم تسجيل الخروج من هذا الجهاز لأنك قمت بإنهاء الجلسات من جهاز آخر.');
+          } else if (reason === 'disabled_or_deleted') {
+            signOutUser().catch(() => undefined);
+            setAuthError('تم تحديث حالة حسابك أو إيقافه من قبل مسؤول النظام.');
+          }
           return null;
         }
         if (prev && activeUser && JSON.stringify(prev) === JSON.stringify(activeUser)) {

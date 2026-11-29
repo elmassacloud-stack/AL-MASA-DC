@@ -40,6 +40,8 @@
             "announcements"
           ]
         },
+        "sessionNonce": { "type": "string", "maxLength": 80 },
+        "sessionsRevokedAt": { "type": "string", "maxLength": 64 },
         "createdAt": { "type": "string", "maxLength": 64 },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
