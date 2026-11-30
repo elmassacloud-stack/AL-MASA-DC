@@ -489,8 +489,11 @@ export const DailyReportForm: React.FC<Props> = ({
       (r) => r.itemDescription.trim() || r.submittalNumber.trim()
     );
 
-    if (validSubmitted.length === 0 && validReceived.length === 0) {
-      setValidationError('يرجى إضافة بند واحد على الأقل في جدول الأعمال المقدمة أو المستلمة.');
+    const trimmedNotes = notes.trim();
+    if (validSubmitted.length === 0 && validReceived.length === 0 && !trimmedNotes) {
+      setValidationError(
+        'يرجى إضافة بند واحد على الأقل في الأعمال المقدمة أو المستلمة، أو كتابة ملاحظات التقرير.'
+      );
       return;
     }
 
@@ -1022,7 +1025,7 @@ export const DailyReportForm: React.FC<Props> = ({
         <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
           <div>
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-              ملاحظات عامة وتوضيحات الموقع (اختياري)
+              ملاحظات عامة وتوضيحات الموقع (يمكن الاكتفاء بها في حال عدم وجود تقديمات أو استلامات)
             </label>
             <textarea
               rows={3}

@@ -225,8 +225,11 @@ export const EditDailyReportModal: React.FC<Props> = ({
       .filter((r) => r.itemDescription.trim() || r.submittalNumber.trim())
       .map((r, idx) => ({ ...r, rowNumber: idx + 1 }));
 
-    if (validSubmitted.length === 0 && validReceived.length === 0) {
-      setValidationError('يرجى إضافة بند واحد على الأقل في جدول الأعمال المقدمة أو المستلمة.');
+    const trimmedNotes = notes.trim();
+    if (validSubmitted.length === 0 && validReceived.length === 0 && !trimmedNotes) {
+      setValidationError(
+        'يرجى إضافة بند واحد على الأقل في الأعمال المقدمة أو المستلمة، أو كتابة ملاحظات التقرير.'
+      );
       return;
     }
 
@@ -613,7 +616,7 @@ export const EditDailyReportModal: React.FC<Props> = ({
           <div className="space-y-4">
             <div>
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                ملاحظات عامة وتوضيحات الموقع (اختياري)
+                ملاحظات عامة وتوضيحات الموقع (يمكن الاكتفاء بها في حال عدم وجود تقديمات أو استلامات)
               </label>
               <textarea
                 rows={3}
