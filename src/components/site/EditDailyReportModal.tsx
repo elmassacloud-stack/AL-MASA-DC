@@ -92,14 +92,10 @@ export const EditDailyReportModal: React.FC<Props> = ({
   const [selectedProjectId, setSelectedProjectId] = useState<string>(report.projectId);
   const [reportDate, setReportDate] = useState<string>(report.reportDate);
   const [submittedWorks, setSubmittedWorks] = useState<SubmittalItem[]>(() =>
-    report.submittedWorks.length > 0
-      ? report.submittedWorks.map((item, idx) => ({ ...item, rowNumber: idx + 1 }))
-      : [createEmptyRow('sub', 1, 'W')]
+    report.submittedWorks.map((item, idx) => ({ ...item, rowNumber: idx + 1 }))
   );
   const [receivedWorks, setReceivedWorks] = useState<SubmittalItem[]>(() =>
-    report.receivedWorks.length > 0
-      ? report.receivedWorks.map((item, idx) => ({ ...item, rowNumber: idx + 1 }))
-      : [createEmptyRow('rec', 1, 'A')]
+    report.receivedWorks.map((item, idx) => ({ ...item, rowNumber: idx + 1 }))
   );
   const [notes, setNotes] = useState<string>(report.notes || '');
   const [attachments, setAttachments] = useState<ReportAttachment[]>(report.attachments || []);
@@ -416,7 +412,17 @@ export const EditDailyReportModal: React.FC<Props> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-xs sm:text-sm">
-                  {submittedWorks.map((row, index) => (
+                  {submittedWorks.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={6}
+                        className="py-4 px-3 text-center text-xs text-slate-400 dark:text-slate-500"
+                      >
+                        لا توجد بنود في الأعمال المقدمة.
+                      </td>
+                    </tr>
+                  ) : (
+                    submittedWorks.map((row, index) => (
                     <tr key={row.id}>
                       <td className="py-2 px-3 text-center font-mono font-bold text-slate-500">
                         {index + 1}
@@ -484,15 +490,16 @@ export const EditDailyReportModal: React.FC<Props> = ({
                         <button
                           type="button"
                           onClick={() => removeSubmittedRow(index)}
-                          disabled={submittedWorks.length <= 1}
-                          className="p-1.5 text-slate-400 hover:text-red-500 disabled:opacity-30 cursor-pointer"
+                          className="p-1.5 rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-50 dark:text-slate-400 dark:hover:text-red-400 dark:hover:bg-red-950/50 transition-colors cursor-pointer"
                           title="حذف السطر"
+                          aria-label="حذف السطر"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
                       </td>
                     </tr>
-                  ))}
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
@@ -530,7 +537,17 @@ export const EditDailyReportModal: React.FC<Props> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-xs sm:text-sm">
-                  {receivedWorks.map((row, index) => (
+                  {receivedWorks.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={6}
+                        className="py-4 px-3 text-center text-xs text-slate-400 dark:text-slate-500"
+                      >
+                        لا توجد بنود في الأعمال المستلمة.
+                      </td>
+                    </tr>
+                  ) : (
+                    receivedWorks.map((row, index) => (
                     <tr key={row.id}>
                       <td className="py-2 px-3 text-center font-mono font-bold text-slate-500">
                         {index + 1}
@@ -598,15 +615,16 @@ export const EditDailyReportModal: React.FC<Props> = ({
                         <button
                           type="button"
                           onClick={() => removeReceivedRow(index)}
-                          disabled={receivedWorks.length <= 1}
-                          className="p-1.5 text-slate-400 hover:text-red-500 disabled:opacity-30 cursor-pointer"
+                          className="p-1.5 rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-50 dark:text-slate-400 dark:hover:text-red-400 dark:hover:bg-red-950/50 transition-colors cursor-pointer"
                           title="حذف السطر"
+                          aria-label="حذف السطر"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
                       </td>
                     </tr>
-                  ))}
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>

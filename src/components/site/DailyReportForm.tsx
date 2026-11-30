@@ -781,7 +781,17 @@ export const DailyReportForm: React.FC<Props> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
-                {submittedWorks.map((row, index) => (
+                {submittedWorks.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={6}
+                      className="py-5 px-3 text-center text-xs text-slate-400 dark:text-slate-500"
+                    >
+                      لا توجد بنود في الأعمال المقدمة — يمكنك إضافة سطر أو اللصق من إكسيل أو الاكتفاء بالملاحظات.
+                    </td>
+                  </tr>
+                ) : (
+                  submittedWorks.map((row, index) => (
                   <tr
                     key={row.id}
                     className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
@@ -849,15 +859,16 @@ export const DailyReportForm: React.FC<Props> = ({
                       <button
                         type="button"
                         onClick={() => removeSubmittedRow(index)}
-                        disabled={submittedWorks.length <= 1}
-                        className="p-1.5 text-slate-400 hover:text-red-500 disabled:opacity-30 disabled:hover:text-slate-400 transition-colors cursor-pointer"
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-50 dark:text-slate-400 dark:hover:text-red-400 dark:hover:bg-red-950/50 transition-colors cursor-pointer"
                         title="حذف هذا السطر"
+                        aria-label="حذف هذا السطر"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
                     </td>
                   </tr>
-                ))}
+                  ))
+                )}
               </tbody>
             </table>
           </div>
@@ -930,7 +941,17 @@ export const DailyReportForm: React.FC<Props> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
-                {receivedWorks.map((row, index) => (
+                {receivedWorks.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={6}
+                      className="py-5 px-3 text-center text-xs text-slate-400 dark:text-slate-500"
+                    >
+                      لا توجد بنود في الأعمال المستلمة — يمكنك إضافة سطر أو اللصق من إكسيل أو الاكتفاء بالملاحظات.
+                    </td>
+                  </tr>
+                ) : (
+                  receivedWorks.map((row, index) => (
                   <tr
                     key={row.id}
                     className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
@@ -998,15 +1019,16 @@ export const DailyReportForm: React.FC<Props> = ({
                       <button
                         type="button"
                         onClick={() => removeReceivedRow(index)}
-                        disabled={receivedWorks.length <= 1}
-                        className="p-1.5 text-slate-400 hover:text-red-500 disabled:opacity-30 disabled:hover:text-slate-400 transition-colors cursor-pointer"
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-50 dark:text-slate-400 dark:hover:text-red-400 dark:hover:bg-red-950/50 transition-colors cursor-pointer"
                         title="حذف هذا السطر"
+                        aria-label="حذف هذا السطر"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
                     </td>
                   </tr>
-                ))}
+                  ))
+                )}
               </tbody>
             </table>
           </div>
