@@ -48,6 +48,7 @@ import {
   parseExcelPreviewFromBlobUrl,
   ExcelPreviewSheet
 } from '../../utils/pdfUtils';
+import { LoadOlderButton } from './LoadOlderButton';
 
 interface Props {
   currentUser: UserProfile;
@@ -1116,6 +1117,8 @@ export const ExecutedWorksView: React.FC<Props> = ({
           })}
         </div>
       )}
+
+      <LoadOlderButton collectionName="executedWorks" label="تحميل أعمال منفذة أقدم" />
 
       {/* =====================================================================
           CREATE / EDIT EXECUTED WORK MODAL

@@ -151,6 +151,12 @@ import {
   getLocalDeviceSessionNonce,
   setLocalDeviceSessionNonce
 } from '../utils/deviceSession';
+import {
+  deleteCachedAttachmentBlob,
+  deleteCachedAttachmentBlobsByPrefix,
+  getCachedAttachmentBlob,
+  putCachedAttachmentBlob
+} from '../utils/attachmentBlobCache';
 
 export type {
   CreateUserPayload,
@@ -178,13 +184,17 @@ class DataService {
   private liveNotificationListeners: Set<(notif: AppNotification) => void> = new Set();
   private seenNotificationIds: Set<string> = new Set();
   private notificationsInitialized = false;
-  private firestoreUnsubs: Unsubscribe[] = [];
+  private syncGroupUnsubs: Map<'core' | 'projectScoped' | 'executedWorks' | 'deliverables', Unsubscribe[]> = new Map();
+  private syncGroupSignatures: Map<'core' | 'projectScoped' | 'executedWorks' | 'deliverables', string> = new Map();
   private currentSyncSignature: string | null = null;
   private autoIdentitySyncRunning = false;
   private autoIdentitySyncTimer: ReturnType<typeof setTimeout> | null = null;
   private attemptedAutoSyncKeys: Set<string> = new Set();
   private olderLoadedByCollection: Map<string, Map<string, unknown>> = new Map();
   private syncWindowCutoffIso: string | null = null;
+  private collectionCutoffIsoMap: Partial<
+    Record<'reports' | 'issues' | 'tasks' | 'executedWorks' | 'siteDeliverables', string>
+  > = {};
   private lastSessionRevocationReason:
     | 'manual'
     | 'disabled_or_deleted'
@@ -552,11 +562,41 @@ class DataService {
     console.warn(`Firestore listener (${operationType} ${path}): ${code}`);
   }
 
+  private registerGroupUnsub(
+    group: 'core' | 'projectScoped' | 'executedWorks' | 'deliverables',
+    unsub: Unsubscribe
+  ): void {
+    let list = this.syncGroupUnsubs.get(group);
+    if (!list) {
+      list = [];
+      this.syncGroupUnsubs.set(group, list);
+    }
+    list.push(unsub);
+  }
+
+  private disposeSyncGroup(
+    group: 'core' | 'projectScoped' | 'executedWorks' | 'deliverables'
+  ): void {
+    const list = this.syncGroupUnsubs.get(group);
+    if (list) {
+      list.forEach((unsub) => {
+        try {
+          unsub();
+        } catch {
+          // ignore unsubscribe errors
+        }
+      });
+    }
+    this.syncGroupUnsubs.delete(group);
+    this.syncGroupSignatures.delete(group);
+  }
+
   private subscribeSnapshotWithFallback(
     primaryQuery: Query<DocumentData>,
     fallbackQuery: Query<DocumentData> | null,
     onNext: (snap: QuerySnapshot<DocumentData>) => void,
-    path: string
+    path: string,
+    group: 'core' | 'projectScoped' | 'executedWorks' | 'deliverables' = 'core'
   ): void {
     let activeUnsub: Unsubscribe | null = null;
     let disposed = false;
@@ -568,7 +608,7 @@ class DataService {
         activeUnsub = null;
       }
     };
-    this.firestoreUnsubs.push(registerUnsub);
+    this.registerGroupUnsub(group, registerUnsub);
 
     activeUnsub = onSnapshot(
       primaryQuery,
@@ -601,8 +641,14 @@ class DataService {
     storageKey: string,
     onItems: (docs: T[]) => void,
     sortFn?: (a: T, b: T) => number,
-    options?: { cutoffIso?: string; orderByField?: string; maxDocs?: number }
+    options?: {
+      cutoffIso?: string;
+      orderByField?: string;
+      maxDocs?: number;
+      group?: 'core' | 'projectScoped' | 'executedWorks' | 'deliverables';
+    }
   ) {
+    const group = options?.group ?? 'projectScoped';
     const baseConstraints: QueryConstraint[] = [];
     if (options?.orderByField) {
       if (options.cutoffIso) {
@@ -638,7 +684,8 @@ class DataService {
           if (sortFn) list.sort(sortFn);
           onItems(list);
         },
-        collectionName
+        collectionName,
+        group
       );
       return;
     }
@@ -681,474 +728,535 @@ class DataService {
           if (sortFn) merged.sort(sortFn);
           onItems(merged);
         },
-        collectionName
+        collectionName,
+        group
       );
     });
   }
 
-  public startRealtimeSync(user: UserProfile) {
+  private getDayStartCutoffIso(daysAgo: number): string {
+    const d = new Date();
+    d.setUTCHours(0, 0, 0, 0);
+    d.setUTCDate(d.getUTCDate() - daysAgo);
+    return d.toISOString();
+  }
+
+  private buildSyncSignature(user: UserProfile): string {
     const canExecWorks = canAccessExecutedWorksTab(user);
     const canDeliverables = canAccessSiteDeliverablesTab(user);
     const assigned = normalizeAssignedProjectsList(user.assignedProjects);
-    const signature = `${user.id}:${user.role}:${user.allProjects ? 'all' : assigned.join(',')}:${canExecWorks ? '1' : '0'}:${canDeliverables ? '1' : '0'}`;
-    if (this.currentSyncSignature === signature && this.firestoreUnsubs.length > 0) {
-      return;
-    }
-    this.stopRealtimeSync();
-    this.currentSyncSignature = signature;
+    const allProjAccess = hasAllProjectsAccess(user);
+    return `${user.id}:${user.role}:${allProjAccess ? 'all' : assigned.join(',')}:${canExecWorks ? '1' : '0'}:${canDeliverables ? '1' : '0'}`;
+  }
 
+  public startRealtimeSync(user: UserProfile) {
     const isAdmin = user.role === 'admin' || isSuperAdminEmail(user.email);
     const allProjAccess = hasAllProjectsAccess(user);
-    const cutoffIso60d = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString();
-    this.syncWindowCutoffIso = cutoffIso60d;
+    const canExecWorks = canAccessExecutedWorksTab(user);
+    const canDeliverables = canAccessSiteDeliverablesTab(user);
+    const assigned = normalizeAssignedProjectsList(user.assignedProjects);
+    const signature = this.buildSyncSignature(user);
 
-    // 1. User profile / Users list sync (bounded)
-    if (isAdmin) {
-      const unsubUsers = onSnapshot(
-        query(collection(db, 'users'), limit(500)),
-        (snap) => {
-          const list = snap.docs.map((d) =>
-            normalizeUserProfile(d.data() as Partial<UserProfile>, d.id)
-          );
-          if (list.length > 0) {
-            safeStorage.setJson(STORAGE_KEYS.USERS, list);
-            const active = this.getCurrentUser();
-            const refreshedSelf = list.find((u) => u.id === user.id);
-            if (active && refreshedSelf && refreshedSelf.id === active.id) {
-              if (!isSuperAdminEmail(refreshedSelf.email) && refreshedSelf.status === 'disabled') {
-                this.clearSession('disabled_or_deleted');
-                return;
-              }
-              if (!this.verifyOrAdoptDeviceSession(refreshedSelf)) {
-                this.clearSession('signed_out_elsewhere');
-                return;
-              }
-              safeStorage.setJson(STORAGE_KEYS.CURRENT_USER, refreshedSelf);
-            }
-            this.notify();
-            this.scheduleAutoIdentitySync();
-          }
-        },
-        (error) => this.handleSnapshotError(error, OperationType.LIST, 'users')
-      );
-      this.firestoreUnsubs.push(unsubUsers);
-    } else {
-      const unsubSelf = onSnapshot(
-        doc(db, 'users', user.id),
-        (snap) => {
-          if (!snap.exists()) {
-            // User deleted by admin
-            this.clearSession('disabled_or_deleted');
-            return;
-          }
-          const updatedProfile = normalizeUserProfile(
-            snap.data() as Partial<UserProfile>,
-            user.id,
-            user.email
-          );
-          if (updatedProfile.status === 'disabled') {
-            this.clearSession('disabled_or_deleted');
-            return;
-          }
-          if (!this.verifyOrAdoptDeviceSession(updatedProfile)) {
-            this.clearSession('signed_out_elsewhere');
-            return;
-          }
-          this.upsertLocalUser(updatedProfile);
-          safeStorage.setJson(STORAGE_KEYS.CURRENT_USER, updatedProfile);
-          const nextCanExec = canAccessExecutedWorksTab(updatedProfile);
-          const nextCanDeliverables = canAccessSiteDeliverablesTab(updatedProfile);
-          const nextAssigned = normalizeAssignedProjectsList(updatedProfile.assignedProjects);
-          const nextSig = `${updatedProfile.id}:${updatedProfile.role}:${updatedProfile.allProjects ? 'all' : nextAssigned.join(',')}:${nextCanExec ? '1' : '0'}:${nextCanDeliverables ? '1' : '0'}`;
-          if (nextSig !== this.currentSyncSignature) {
-            this.startRealtimeSync(updatedProfile);
-          } else {
-            this.notify();
-            this.scheduleAutoIdentitySync();
-          }
-        },
-        (error) => this.handleSnapshotError(error, OperationType.GET, `users/${user.id}`)
-      );
-      this.firestoreUnsubs.push(unsubSelf);
+    const hasActiveListeners = Array.from(this.syncGroupUnsubs.values()).some(
+      (list) => list.length > 0
+    );
+    if (this.currentSyncSignature === signature && hasActiveListeners) {
+      return;
     }
 
-    // 2. Projects sync (bounded, available to all active users)
-    this.subscribeToScopedCollection<Project>(
-      'projects',
-      'id',
-      true,
-      assigned,
-      STORAGE_KEYS.PROJECTS,
-      (list) => {
-        safeStorage.setJson(STORAGE_KEYS.PROJECTS, list);
-        this.notify();
-      },
-      undefined,
-      { maxDocs: 200 }
-    );
+    const coreSig = `${user.id}:${isAdmin ? 'admin' : 'site'}`;
+    const projectScopeKey = allProjAccess ? 'all' : assigned.join(',');
+    const projectScopedSig = `${user.id}:${projectScopeKey}`;
+    const executedWorksSig = `${user.id}:${canExecWorks ? projectScopeKey : 'off'}`;
+    const deliverablesSig = `${user.id}:${canDeliverables ? projectScopeKey : 'off'}`;
 
-    // 2b. Global App Branding Settings sync (Custom Brand Color managed by Admins)
-    this.firestoreUnsubs.push(
-      onSnapshot(
-        doc(db, 'appSettings', 'branding'),
-        (snap) => {
-          if (!snap.exists()) return;
-          const data = snap.data() as Partial<AppBrandingSettings>;
-          if (typeof data.brandColor === 'string' && isValidHexColor(data.brandColor)) {
-            const normalized = normalizeHexColor(data.brandColor);
-            if (localStorage.getItem(STORAGE_KEYS.BRAND_COLOR) !== normalized) {
-              localStorage.setItem(STORAGE_KEYS.BRAND_COLOR, normalized);
+    const prevCoreSig = this.syncGroupSignatures.get('core');
+    const prevUserId = prevCoreSig ? prevCoreSig.split(':')[0] : null;
+    if (prevUserId && prevUserId !== user.id) {
+      // Full reset ONLY when switching to a different authenticated user
+      this.stopRealtimeSync();
+    }
+
+    this.currentSyncSignature = signature;
+
+    // Day-snapped cutoffs keep query signatures identical throughout the day
+    // so Firestore persistentLocalCache serves refreshes from IndexedDB with minimal reads.
+    const cutoffIso30d = this.getDayStartCutoffIso(30);
+    const cutoffIso45d = this.getDayStartCutoffIso(45);
+    const cutoffIso7d = this.getDayStartCutoffIso(7);
+    this.syncWindowCutoffIso = cutoffIso30d;
+    this.collectionCutoffIsoMap = {
+      reports: cutoffIso30d,
+      executedWorks: cutoffIso30d,
+      issues: cutoffIso45d,
+      tasks: cutoffIso45d,
+      siteDeliverables: cutoffIso7d
+    };
+
+    // =========================================================================
+    // GROUP 1: CORE (User profile/users, Projects, Branding, Notifications, Personal Notes)
+    // Only subscribed once per (uid, role) — NOT torn down on project/permission edits.
+    // =========================================================================
+    if (this.syncGroupSignatures.get('core') !== coreSig) {
+      this.disposeSyncGroup('core');
+      this.syncGroupSignatures.set('core', coreSig);
+
+      // 1. User profile / Users list sync (bounded)
+      if (isAdmin) {
+        const unsubUsers = onSnapshot(
+          query(collection(db, 'users'), limit(200)),
+          (snap) => {
+            const list = snap.docs.map((d) =>
+              normalizeUserProfile(d.data() as Partial<UserProfile>, d.id)
+            );
+            if (list.length > 0) {
+              safeStorage.setJson(STORAGE_KEYS.USERS, list);
+              const active = this.getCurrentUser();
+              const refreshedSelf = list.find((u) => u.id === user.id);
+              if (active && refreshedSelf && refreshedSelf.id === active.id) {
+                if (!isSuperAdminEmail(refreshedSelf.email) && refreshedSelf.status === 'disabled') {
+                  this.clearSession('disabled_or_deleted');
+                  return;
+                }
+                if (!this.verifyOrAdoptDeviceSession(refreshedSelf)) {
+                  this.clearSession('signed_out_elsewhere');
+                  return;
+                }
+                safeStorage.setJson(STORAGE_KEYS.CURRENT_USER, refreshedSelf);
+                if (this.buildSyncSignature(refreshedSelf) !== this.currentSyncSignature) {
+                  this.startRealtimeSync(refreshedSelf);
+                  return;
+                }
+              }
               this.notify();
+              this.scheduleAutoIdentitySync();
             }
-          }
-        },
-        (error) => this.handleSnapshotError(error, OperationType.GET, 'appSettings/branding')
-      )
-    );
-
-    // 3. Reports sync (most recent 60 days, ordered desc, limit 300)
-    this.subscribeToScopedCollection<DailyReport>(
-      'reports',
-      'projectId',
-      allProjAccess,
-      assigned,
-      STORAGE_KEYS.REPORTS,
-      (list) => {
-        safeStorage.setJson(STORAGE_KEYS.REPORTS, list);
-        this.notify();
-        this.scheduleAutoIdentitySync();
-      },
-      (a, b) => b.createdAt.localeCompare(a.createdAt),
-      { cutoffIso: cutoffIso60d, orderByField: 'createdAt', maxDocs: 300 }
-    );
-
-    // 4. Issues sync (most recent 60 days, ordered desc, limit 300)
-    this.subscribeToScopedCollection<IssueReport>(
-      'issues',
-      'projectId',
-      allProjAccess,
-      assigned,
-      STORAGE_KEYS.ISSUES,
-      (list) => {
-        safeStorage.setJson(STORAGE_KEYS.ISSUES, list);
-        this.notify();
-        this.scheduleAutoIdentitySync();
-      },
-      (a, b) => b.createdAt.localeCompare(a.createdAt),
-      { cutoffIso: cutoffIso60d, orderByField: 'createdAt', maxDocs: 300 }
-    );
-
-    // 5. Tasks sync (most recent 60 days, ordered desc, limit 300 + 48-hour auto-cleanup)
-    this.subscribeToScopedCollection<ProjectTask>(
-      'tasks',
-      'projectId',
-      allProjAccess,
-      assigned,
-      STORAGE_KEYS.TASKS,
-      (list) => {
-        safeStorage.setJson(STORAGE_KEYS.TASKS, list);
-        this.notify();
-        const nowMs = Date.now();
-        const hasExpired = list.some((t) =>
-          (t.attachments || []).some((att) => isTaskAttachmentExpired(att, nowMs))
+          },
+          (error) => this.handleSnapshotError(error, OperationType.LIST, 'users')
         );
-        if (hasExpired) {
-          void this.cleanupExpiredTaskAttachments(list);
+        this.registerGroupUnsub('core', unsubUsers);
+      } else {
+        const unsubSelf = onSnapshot(
+          doc(db, 'users', user.id),
+          (snap) => {
+            if (!snap.exists()) {
+              // User deleted by admin
+              this.clearSession('disabled_or_deleted');
+              return;
+            }
+            const updatedProfile = normalizeUserProfile(
+              snap.data() as Partial<UserProfile>,
+              user.id,
+              user.email
+            );
+            if (updatedProfile.status === 'disabled') {
+              this.clearSession('disabled_or_deleted');
+              return;
+            }
+            if (!this.verifyOrAdoptDeviceSession(updatedProfile)) {
+              this.clearSession('signed_out_elsewhere');
+              return;
+            }
+            this.upsertLocalUser(updatedProfile);
+            safeStorage.setJson(STORAGE_KEYS.CURRENT_USER, updatedProfile);
+            const nextSig = this.buildSyncSignature(updatedProfile);
+            if (nextSig !== this.currentSyncSignature) {
+              // Granularly updates ONLY the affected listener groups (core stays alive)
+              this.startRealtimeSync(updatedProfile);
+            } else {
+              this.notify();
+              this.scheduleAutoIdentitySync();
+            }
+          },
+          (error) => this.handleSnapshotError(error, OperationType.GET, `users/${user.id}`)
+        );
+        this.registerGroupUnsub('core', unsubSelf);
+      }
+
+      // 2. Projects sync (bounded, available to all active users)
+      this.subscribeToScopedCollection<Project>(
+        'projects',
+        'id',
+        true,
+        assigned,
+        STORAGE_KEYS.PROJECTS,
+        (list) => {
+          safeStorage.setJson(STORAGE_KEYS.PROJECTS, list);
+          this.notify();
+        },
+        undefined,
+        { maxDocs: 100, group: 'core' }
+      );
+
+      // 2b. Global App Branding Settings sync (Custom Brand Color managed by Admins)
+      this.registerGroupUnsub(
+        'core',
+        onSnapshot(
+          doc(db, 'appSettings', 'branding'),
+          (snap) => {
+            if (!snap.exists()) return;
+            const data = snap.data() as Partial<AppBrandingSettings>;
+            if (typeof data.brandColor === 'string' && isValidHexColor(data.brandColor)) {
+              const normalized = normalizeHexColor(data.brandColor);
+              if (localStorage.getItem(STORAGE_KEYS.BRAND_COLOR) !== normalized) {
+                localStorage.setItem(STORAGE_KEYS.BRAND_COLOR, normalized);
+                this.notify();
+              }
+            }
+          },
+          (error) => this.handleSnapshotError(error, OperationType.GET, 'appSettings/branding')
+        )
+      );
+
+      // 9. Real-time Notifications sync across devices (orderBy createdAt desc, limit 40)
+      this.seenNotificationIds.clear();
+      this.notificationsInitialized = false;
+
+      const processNotificationsList = (incomingList: AppNotification[]) => {
+        const normalized = incomingList
+          .map((n) => ({
+            ...n,
+            isRead: n.isRead || (Array.isArray(n.readBy) && n.readBy.includes(user.id))
+          }))
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+          .slice(0, 50);
+
+        if (!this.notificationsInitialized) {
+          normalized.forEach((n) => this.seenNotificationIds.add(n.id));
+          this.notificationsInitialized = true;
+        } else {
+          normalized.forEach((n) => {
+            if (!this.seenNotificationIds.has(n.id)) {
+              this.seenNotificationIds.add(n.id);
+              const latestUser = this.getCurrentUser() || user;
+              const latestIsAdmin =
+                latestUser.role === 'admin' || isSuperAdminEmail(latestUser.email);
+              const isFromSelf = Boolean(n.senderId && n.senderId === latestUser.id);
+              const targetMatchesUser = this.isNotificationTargetingUser(n, latestUser);
+              const roleMatchesUser = latestIsAdmin
+                ? !n.targetRole || n.targetRole === 'admin' || n.targetRole === 'all'
+                : n.targetRole === 'site' || n.targetRole === 'all' || (!n.targetRole && Boolean(n.targetUserId));
+              const visibleToUser = n.targetUserId
+                ? targetMatchesUser
+                : roleMatchesUser;
+              const projectAllowed =
+                latestIsAdmin ||
+                !n.projectId ||
+                hasAllProjectsAccess(latestUser) ||
+                normalizeAssignedProjectsList(latestUser.assignedProjects).includes(n.projectId);
+              const allowedByPrefs = isNotificationAllowedForUser(
+                n,
+                latestUser.notificationPreferences
+              );
+              if (!n.isRead && !isFromSelf && visibleToUser && projectAllowed && allowedByPrefs) {
+                this.emitLiveNotification(n);
+              }
+            }
+          });
         }
-      },
-      (a, b) => b.createdAt.localeCompare(a.createdAt),
-      { cutoffIso: cutoffIso60d, orderByField: 'createdAt', maxDocs: 300 }
-    );
 
-    // 6. Announcements sync (ordered desc, limit 100)
-    this.subscribeSnapshotWithFallback(
-      query(collection(db, 'announcements'), orderBy('createdAt', 'desc'), limit(100)),
-      query(collection(db, 'announcements'), limit(100)),
-      (snap) => {
-        const list = snap.docs
-          .map((d) => ({ ...(d.data() as Announcement), id: d.id }))
-          .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-        safeStorage.setJson(STORAGE_KEYS.ANNOUNCEMENTS, list);
+        safeStorage.setJson(STORAGE_KEYS.NOTIFICATIONS, normalized);
         this.notify();
-        this.scheduleAutoIdentitySync();
-      },
-      'announcements'
-    );
+      };
 
-    // 7. Executed Works sync (most recent 60 days, ordered desc, limit 300)
-    if (!canExecWorks) {
-      safeStorage.setJson(STORAGE_KEYS.EXECUTED_WORKS, []);
-      this.notify();
-    } else {
-      this.subscribeToScopedCollection<ExecutedWork>(
-        'executedWorks',
+      if (isAdmin) {
+        this.subscribeSnapshotWithFallback(
+          query(collection(db, 'notifications'), orderBy('createdAt', 'desc'), limit(40)),
+          query(collection(db, 'notifications'), limit(40)),
+          (snap) => {
+            processNotificationsList(snap.docs.map((d) => ({ ...(d.data() as AppNotification), id: d.id })));
+          },
+          'notifications',
+          'core'
+        );
+      } else {
+        let directItems: AppNotification[] = [];
+        let broadcastItems: AppNotification[] = [];
+        const mergeAndProcess = () => {
+          const mergedMap = new Map<string, AppNotification>();
+          [...directItems, ...broadcastItems].forEach((n) => mergedMap.set(n.id, n));
+          processNotificationsList(Array.from(mergedMap.values()));
+        };
+
+        this.subscribeSnapshotWithFallback(
+          query(
+            collection(db, 'notifications'),
+            where('targetUserId', '==', user.id),
+            orderBy('createdAt', 'desc'),
+            limit(40)
+          ),
+          query(
+            collection(db, 'notifications'),
+            where('targetUserId', '==', user.id),
+            limit(40)
+          ),
+          (snap) => {
+            directItems = snap.docs.map((d) => ({ ...(d.data() as AppNotification), id: d.id }));
+            mergeAndProcess();
+          },
+          'notifications',
+          'core'
+        );
+
+        this.subscribeSnapshotWithFallback(
+          query(
+            collection(db, 'notifications'),
+            where('targetRole', 'in', ['site', 'all']),
+            orderBy('createdAt', 'desc'),
+            limit(40)
+          ),
+          query(
+            collection(db, 'notifications'),
+            where('targetRole', 'in', ['site', 'all']),
+            limit(40)
+          ),
+          (snap) => {
+            broadcastItems = snap.docs.map((d) => ({ ...(d.data() as AppNotification), id: d.id }));
+            mergeAndProcess();
+          },
+          'notifications',
+          'core'
+        );
+      }
+
+      // 10. Strictly Private Personal Notes sync (owner-only, ordered desc, limit 50)
+      this.subscribeSnapshotWithFallback(
+        query(
+          collection(db, 'users', user.id, 'personalNotes'),
+          where('userId', '==', user.id),
+          orderBy('createdAt', 'desc'),
+          limit(50)
+        ),
+        query(
+          collection(db, 'users', user.id, 'personalNotes'),
+          where('userId', '==', user.id),
+          limit(50)
+        ),
+        (snap) => {
+          const list = snap.docs
+            .map((d) => ({ ...(d.data() as PersonalNote), id: d.id }))
+            .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+          safeStorage.setJson(STORAGE_KEYS.PERSONAL_NOTES, list);
+          this.notify();
+        },
+        `users/${user.id}/personalNotes`,
+        'core'
+      );
+
+      // Schedule a single throttled (6h) 48-hour auto-cleanup sweep using live user scope
+      startFirebaseDeliverablesAutoCleanupScheduler(
+        () => {
+          const active = this.getCurrentUser() || user;
+          const activeIsAdmin = active.role === 'admin' || isSuperAdminEmail(active.email);
+          return {
+            canAccessDeliverables: canAccessSiteDeliverablesTab(active),
+            hasAllProjects: hasAllProjectsAccess(active),
+            assignedProjectIds: normalizeAssignedProjectsList(active.assignedProjects),
+            isAdmin: activeIsAdmin
+          };
+        },
+        (deletedIds) => {
+          this.removeDeliverablesFromLocalState(deletedIds);
+        },
+        () => this.cleanupExpiredTaskAttachments()
+      );
+    }
+
+    // =========================================================================
+    // GROUP 2: PROJECT-SCOPED COLLECTIONS (Reports, Issues, Tasks)
+    // Only restarted when assignedProjects or allProjects actually changes.
+    // =========================================================================
+    if (this.syncGroupSignatures.get('projectScoped') !== projectScopedSig) {
+      this.disposeSyncGroup('projectScoped');
+      this.syncGroupSignatures.set('projectScoped', projectScopedSig);
+      this.olderLoadedByCollection.delete('reports');
+      this.olderLoadedByCollection.delete('issues');
+      this.olderLoadedByCollection.delete('tasks');
+
+      // 3. Reports sync (most recent 30 days, ordered desc, limit 50 + loadOlder pagination)
+      this.subscribeToScopedCollection<DailyReport>(
+        'reports',
         'projectId',
         allProjAccess,
         assigned,
-        STORAGE_KEYS.EXECUTED_WORKS,
+        STORAGE_KEYS.REPORTS,
         (list) => {
-          safeStorage.setJson(STORAGE_KEYS.EXECUTED_WORKS, list);
+          safeStorage.setJson(STORAGE_KEYS.REPORTS, list);
           this.notify();
           this.scheduleAutoIdentitySync();
         },
         (a, b) => b.createdAt.localeCompare(a.createdAt),
-        { cutoffIso: cutoffIso60d, orderByField: 'createdAt', maxDocs: 300 }
+        { cutoffIso: cutoffIso30d, orderByField: 'createdAt', maxDocs: 50, group: 'projectScoped' }
+      );
+
+      // 4. Issues sync (most recent 45 days, ordered desc, limit 50 + loadOlder pagination)
+      this.subscribeToScopedCollection<IssueReport>(
+        'issues',
+        'projectId',
+        allProjAccess,
+        assigned,
+        STORAGE_KEYS.ISSUES,
+        (list) => {
+          safeStorage.setJson(STORAGE_KEYS.ISSUES, list);
+          this.notify();
+          this.scheduleAutoIdentitySync();
+        },
+        (a, b) => b.createdAt.localeCompare(a.createdAt),
+        { cutoffIso: cutoffIso45d, orderByField: 'createdAt', maxDocs: 50, group: 'projectScoped' }
+      );
+
+      // 5. Tasks sync (most recent 45 days, ordered desc, limit 50 + 48-hour auto-cleanup)
+      this.subscribeToScopedCollection<ProjectTask>(
+        'tasks',
+        'projectId',
+        allProjAccess,
+        assigned,
+        STORAGE_KEYS.TASKS,
+        (list) => {
+          safeStorage.setJson(STORAGE_KEYS.TASKS, list);
+          this.notify();
+          const nowMs = Date.now();
+          const hasExpired = list.some((t) =>
+            (t.attachments || []).some((att) => isTaskAttachmentExpired(att, nowMs))
+          );
+          if (hasExpired) {
+            void this.cleanupExpiredTaskAttachments(list);
+          }
+        },
+        (a, b) => b.createdAt.localeCompare(a.createdAt),
+        { cutoffIso: cutoffIso45d, orderByField: 'createdAt', maxDocs: 50, group: 'projectScoped' }
       );
     }
 
-    // 8. Site PDF Deliverables sync (most recent 60 days, ordered desc, limit 300)
-    const processDeliverablesSnapshot = (rawList: SiteDeliverable[]) => {
-      const nowMs = Date.now();
-      const activeList = rawList
-        .filter((item) => !isDeliverableExpired(item, nowMs))
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-      const expiredList = rawList.filter((item) => isDeliverableExpired(item, nowMs));
+    // =========================================================================
+    // GROUP 3: EXECUTED WORKS (Independent — toggling tab access only touches this group)
+    // =========================================================================
+    if (this.syncGroupSignatures.get('executedWorks') !== executedWorksSig) {
+      this.disposeSyncGroup('executedWorks');
+      this.syncGroupSignatures.set('executedWorks', executedWorksSig);
+      this.olderLoadedByCollection.delete('executedWorks');
 
-      safeStorage.setJson(STORAGE_KEYS.SITE_DELIVERABLES, activeList);
-      this.notify();
-      this.scheduleAutoIdentitySync();
-
-      if (expiredList.length > 0) {
-        this.cleanupExpiredDeliverables(expiredList).catch(() => undefined);
-      }
-    };
-
-    if (!canDeliverables) {
-      safeStorage.setJson(STORAGE_KEYS.SITE_DELIVERABLES, []);
-      this.notify();
-    } else if (allProjAccess) {
-      this.subscribeToScopedCollection<SiteDeliverable>(
-        'siteDeliverables',
-        'projectId',
-        true,
-        assigned,
-        STORAGE_KEYS.SITE_DELIVERABLES,
-        processDeliverablesSnapshot,
-        undefined,
-        { cutoffIso: cutoffIso60d, orderByField: 'createdAt', maxDocs: 300 }
-      );
-    } else {
-      let ownDeliverables: SiteDeliverable[] = [];
-      let projectDeliverables: SiteDeliverable[] = [];
-      const mergeAndProcessDeliverables = () => {
-        const mergedMap = new Map<string, SiteDeliverable>();
-        [...projectDeliverables, ...ownDeliverables].forEach((item) => {
-          if (item.id) mergedMap.set(item.id, item);
-        });
-        processDeliverablesSnapshot(
-          this.mergeWithOlderItems<SiteDeliverable>(
-            'siteDeliverables',
-            Array.from(mergedMap.values())
-          )
+      if (!canExecWorks) {
+        safeStorage.setJson(STORAGE_KEYS.EXECUTED_WORKS, []);
+        this.notify();
+      } else {
+        this.subscribeToScopedCollection<ExecutedWork>(
+          'executedWorks',
+          'projectId',
+          allProjAccess,
+          assigned,
+          STORAGE_KEYS.EXECUTED_WORKS,
+          (list) => {
+            safeStorage.setJson(STORAGE_KEYS.EXECUTED_WORKS, list);
+            this.notify();
+            this.scheduleAutoIdentitySync();
+          },
+          (a, b) => b.createdAt.localeCompare(a.createdAt),
+          { cutoffIso: cutoffIso30d, orderByField: 'createdAt', maxDocs: 50, group: 'executedWorks' }
         );
+      }
+    }
+
+    // =========================================================================
+    // GROUP 4: SITE DELIVERABLES (Independent — most recent 7 days, limit 50)
+    // =========================================================================
+    if (this.syncGroupSignatures.get('deliverables') !== deliverablesSig) {
+      this.disposeSyncGroup('deliverables');
+      this.syncGroupSignatures.set('deliverables', deliverablesSig);
+      this.olderLoadedByCollection.delete('siteDeliverables');
+
+      const processDeliverablesSnapshot = (rawList: SiteDeliverable[]) => {
+        const nowMs = Date.now();
+        const activeList = rawList
+          .filter((item) => !isDeliverableExpired(item, nowMs))
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        const expiredList = rawList.filter((item) => isDeliverableExpired(item, nowMs));
+
+        safeStorage.setJson(STORAGE_KEYS.SITE_DELIVERABLES, activeList);
+        this.notify();
+        this.scheduleAutoIdentitySync();
+
+        if (expiredList.length > 0) {
+          this.cleanupExpiredDeliverables(expiredList).catch(() => undefined);
+        }
       };
 
-      this.subscribeSnapshotWithFallback(
-        query(
-          collection(db, 'siteDeliverables'),
-          where('senderId', '==', user.id),
-          where('createdAt', '>=', cutoffIso60d),
-          orderBy('createdAt', 'desc'),
-          limit(300)
-        ),
-        query(
-          collection(db, 'siteDeliverables'),
-          where('senderId', '==', user.id),
-          limit(300)
-        ),
-        (snap) => {
-          ownDeliverables = snap.docs.map((d) => ({ ...(d.data() as SiteDeliverable), id: d.id }));
-          mergeAndProcessDeliverables();
-        },
-        'siteDeliverables'
-      );
-
-      if (assigned.length > 0) {
+      if (!canDeliverables) {
+        safeStorage.setJson(STORAGE_KEYS.SITE_DELIVERABLES, []);
+        this.notify();
+      } else if (allProjAccess) {
         this.subscribeToScopedCollection<SiteDeliverable>(
           'siteDeliverables',
           'projectId',
-          false,
+          true,
           assigned,
           STORAGE_KEYS.SITE_DELIVERABLES,
-          (list) => {
-            projectDeliverables = list;
+          processDeliverablesSnapshot,
+          undefined,
+          { cutoffIso: cutoffIso7d, orderByField: 'createdAt', maxDocs: 50, group: 'deliverables' }
+        );
+      } else {
+        let ownDeliverables: SiteDeliverable[] = [];
+        let projectDeliverables: SiteDeliverable[] = [];
+        const mergeAndProcessDeliverables = () => {
+          const mergedMap = new Map<string, SiteDeliverable>();
+          [...projectDeliverables, ...ownDeliverables].forEach((item) => {
+            if (item.id) mergedMap.set(item.id, item);
+          });
+          processDeliverablesSnapshot(
+            this.mergeWithOlderItems<SiteDeliverable>(
+              'siteDeliverables',
+              Array.from(mergedMap.values())
+            )
+          );
+        };
+
+        this.subscribeSnapshotWithFallback(
+          query(
+            collection(db, 'siteDeliverables'),
+            where('senderId', '==', user.id),
+            where('createdAt', '>=', cutoffIso7d),
+            orderBy('createdAt', 'desc'),
+            limit(50)
+          ),
+          query(
+            collection(db, 'siteDeliverables'),
+            where('senderId', '==', user.id),
+            limit(50)
+          ),
+          (snap) => {
+            ownDeliverables = snap.docs.map((d) => ({ ...(d.data() as SiteDeliverable), id: d.id }));
             mergeAndProcessDeliverables();
           },
-          undefined,
-          { cutoffIso: cutoffIso60d, orderByField: 'createdAt', maxDocs: 300 }
+          'siteDeliverables',
+          'deliverables'
         );
+
+        if (assigned.length > 0) {
+          this.subscribeToScopedCollection<SiteDeliverable>(
+            'siteDeliverables',
+            'projectId',
+            false,
+            assigned,
+            STORAGE_KEYS.SITE_DELIVERABLES,
+            (list) => {
+              projectDeliverables = list;
+              mergeAndProcessDeliverables();
+            },
+            undefined,
+            { cutoffIso: cutoffIso7d, orderByField: 'createdAt', maxDocs: 50, group: 'deliverables' }
+          );
+        }
       }
-    }
-
-    // Start Firebase periodic 48-hour auto-cleanup scheduler for deliverables & task attachments
-    startFirebaseDeliverablesAutoCleanupScheduler(
-      () => ({
-        canAccessDeliverables: canDeliverables,
-        hasAllProjects: allProjAccess,
-        assignedProjectIds: assigned
-      }),
-      (deletedIds) => {
-        this.removeDeliverablesFromLocalState(deletedIds);
-      },
-      () => this.cleanupExpiredTaskAttachments()
-    );
-
-    // 9. Real-time Notifications sync across devices (orderBy createdAt desc, limit 100)
-    this.seenNotificationIds.clear();
-    this.notificationsInitialized = false;
-
-    const processNotificationsList = (incomingList: AppNotification[]) => {
-      const normalized = incomingList
-        .map((n) => ({
-          ...n,
-          isRead: n.isRead || (Array.isArray(n.readBy) && n.readBy.includes(user.id))
-        }))
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-        .slice(0, 100);
-
-      if (!this.notificationsInitialized) {
-        normalized.forEach((n) => this.seenNotificationIds.add(n.id));
-        this.notificationsInitialized = true;
-      } else {
-        normalized.forEach((n) => {
-          if (!this.seenNotificationIds.has(n.id)) {
-            this.seenNotificationIds.add(n.id);
-            const latestUser = this.getCurrentUser() || user;
-            const latestIsAdmin =
-              latestUser.role === 'admin' || isSuperAdminEmail(latestUser.email);
-            const isFromSelf = Boolean(n.senderId && n.senderId === latestUser.id);
-            const targetMatchesUser = this.isNotificationTargetingUser(n, latestUser);
-            const roleMatchesUser = latestIsAdmin
-              ? !n.targetRole || n.targetRole === 'admin' || n.targetRole === 'all'
-              : n.targetRole === 'site' || n.targetRole === 'all' || (!n.targetRole && Boolean(n.targetUserId));
-            const visibleToUser = n.targetUserId
-              ? targetMatchesUser
-              : roleMatchesUser;
-            const projectAllowed =
-              latestIsAdmin ||
-              !n.projectId ||
-              hasAllProjectsAccess(latestUser) ||
-              normalizeAssignedProjectsList(latestUser.assignedProjects).includes(n.projectId);
-            const allowedByPrefs = isNotificationAllowedForUser(
-              n,
-              latestUser.notificationPreferences
-            );
-            if (!n.isRead && !isFromSelf && visibleToUser && projectAllowed && allowedByPrefs) {
-              this.emitLiveNotification(n);
-            }
-          }
-        });
-      }
-
-      safeStorage.setJson(STORAGE_KEYS.NOTIFICATIONS, normalized);
-      this.notify();
-    };
-
-    if (isAdmin) {
-      this.subscribeSnapshotWithFallback(
-        query(collection(db, 'notifications'), orderBy('createdAt', 'desc'), limit(100)),
-        query(collection(db, 'notifications'), limit(100)),
-        (snap) => {
-          processNotificationsList(snap.docs.map((d) => ({ ...(d.data() as AppNotification), id: d.id })));
-        },
-        'notifications'
-      );
-    } else {
-      let directItems: AppNotification[] = [];
-      let broadcastItems: AppNotification[] = [];
-      const mergeAndProcess = () => {
-        const mergedMap = new Map<string, AppNotification>();
-        [...directItems, ...broadcastItems].forEach((n) => mergedMap.set(n.id, n));
-        processNotificationsList(Array.from(mergedMap.values()));
-      };
-
-      this.subscribeSnapshotWithFallback(
-        query(
-          collection(db, 'notifications'),
-          where('targetUserId', '==', user.id),
-          orderBy('createdAt', 'desc'),
-          limit(100)
-        ),
-        query(
-          collection(db, 'notifications'),
-          where('targetUserId', '==', user.id),
-          limit(100)
-        ),
-        (snap) => {
-          directItems = snap.docs.map((d) => ({ ...(d.data() as AppNotification), id: d.id }));
-          mergeAndProcess();
-        },
-        'notifications'
-      );
-
-      this.subscribeSnapshotWithFallback(
-        query(
-          collection(db, 'notifications'),
-          where('targetRole', 'in', ['site', 'all']),
-          orderBy('createdAt', 'desc'),
-          limit(100)
-        ),
-        query(
-          collection(db, 'notifications'),
-          where('targetRole', 'in', ['site', 'all']),
-          limit(100)
-        ),
-        (snap) => {
-          broadcastItems = snap.docs.map((d) => ({ ...(d.data() as AppNotification), id: d.id }));
-          mergeAndProcess();
-        },
-        'notifications'
-      );
-    }
-
-    // 10. Strictly Private Personal Notes sync (owner-only, ordered desc, limit 200)
-    this.subscribeSnapshotWithFallback(
-      query(
-        collection(db, 'users', user.id, 'personalNotes'),
-        where('userId', '==', user.id),
-        orderBy('createdAt', 'desc'),
-        limit(200)
-      ),
-      query(
-        collection(db, 'users', user.id, 'personalNotes'),
-        where('userId', '==', user.id),
-        limit(200)
-      ),
-      (snap) => {
-        const list = snap.docs
-          .map((d) => ({ ...(d.data() as PersonalNote), id: d.id }))
-          .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-        safeStorage.setJson(STORAGE_KEYS.PERSONAL_NOTES, list);
-        this.notify();
-      },
-      `users/${user.id}/personalNotes`
-    );
-
-    // 11. System Activity Log sync (Admin-only, server-ordered desc, limit 500)
-    if (isAdmin) {
-      this.subscribeSnapshotWithFallback(
-        query(collection(db, 'activityLogs'), orderBy('createdAt', 'desc'), limit(500)),
-        query(collection(db, 'activityLogs'), limit(500)),
-        (snap) => {
-          const list = snap.docs
-            .map((d) => ({ ...(d.data() as ActivityLogEntry), id: d.id }))
-            .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-          safeStorage.setJson(STORAGE_KEYS.ACTIVITY_LOGS, list);
-          this.notify();
-        },
-        'activityLogs'
-      );
-    } else {
-      localStorage.removeItem(STORAGE_KEYS.ACTIVITY_LOGS);
     }
   }
 
   public async loadOlderCollectionItems(
     collectionName: 'reports' | 'issues' | 'tasks' | 'executedWorks' | 'siteDeliverables',
-    pageSize = 100
+    pageSize = 50
   ): Promise<number> {
     const user = this.getCurrentUser();
-    if (!user) return 0;
+    if (!user || isFirestoreQuotaExhausted()) return 0;
 
     const storageKeyMap: Record<typeof collectionName, string> = {
       reports: STORAGE_KEYS.REPORTS,
@@ -1167,14 +1275,19 @@ class DataService {
       existingItems = [];
     }
 
-    let cursorIso =
-      this.syncWindowCutoffIso ||
-      new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString();
+    // Anchor cursor to the oldest currently loaded item so we never skip records
+    // when the initial limit(50) cap was reached inside the recent date window.
+    let oldestExistingIso: string | null = null;
     for (const item of existingItems) {
-      if (item.createdAt && item.createdAt < cursorIso) {
-        cursorIso = item.createdAt;
+      if (item.createdAt && (!oldestExistingIso || item.createdAt < oldestExistingIso)) {
+        oldestExistingIso = item.createdAt;
       }
     }
+    const cursorIso =
+      oldestExistingIso ||
+      this.collectionCutoffIsoMap[collectionName] ||
+      this.syncWindowCutoffIso ||
+      this.getDayStartCutoffIso(30);
 
     const allProjAccess = hasAllProjectsAccess(user);
     const assigned = normalizeAssignedProjectsList(user.assignedProjects);
@@ -1263,16 +1376,15 @@ class DataService {
   }
 
   public stopRealtimeSync() {
-    this.firestoreUnsubs.forEach((unsub) => {
-      try {
-        unsub();
-      } catch {
-        // ignore unsubscribe errors
-      }
-    });
-    this.firestoreUnsubs = [];
+    this.disposeSyncGroup('core');
+    this.disposeSyncGroup('projectScoped');
+    this.disposeSyncGroup('executedWorks');
+    this.disposeSyncGroup('deliverables');
+    this.syncGroupUnsubs.clear();
+    this.syncGroupSignatures.clear();
     this.currentSyncSignature = null;
     this.syncWindowCutoffIso = null;
+    this.collectionCutoffIsoMap = {};
     this.olderLoadedByCollection.clear();
     this.seenNotificationIds.clear();
     this.notificationsInitialized = false;
@@ -1563,19 +1675,46 @@ class DataService {
     }
   }
 
-  private async deleteExecutedWorkAttachmentChunks(workId: string, attachmentId: string) {
+  private async deleteExecutedWorkAttachmentChunks(
+    workId: string,
+    attachmentId: string,
+    knownChunkCount?: number
+  ) {
     if (!attachmentId) return;
     try {
-      const snap = await getDocs(
-        query(
-          collection(db, 'executedWorks', workId, 'chunks'),
-          where('attachmentId', '==', attachmentId)
-        )
-      );
-      await Promise.allSettled(
-        snap.docs.map((d) => deleteDoc(doc(db, 'executedWorks', workId, 'chunks', d.id)))
-      );
-      revokePdfBlobUrl(`exec-${workId}-${attachmentId}`);
+      let chunkIds: string[] = [];
+      if (
+        typeof knownChunkCount === 'number' &&
+        Number.isInteger(knownChunkCount) &&
+        knownChunkCount > 0 &&
+        knownChunkCount <= 200
+      ) {
+        for (let idx = 0; idx < knownChunkCount; idx++) {
+          chunkIds.push(`${attachmentId}_${idx}`);
+        }
+      } else {
+        const snap = await getDocs(
+          query(
+            collection(db, 'executedWorks', workId, 'chunks'),
+            where('attachmentId', '==', attachmentId)
+          )
+        );
+        chunkIds = snap.docs.map((d) => d.id);
+      }
+
+      if (chunkIds.length > 0) {
+        for (let i = 0; i < chunkIds.length; i += 400) {
+          const batch = writeBatch(db);
+          chunkIds.slice(i, i + 400).forEach((chunkId) => {
+            batch.delete(doc(db, 'executedWorks', workId, 'chunks', chunkId));
+          });
+          await batch.commit();
+        }
+      }
+
+      const cacheKey = `exec-${workId}-${attachmentId}`;
+      revokePdfBlobUrl(cacheKey);
+      void deleteCachedAttachmentBlob(cacheKey);
     } catch {
       // Ignore background cleanup errors
     }
@@ -1866,12 +2005,14 @@ class DataService {
     // Delete orphaned chunks for any removed attachment
     if (shouldTouchAttachments) {
       const keptIds = new Set((nextAttachments || []).map((a) => a.id).filter(Boolean));
-      const removedChunkedIds = (existing.attachments || [])
-        .filter((a) => a.storageMode === 'firestore_chunks' && a.id && !keptIds.has(a.id))
-        .map((a) => a.id!);
-      if (removedChunkedIds.length > 0) {
+      const removedChunkedAtts = (existing.attachments || []).filter(
+        (a) => a.storageMode === 'firestore_chunks' && a.id && !keptIds.has(a.id)
+      );
+      if (removedChunkedAtts.length > 0) {
         Promise.allSettled(
-          removedChunkedIds.map((attId) => this.deleteExecutedWorkAttachmentChunks(workId, attId))
+          removedChunkedAtts.map((att) =>
+            this.deleteExecutedWorkAttachmentChunks(workId, att.id!, att.chunkCount)
+          )
         ).catch(() => undefined);
       }
     }
@@ -1906,17 +2047,47 @@ class DataService {
 
     // Delete chunked attachments first while parent doc still exists for security rule verification
     try {
-      const chunkSnap = await getDocs(collection(db, 'executedWorks', workId, 'chunks'));
-      if (!chunkSnap.empty) {
-        await Promise.allSettled(
-          chunkSnap.docs.map((d) => deleteDoc(doc(db, 'executedWorks', workId, 'chunks', d.id)))
+      const chunkedAtts = (target.attachments || []).filter(
+        (att) =>
+          att.storageMode === 'firestore_chunks' ||
+          (Boolean(att.id) && typeof att.chunkCount === 'number' && att.chunkCount > 0)
+      );
+      if (chunkedAtts.length > 0) {
+        const hasDeterministicMetadata = chunkedAtts.every(
+          (att) =>
+            Boolean(att.id) &&
+            typeof att.chunkCount === 'number' &&
+            Number.isInteger(att.chunkCount) &&
+            att.chunkCount > 0 &&
+            att.chunkCount <= 200
         );
+        let chunkIds: string[] = [];
+        if (hasDeterministicMetadata) {
+          for (const att of chunkedAtts) {
+            for (let idx = 0; idx < att.chunkCount!; idx++) {
+              chunkIds.push(`${att.id}_${idx}`);
+            }
+          }
+        } else {
+          const chunkSnap = await getDocs(collection(db, 'executedWorks', workId, 'chunks'));
+          chunkIds = chunkSnap.docs.map((d) => d.id);
+        }
+        if (chunkIds.length > 0) {
+          for (let i = 0; i < chunkIds.length; i += 400) {
+            const batch = writeBatch(db);
+            chunkIds.slice(i, i + 400).forEach((chunkId) => {
+              batch.delete(doc(db, 'executedWorks', workId, 'chunks', chunkId));
+            });
+            await batch.commit();
+          }
+        }
       }
       for (const att of target.attachments || []) {
         if (att.id) {
           revokePdfBlobUrl(`exec-${workId}-${att.id}`);
         }
       }
+      void deleteCachedAttachmentBlobsByPrefix(`exec-${workId}-`);
     } catch {
       // Ignore cleanup errors if no chunks exist
     }
@@ -1946,6 +2117,13 @@ class DataService {
       const cached = getCachedPdfBlobUrl(cacheKey);
       if (cached) return cached;
 
+      const persistedBlob = await getCachedAttachmentBlob(cacheKey);
+      if (persistedBlob) {
+        const url = URL.createObjectURL(persistedBlob);
+        cachePdfBlobUrl(cacheKey, url);
+        return url;
+      }
+
       let chunkDocs: ReportAttachmentChunk[] = [];
       try {
         const snap = await getDocs(
@@ -1974,6 +2152,7 @@ class DataService {
             : 'application/octet-stream');
 
       const blob = base64ToBlob(fullBase64, resolvedMime);
+      void putCachedAttachmentBlob(cacheKey, blob);
       const url = URL.createObjectURL(blob);
       cachePdfBlobUrl(cacheKey, url);
       return url;
@@ -2078,8 +2257,12 @@ class DataService {
     return reportsDomain.deleteReportChunksByIds(reportId, chunkIds);
   }
 
-  private async deleteReportAttachmentChunks(reportId: string, attachmentId: string) {
-    return reportsDomain.deleteReportAttachmentChunks(reportId, attachmentId);
+  private async deleteReportAttachmentChunks(
+    reportId: string,
+    attachmentId: string,
+    knownChunkCount?: number
+  ) {
+    return reportsDomain.deleteReportAttachmentChunks(reportId, attachmentId, knownChunkCount);
   }
 
   public async saveReport(
@@ -2537,12 +2720,14 @@ class DataService {
 
     // Delete orphaned chunks for any chunked attachment removed by the user
     const keptIds = new Set(nextAttachments.map((a) => a.id).filter(Boolean));
-    const removedChunkedIds = (existing.attachments || [])
-      .filter((a) => a.storageMode === 'firestore_chunks' && a.id && !keptIds.has(a.id))
-      .map((a) => a.id!);
-    if (removedChunkedIds.length > 0) {
+    const removedChunkedAtts = (existing.attachments || []).filter(
+      (a) => a.storageMode === 'firestore_chunks' && a.id && !keptIds.has(a.id)
+    );
+    if (removedChunkedAtts.length > 0) {
       Promise.allSettled(
-        removedChunkedIds.map((attId) => this.deleteReportAttachmentChunks(reportId, attId))
+        removedChunkedAtts.map((att) =>
+          this.deleteReportAttachmentChunks(reportId, att.id!, att.chunkCount)
+        )
       ).catch(() => undefined);
     }
 
@@ -2714,29 +2899,55 @@ class DataService {
     if (!targetReport) return false;
 
     // Clean up any chunked attachment payloads stored under reports/{reportId}/chunks
+    // Uses deterministic chunk IDs when chunkCount is known (0 Firestore reads)
     try {
-      const chunksRef = collection(db, 'reports', reportId, 'chunks');
-      const chunkSnap = await getDocs(chunksRef);
-      if (!chunkSnap.empty) {
-        const docs = chunkSnap.docs;
-        for (let i = 0; i < docs.length; i += 400) {
-          const batch = writeBatch(db);
-          docs.slice(i, i + 400).forEach((chunkDoc) => {
-            batch.delete(doc(db, 'reports', reportId, 'chunks', chunkDoc.id));
-          });
-          await batch.commit();
+      const chunkedAtts = (targetReport.attachments || []).filter(
+        (att) =>
+          att.storageMode === 'firestore_chunks' ||
+          (Boolean(att.id) && typeof att.chunkCount === 'number' && att.chunkCount > 0)
+      );
+      if (chunkedAtts.length > 0) {
+        const hasDeterministicMetadata = chunkedAtts.every(
+          (att) =>
+            Boolean(att.id) &&
+            typeof att.chunkCount === 'number' &&
+            Number.isInteger(att.chunkCount) &&
+            att.chunkCount > 0 &&
+            att.chunkCount <= 200
+        );
+        let chunkIds: string[] = [];
+        if (hasDeterministicMetadata) {
+          for (const att of chunkedAtts) {
+            for (let idx = 0; idx < att.chunkCount!; idx++) {
+              chunkIds.push(`${att.id}_${idx}`);
+            }
+          }
+        } else {
+          const chunksRef = collection(db, 'reports', reportId, 'chunks');
+          const chunkSnap = await getDocs(chunksRef);
+          chunkIds = chunkSnap.docs.map((d) => d.id);
+        }
+        if (chunkIds.length > 0) {
+          for (let i = 0; i < chunkIds.length; i += 400) {
+            const batch = writeBatch(db);
+            chunkIds.slice(i, i + 400).forEach((chunkId) => {
+              batch.delete(doc(db, 'reports', reportId, 'chunks', chunkId));
+            });
+            await batch.commit();
+          }
         }
       }
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, `reports/${reportId}/chunks`);
     }
 
-    // Revoke any cached blob URLs for this report's attachments
+    // Revoke any cached blob URLs and evict IndexedDB cache for this report's attachments
     (targetReport.attachments || []).forEach((att) => {
       if (att.id) {
-        revokePdfBlobUrl(`report-${reportId}-${att.id}`);
+        revokePdfBlobUrl(`rep-${reportId}-${att.id}`);
       }
     });
+    void deleteCachedAttachmentBlobsByPrefix(`rep-${reportId}-`);
 
     try {
       await deleteDoc(doc(db, 'reports', reportId));
@@ -3132,12 +3343,12 @@ class DataService {
 
     // Delete orphaned chunks for any attachment removed by admin
     const keptIds = new Set(nextAttachments.map((a) => a.id));
-    const removedAttachmentIds = (existing.attachments || [])
-      .filter((a) => !keptIds.has(a.id))
-      .map((a) => a.id);
-    if (removedAttachmentIds.length > 0) {
+    const removedAttachments = (existing.attachments || []).filter((a) => !keptIds.has(a.id));
+    if (removedAttachments.length > 0) {
       Promise.allSettled(
-        removedAttachmentIds.map((attId) => deleteTaskAttachmentChunksFromFirebase(taskId, attId))
+        removedAttachments.map((att) =>
+          deleteTaskAttachmentChunksFromFirebase(taskId, att.id, att.chunkCount)
+        )
       ).catch(() => undefined);
     }
 
@@ -3236,7 +3447,7 @@ class DataService {
     const targetTask = tasks.find((t) => t.id === taskId);
     if (!targetTask) return false;
 
-    await deleteAllTaskChunksFromFirebase(taskId);
+    await deleteAllTaskChunksFromFirebase(taskId, targetTask.attachments || []);
 
     try {
       await deleteDoc(doc(db, 'tasks', taskId));
@@ -3434,6 +3645,7 @@ class DataService {
       sanitizedUpdates.canAccessSiteDeliverables = true;
     }
 
+    const normalizedBefore = normalizeUserProfile(target, userId, target.email);
     const updatedUser: UserProfile = normalizeUserProfile(
       {
         ...target,
@@ -3443,6 +3655,13 @@ class DataService {
       userId,
       target.email
     );
+
+    // Skip unnecessary Firestore write if no effective field actually changed
+    const comparableBefore = { ...normalizedBefore, updatedAt: '' };
+    const comparableAfter = { ...updatedUser, updatedAt: '' };
+    if (JSON.stringify(comparableBefore) === JSON.stringify(comparableAfter)) {
+      return true;
+    }
 
     users[idx] = updatedUser;
     localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users));
@@ -3459,7 +3678,10 @@ class DataService {
     }
 
     // Propagate user displayName/email to any historical reports & records that still carry an older value
-    if (updates.displayName !== undefined || updates.email !== undefined) {
+    if (
+      (updates.displayName !== undefined && updatedUser.displayName !== normalizedBefore.displayName) ||
+      (updates.email !== undefined && updatedUser.email !== normalizedBefore.email)
+    ) {
       await this.propagateUserIdentityToHistoricalRecords({
         userId: updatedUser.id,
         previousEmail: target.email,
@@ -3495,10 +3717,9 @@ class DataService {
     if (!activeUser) return null;
 
     const updatedAt = new Date().toISOString();
-    const firestorePatch: Record<string, string> = { updatedAt };
+    const firestorePatch: Record<string, string> = {};
     const nextUserDraft: Partial<UserProfile> = {
-      ...activeUser,
-      updatedAt
+      ...activeUser
     };
 
     if (updates.displayName !== undefined) {
@@ -3506,27 +3727,35 @@ class DataService {
       if (cleanName.length === 0) {
         throw new Error('يرجى إدخال الاسم الكامل.');
       }
-      firestorePatch.displayName = cleanName;
-      nextUserDraft.displayName = cleanName;
+      if (cleanName !== (activeUser.displayName || '').trim()) {
+        firestorePatch.displayName = cleanName;
+        nextUserDraft.displayName = cleanName;
+      }
     }
 
     if (updates.jobTitle !== undefined) {
       const cleanJob = updates.jobTitle.trim().slice(0, 150);
-      firestorePatch.jobTitle = cleanJob;
-      nextUserDraft.jobTitle = cleanJob || undefined;
+      if (cleanJob !== (activeUser.jobTitle || '').trim()) {
+        firestorePatch.jobTitle = cleanJob;
+        nextUserDraft.jobTitle = cleanJob || undefined;
+      }
     }
 
     if (updates.phone !== undefined) {
       const cleanPhone = updates.phone.trim().slice(0, 40);
-      firestorePatch.phone = cleanPhone;
-      nextUserDraft.phone = cleanPhone || undefined;
+      if (cleanPhone !== (activeUser.phone || '').trim()) {
+        firestorePatch.phone = cleanPhone;
+        nextUserDraft.phone = cleanPhone || undefined;
+      }
     }
 
     if (updates.photoUrl !== undefined) {
       const cleanPhoto =
         updates.photoUrl === null ? '' : updates.photoUrl.trim().slice(0, 350000);
-      firestorePatch.photoUrl = cleanPhoto;
-      nextUserDraft.photoUrl = cleanPhoto || undefined;
+      if (cleanPhoto !== (activeUser.photoUrl || '').trim()) {
+        firestorePatch.photoUrl = cleanPhoto;
+        nextUserDraft.photoUrl = cleanPhoto || undefined;
+      }
     }
 
     if (updates.email !== undefined) {
@@ -3539,10 +3768,20 @@ class DataService {
         if (!isSuperAdminEmail(activeUser.email) && isSuperAdminEmail(cleanEmail)) {
           throw new Error('لا يمكن استخدام هذا البريد الإلكتروني.');
         }
-        firestorePatch.email = cleanEmail;
-        nextUserDraft.email = cleanEmail;
+        if (cleanEmail !== normalizeEmail(activeUser.email)) {
+          firestorePatch.email = cleanEmail;
+          nextUserDraft.email = cleanEmail;
+        }
       }
     }
+
+    // Avoid writing to `/users/{uid}` when no profile field actually changed
+    if (Object.keys(firestorePatch).length === 0) {
+      return activeUser;
+    }
+
+    firestorePatch.updatedAt = updatedAt;
+    nextUserDraft.updatedAt = updatedAt;
 
     try {
       await updateDoc(doc(db, 'users', activeUser.id), firestorePatch);
@@ -3563,7 +3802,7 @@ class DataService {
     this.setCurrentUser(updatedUser);
 
     // Propagate displayName / email to any previous reports & submissions by this user that still carry an older name/email
-    if (updates.displayName !== undefined || updates.email !== undefined) {
+    if (firestorePatch.displayName !== undefined || firestorePatch.email !== undefined) {
       await this.propagateUserIdentityToHistoricalRecords({
         userId: updatedUser.id,
         previousEmail: activeUser.email,

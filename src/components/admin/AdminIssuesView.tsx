@@ -15,6 +15,7 @@ import {
 import { IssueReport, Project, IssueStatus, IssuePriority, UserProfile } from '../../types';
 import { ISSUE_TYPES_CONFIG, ISSUE_PRIORITY_CONFIG } from '../../config';
 import { dataService, formatFirestoreError } from '../../services/dataService';
+import { LoadOlderButton } from '../common/LoadOlderButton';
 
 interface Props {
   issues: IssueReport[];
@@ -270,6 +271,8 @@ export const AdminIssuesView: React.FC<Props> = ({ issues, projects, users = [] 
           ))
         )}
       </div>
+
+      <LoadOlderButton collectionName="issues" label="تحميل بلاغات أقدم" />
 
       {/* Admin Comment Drawer/Modal */}
       {selectedIssue && (

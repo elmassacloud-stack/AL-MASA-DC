@@ -25,6 +25,11 @@ import {
   uint8ArrayToBase64
 } from '../../utils/pdfUtils';
 import { safeStorage, STORAGE_KEYS, stripUndefined } from './shared';
+import {
+  deleteCachedAttachmentBlobsByPrefix,
+  getCachedAttachmentBlob,
+  putCachedAttachmentBlob
+} from '../../utils/attachmentBlobCache';
 
 export interface ExcelLogsDomainContext {
   getCurrentUser: () => UserProfile | null;
@@ -162,6 +167,17 @@ export async function uploadSharedExcelLog(
   const currentList = getSharedExcelLogs();
   const nextList = [record, ...currentList.filter((item) => item.id !== record.id)];
   safeStorage.setJson(STORAGE_KEYS.EXCEL_LOGS, nextList);
+
+  const cacheKey = `excellog-${record.id}-${record.updatedAt || record.createdAt}`;
+  void deleteCachedAttachmentBlobsByPrefix(`excellog-${record.id}-`).then(() =>
+    putCachedAttachmentBlob(
+      cacheKey,
+      new Blob([payload.buffer], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      })
+    )
+  );
+
   ctx.notify();
   return record;
 }
@@ -174,6 +190,12 @@ export async function fetchSharedExcelLogBuffer(log: SharedExcelLogFile): Promis
     })
   ) {
     throw new Error('تم إيقاف تحميل شيت اللوج لموقع رافيل.');
+  }
+
+  const cacheKey = `excellog-${log.id}-${log.updatedAt || log.createdAt}`;
+  const persistedBlob = await getCachedAttachmentBlob(cacheKey);
+  if (persistedBlob) {
+    return persistedBlob.arrayBuffer();
   }
 
   let chunkDocs: SharedExcelLogChunk[] = [];
@@ -190,7 +212,14 @@ export async function fetchSharedExcelLogBuffer(log: SharedExcelLogFile): Promis
 
   chunkDocs.sort((a, b) => a.index - b.index);
   const fullBase64 = chunkDocs.map((c) => c.data).join('');
-  return base64ToArrayBuffer(fullBase64);
+  const buffer = base64ToArrayBuffer(fullBase64);
+  void putCachedAttachmentBlob(
+    cacheKey,
+    new Blob([buffer], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    })
+  );
+  return buffer;
 }
 
 export async function updateSharedExcelLogMeta(
@@ -264,14 +293,30 @@ export async function deleteSharedExcelLog(
 
   assertFirestoreWriteAvailable();
 
+  const targetLog = logs.find((item) => item.id === logId);
+
   try {
-    const snap = await getDocs(collection(db, 'excelLogs', logId, 'chunks'));
-    if (!snap.empty) {
-      const docs = snap.docs;
-      for (let i = 0; i < docs.length; i += 400) {
+    let chunkIds: string[] = [];
+    if (
+      targetLog &&
+      typeof targetLog.chunkCount === 'number' &&
+      Number.isInteger(targetLog.chunkCount) &&
+      targetLog.chunkCount > 0 &&
+      targetLog.chunkCount <= 200
+    ) {
+      for (let idx = 0; idx < targetLog.chunkCount; idx++) {
+        chunkIds.push(`chunk-${idx}`);
+      }
+    } else {
+      const snap = await getDocs(collection(db, 'excelLogs', logId, 'chunks'));
+      chunkIds = snap.docs.map((d) => d.id);
+    }
+
+    if (chunkIds.length > 0) {
+      for (let i = 0; i < chunkIds.length; i += 400) {
         const batch = writeBatch(db);
-        docs.slice(i, i + 400).forEach((chunkDoc) => {
-          batch.delete(doc(db, 'excelLogs', logId, 'chunks', chunkDoc.id));
+        chunkIds.slice(i, i + 400).forEach((chunkId) => {
+          batch.delete(doc(db, 'excelLogs', logId, 'chunks', chunkId));
         });
         await batch.commit();
       }
@@ -285,6 +330,8 @@ export async function deleteSharedExcelLog(
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `excelLogs/${logId}`);
   }
+
+  void deleteCachedAttachmentBlobsByPrefix(`excellog-${logId}-`);
 
   const remaining = logs.filter((item) => item.id !== logId);
   safeStorage.setJson(STORAGE_KEYS.EXCEL_LOGS, remaining);
@@ -305,23 +352,40 @@ export async function deleteAllSharedExcelLogs(
 
   assertFirestoreWriteAvailable();
 
-  let logIds: string[] = [];
+  let logDocs: Array<{ id: string; chunkCount?: number }> = [];
   try {
     const snap = await getDocs(collection(db, 'excelLogs'));
-    logIds = snap.docs.map((d) => d.id);
+    logDocs = snap.docs.map((d) => ({
+      id: d.id,
+      chunkCount: (d.data() as Partial<SharedExcelLogFile>).chunkCount
+    }));
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'excelLogs');
   }
 
-  for (const logId of logIds) {
+  for (const logEntry of logDocs) {
+    const logId = logEntry.id;
     try {
-      const chunksSnap = await getDocs(collection(db, 'excelLogs', logId, 'chunks'));
-      if (!chunksSnap.empty) {
-        const docs = chunksSnap.docs;
-        for (let i = 0; i < docs.length; i += 400) {
+      let chunkIds: string[] = [];
+      if (
+        typeof logEntry.chunkCount === 'number' &&
+        Number.isInteger(logEntry.chunkCount) &&
+        logEntry.chunkCount > 0 &&
+        logEntry.chunkCount <= 200
+      ) {
+        for (let idx = 0; idx < logEntry.chunkCount; idx++) {
+          chunkIds.push(`chunk-${idx}`);
+        }
+      } else {
+        const chunksSnap = await getDocs(collection(db, 'excelLogs', logId, 'chunks'));
+        chunkIds = chunksSnap.docs.map((d) => d.id);
+      }
+
+      if (chunkIds.length > 0) {
+        for (let i = 0; i < chunkIds.length; i += 400) {
           const batch = writeBatch(db);
-          docs.slice(i, i + 400).forEach((chunkDoc) => {
-            batch.delete(doc(db, 'excelLogs', logId, 'chunks', chunkDoc.id));
+          chunkIds.slice(i, i + 400).forEach((chunkId) => {
+            batch.delete(doc(db, 'excelLogs', logId, 'chunks', chunkId));
           });
           await batch.commit();
         }
@@ -337,8 +401,10 @@ export async function deleteAllSharedExcelLogs(
     }
   }
 
+  void deleteCachedAttachmentBlobsByPrefix('excellog-');
+
   safeStorage.setJson(STORAGE_KEYS.EXCEL_LOGS, []);
   ctx.notify();
-  return logIds.length;
+  return logDocs.length;
 }
 

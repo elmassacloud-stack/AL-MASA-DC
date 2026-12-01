@@ -1,4 +1,13 @@
-import { collection, deleteDoc, doc, getDocs, query, setDoc, where } from 'firebase/firestore';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  query,
+  setDoc,
+  where,
+  writeBatch
+} from 'firebase/firestore';
 import { DailyReport, ReportAttachment, ReportAttachmentChunk } from '../../types';
 import {
   cachePdfBlobUrl,
@@ -15,6 +24,11 @@ import {
   PreparedReportAttachment
 } from '../../utils/pdfUtils';
 import { ReportUploadProgress, safeStorage, STORAGE_KEYS } from './shared';
+import {
+  deleteCachedAttachmentBlob,
+  getCachedAttachmentBlob,
+  putCachedAttachmentBlob
+} from '../../utils/attachmentBlobCache';
 
 export function getReports(): DailyReport[] {
   try {
@@ -110,17 +124,41 @@ export async function deleteReportChunksByIds(
 
 export async function deleteReportAttachmentChunks(
   reportId: string,
-  attachmentId: string
+  attachmentId: string,
+  knownChunkCount?: number
 ): Promise<void> {
   if (!attachmentId) return;
   try {
-    const snap = await getDocs(
-      query(collection(db, 'reports', reportId, 'chunks'), where('attachmentId', '==', attachmentId))
-    );
-    await Promise.allSettled(
-      snap.docs.map((d) => deleteDoc(doc(db, 'reports', reportId, 'chunks', d.id)))
-    );
-    revokePdfBlobUrl(`rep-${reportId}-${attachmentId}`);
+    let chunkIds: string[] = [];
+    if (
+      typeof knownChunkCount === 'number' &&
+      Number.isInteger(knownChunkCount) &&
+      knownChunkCount > 0 &&
+      knownChunkCount <= 200
+    ) {
+      for (let idx = 0; idx < knownChunkCount; idx++) {
+        chunkIds.push(`${attachmentId}_${idx}`);
+      }
+    } else {
+      const snap = await getDocs(
+        query(collection(db, 'reports', reportId, 'chunks'), where('attachmentId', '==', attachmentId))
+      );
+      chunkIds = snap.docs.map((d) => d.id);
+    }
+
+    if (chunkIds.length > 0) {
+      for (let i = 0; i < chunkIds.length; i += 400) {
+        const batch = writeBatch(db);
+        chunkIds.slice(i, i + 400).forEach((chunkId) => {
+          batch.delete(doc(db, 'reports', reportId, 'chunks', chunkId));
+        });
+        await batch.commit();
+      }
+    }
+
+    const cacheKey = `rep-${reportId}-${attachmentId}`;
+    revokePdfBlobUrl(cacheKey);
+    void deleteCachedAttachmentBlob(cacheKey);
   } catch {
     // Ignore background cleanup errors
   }
@@ -137,6 +175,13 @@ export async function fetchReportAttachmentUrl(
     const cacheKey = `rep-${reportId}-${attachment.id}`;
     const cached = getCachedPdfBlobUrl(cacheKey);
     if (cached) return cached;
+
+    const persistedBlob = await getCachedAttachmentBlob(cacheKey);
+    if (persistedBlob) {
+      const url = URL.createObjectURL(persistedBlob);
+      cachePdfBlobUrl(cacheKey, url);
+      return url;
+    }
 
     let chunkDocs: ReportAttachmentChunk[] = [];
     try {
@@ -166,6 +211,7 @@ export async function fetchReportAttachmentUrl(
           : 'application/octet-stream');
 
     const blob = base64ToBlob(fullBase64, resolvedMime);
+    void putCachedAttachmentBlob(cacheKey, blob);
     const url = URL.createObjectURL(blob);
     cachePdfBlobUrl(cacheKey, url);
     return url;

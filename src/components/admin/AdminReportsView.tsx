@@ -38,6 +38,7 @@ import {
 import { getReportIdentityAudit } from '../../utils/identityAudit';
 import { dataService, formatFirestoreError } from '../../services/dataService';
 import { EditDailyReportModal } from '../site/EditDailyReportModal';
+import { LoadOlderButton } from '../common/LoadOlderButton';
 
 interface Props {
   reports: DailyReport[];
@@ -675,6 +676,8 @@ export const AdminReportsView: React.FC<Props> = ({
           })
         )}
       </div>
+
+      <LoadOlderButton collectionName="reports" label="تحميل تقارير أقدم" />
 
       {/* =========================================================================
           REPORT INSPECTION & AUDIT MODAL

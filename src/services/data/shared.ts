@@ -189,7 +189,7 @@ export function normalizeAssignedProjectsList(projects?: unknown): string[] {
   if (!Array.isArray(projects)) return [];
   return Array.from(
     new Set(projects.filter((id): id is string => typeof id === 'string' && id.trim().length > 0))
-  );
+  ).sort();
 }
 
 export function normalizeUserProfile(

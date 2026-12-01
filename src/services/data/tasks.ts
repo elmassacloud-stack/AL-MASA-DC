@@ -15,6 +15,10 @@ import {
   PreparedTaskAttachment
 } from '../../utils/pdfUtils';
 import { safeStorage, STORAGE_KEYS, TaskUploadProgress } from './shared';
+import {
+  getCachedAttachmentBlob,
+  putCachedAttachmentBlob
+} from '../../utils/attachmentBlobCache';
 
 export function getTasksRaw(): ProjectTask[] {
   try {
@@ -120,6 +124,13 @@ export async function fetchTaskAttachmentUrl(
   const cached = getCachedPdfBlobUrl(cacheKey);
   if (cached) return cached;
 
+  const persistedBlob = await getCachedAttachmentBlob(cacheKey);
+  if (persistedBlob) {
+    const url = URL.createObjectURL(persistedBlob);
+    cachePdfBlobUrl(cacheKey, url);
+    return url;
+  }
+
   let chunkDocs: TaskAttachmentChunk[] = [];
   try {
     const snap = await getDocs(
@@ -145,6 +156,7 @@ export async function fetchTaskAttachmentUrl(
         : 'application/octet-stream');
 
   const blob = base64ToBlob(fullBase64, resolvedMime);
+  void putCachedAttachmentBlob(cacheKey, blob, attachment.expiresAtMs);
   const url = URL.createObjectURL(blob);
   cachePdfBlobUrl(cacheKey, url);
   return url;

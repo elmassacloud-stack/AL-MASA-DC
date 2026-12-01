@@ -37,6 +37,7 @@ import {
   parseExcelPreviewFromBlobUrl,
   ExcelPreviewSheet
 } from '../../utils/pdfUtils';
+import { LoadOlderButton } from '../common/LoadOlderButton';
 
 interface Props {
   tasks: ProjectTask[];
@@ -653,6 +654,8 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, currentUser }
           })}
         </div>
       )}
+
+      <LoadOlderButton collectionName="tasks" label="تحميل مهام أقدم" />
 
       {/* Create / Edit Task Modal */}
       {isModalOpen && isAdmin && (

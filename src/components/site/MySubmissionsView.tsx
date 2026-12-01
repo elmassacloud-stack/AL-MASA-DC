@@ -20,6 +20,7 @@ import { ISSUE_TYPES_CONFIG, ISSUE_PRIORITY_CONFIG } from '../../config';
 import { exportDailyReportToExcel } from '../../utils/exportUtils';
 import { canAccessProject } from '../../utils/accessControl';
 import { EditDailyReportModal } from './EditDailyReportModal';
+import { LoadOlderButton } from '../common/LoadOlderButton';
 
 interface Props {
   currentUser: UserProfile;
@@ -298,6 +299,7 @@ export const MySubmissionsView: React.FC<Props> = ({
               );
             })
           )}
+          <LoadOlderButton collectionName="reports" label="تحميل تقارير أقدم" />
         </div>
       )}
 
@@ -382,6 +384,7 @@ export const MySubmissionsView: React.FC<Props> = ({
               </div>
             ))
           )}
+          <LoadOlderButton collectionName="issues" label="تحميل بلاغات أقدم" />
         </div>
       )}
 

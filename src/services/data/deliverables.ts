@@ -43,6 +43,10 @@ import {
   STORAGE_KEYS,
   stripUndefined
 } from './shared';
+import {
+  getCachedAttachmentBlob,
+  putCachedAttachmentBlob
+} from '../../utils/attachmentBlobCache';
 
 export interface DeliverablesDomainContext {
   getCurrentUser: () => UserProfile | null;
@@ -209,6 +213,14 @@ export async function createSiteDeliverable(
   list.unshift(deliverable);
   safeStorage.setJson(STORAGE_KEYS.SITE_DELIVERABLES, list);
 
+  // Warm persistent IndexedDB cache so uploader reopening after refresh incurs 0 reads
+  try {
+    const uploadedBlob = base64ToBlob(base64Pdf, deliverable.mimeType || 'application/pdf');
+    void putCachedAttachmentBlob(deliverable.id, uploadedBlob, deliverable.expiresAtMs);
+  } catch {
+    // ignore background cache warm errors
+  }
+
   const isExcel =
     deliverable.fileFormat === 'excel' || isExcelFileName(deliverable.fileName);
 
@@ -250,6 +262,13 @@ export async function fetchSiteDeliverablePdfUrl(
     return cached;
   }
 
+  const persistedBlob = await getCachedAttachmentBlob(deliverable.id);
+  if (persistedBlob) {
+    const url = URL.createObjectURL(persistedBlob);
+    cachePdfBlobUrl(deliverable.id, url);
+    return url;
+  }
+
   let chunkDocs: SiteDeliverableChunk[] = [];
   try {
     const snap = await getDocs(collection(db, 'siteDeliverables', deliverable.id, 'chunks'));
@@ -270,6 +289,7 @@ export async function fetchSiteDeliverablePdfUrl(
       ? getExcelMimeType(deliverable.fileName)
       : 'application/pdf');
   const blob = base64ToBlob(fullBase64, resolvedMime);
+  void putCachedAttachmentBlob(deliverable.id, blob, deliverable.expiresAtMs);
   const url = URL.createObjectURL(blob);
   cachePdfBlobUrl(deliverable.id, url);
   return url;
@@ -338,7 +358,8 @@ export async function deleteSiteDeliverable(
   notify: () => void
 ): Promise<boolean> {
   assertFirestoreWriteAvailable();
-  const deleted = await deleteDeliverableFromFirebase(deliverableId);
+  const target = getSiteDeliverables().find((d) => d.id === deliverableId);
+  const deleted = await deleteDeliverableFromFirebase(deliverableId, target?.chunkCount);
   if (deleted) {
     removeDeliverablesFromLocalState([deliverableId], notify);
   }
@@ -356,7 +377,8 @@ export async function cleanupExpiredDeliverables(
     {
       canAccessDeliverables: canAccessSiteDeliverablesTab(activeUser),
       hasAllProjects: Boolean(isAdmin || hasAllProjectsAccess(activeUser)),
-      assignedProjectIds: activeUser?.assignedProjects || []
+      assignedProjectIds: activeUser?.assignedProjects || [],
+      isAdmin
     },
     expiredItems
   );
