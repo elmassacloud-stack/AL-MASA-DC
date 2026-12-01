@@ -4,8 +4,8 @@ An Arabic (RTL) React + Vite + TypeScript + Firebase web application for constru
 
 ## Prerequisites
 
-- Node.js 20+
-- A Firebase project with **Authentication (Email/Password)** and **Cloud Firestore** enabled
+- Node.js 20
+- A Firebase project with ***Authentication (Email/Password)** and **Cloud Firestore** enabled
 - Firebase CLI (`npm i -g firebase-tools`) for deploying Firestore rules and composite indexes
 
 ## Setup & Local Development
