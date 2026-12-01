@@ -13,6 +13,7 @@ import {
   FileUp,
   NotebookPen,
   UserCircle2,
+  FileSpreadsheet,
   X
 } from 'lucide-react';
 import { UserRole } from '../../types';
@@ -86,6 +87,7 @@ export const Navigation: React.FC<Props> = ({
     },
     { id: 'executed-works', label: 'الأعمال المنفذة', mobileLabel: 'المنفذة', icon: Hammer },
     { id: 'submittal-tracker', label: 'تتبع التقديمات', icon: Search },
+    { id: 'excel-logs', label: 'شيتات اللوج', mobileLabel: 'اللوج', icon: FileSpreadsheet },
     { id: 'issues', label: 'المشكلات', icon: AlertTriangle, badge: urgentIssuesCount },
     { id: 'tasks', label: 'المهام', icon: CheckSquare },
     {

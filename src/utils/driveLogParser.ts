@@ -44,10 +44,18 @@ export interface ExtractedLogRow {
   rawCells: Record<string, string>;
 }
 
+export interface HeaderGroupSpan {
+  rowIndex: number;
+  colStart: number;
+  colEnd: number;
+  label: string;
+}
+
 export interface ParsedSheetData {
   name: string;
   rawRows: string[][];
   detectedHeaderRowIndex: number;
+  headerGroupSpans?: HeaderGroupSpan[];
 }
 
 export interface ParsedWorkbookData {
@@ -348,17 +356,25 @@ function formatWorksheetCell(cell: XLSXTypes.CellObject | undefined): string {
   return formatCellValue(cell.v);
 }
 
+interface ExtractedSheetMatrix {
+  rawRows: string[][];
+  headerGroupSpans: HeaderGroupSpan[];
+}
+
 /**
  * Extracts a compact string[][] matrix directly from populated cells in a worksheet.
  * Immune to bloated !ref ranges (e.g. A1:XFD1048576) that cause SheetJS sheet_to_json to crash/OOM.
+ * Also expands vertical Excel merges (!merges) across populated rows (so multi-row revisions
+ * sharing a vertically merged Submittal No. or Description keep their code on every revision row)
+ * and records horizontal header group merges (e.g. "REV 0", "REV 1", "REV 2" above sub-headers).
  */
 function extractSafeSheetMatrix(
   sheet: XLSXTypes.WorkSheet | undefined,
   decodeCell: (addr: string) => XLSXTypes.CellAddress
-): string[][] {
-  if (!sheet || typeof sheet !== 'object') return [];
+): ExtractedSheetMatrix {
+  if (!sheet || typeof sheet !== 'object') return { rawRows: [], headerGroupSpans: [] };
   const metaSheet = sheet as Record<string, unknown>;
-  if (metaSheet['!type'] === 'chart') return [];
+  if (metaSheet['!type'] === 'chart') return { rawRows: [], headerGroupSpans: [] };
 
   const rowMap = new Map<number, Map<number, string>>();
   const populatedColSet = new Set<number>();
@@ -420,9 +436,72 @@ function extractSafeSheetMatrix(
     }
   }
 
-  if (rowMap.size === 0 || populatedColSet.size === 0) return [];
+  if (rowMap.size === 0 || populatedColSet.size === 0) {
+    return { rawRows: [], headerGroupSpans: [] };
+  }
+
+  // Process Excel !merges safely:
+  // 1) Expand vertical merges (s.c === e.c) ONLY into rows that already have populated data cells.
+  // 2) Record compact horizontal header group spans (e.g. REV 0 / REV 1 / REV 2 in top 25 rows).
+  const rawHeaderGroupSpans: Array<{
+    origRow: number;
+    origColStart: number;
+    origColEnd: number;
+    label: string;
+  }> = [];
+
+  const merges = Array.isArray(metaSheet['!merges'])
+    ? (metaSheet['!merges'] as XLSXTypes.Range[])
+    : [];
+
+  for (const merge of merges) {
+    if (!merge?.s || !merge?.e) continue;
+    const sR = merge.s.r;
+    const eR = merge.e.r;
+    const sC = merge.s.c;
+    const eC = merge.e.c;
+    if (
+      sR < 0 ||
+      sC < 0 ||
+      sR >= MAX_SAFE_ROWS ||
+      sC >= MAX_SAFE_COLS ||
+      eR < sR ||
+      eC < sC
+    ) {
+      continue;
+    }
+
+    const topVal = rowMap.get(sR)?.get(sC) || '';
+    if (!topVal) continue;
+
+    if (sC === eC && eR > sR) {
+      // Vertical merge (single column across multiple rows — e.g. vertically merged header or Submittal No. across revisions)
+      const maxEndRow = Math.min(eR, sR + 100, MAX_SAFE_ROWS - 1);
+      for (let r = sR + 1; r <= maxEndRow; r++) {
+        const targetRow = rowMap.get(r);
+        if (!targetRow) continue; // Never materialize empty rows
+        if (!targetRow.has(sC) || !targetRow.get(sC)) {
+          targetRow.set(sC, topVal);
+          populatedColSet.add(sC);
+        }
+      }
+    } else if (sR < 25 && eC > sC && eC - sC <= 7 && eR - sR <= 2) {
+      // Small horizontal group header merge (e.g. "REV 0" spanning Sub Date / Reply Date / Status)
+      rawHeaderGroupSpans.push({
+        origRow: eR,
+        origColStart: sC,
+        origColEnd: Math.min(eC, MAX_SAFE_COLS - 1),
+        label: topVal
+      });
+    }
+  }
 
   const sortedRowIndices = Array.from(rowMap.keys()).sort((a, b) => a - b);
+  const rowIndexToCompact = new Map<number, number>();
+  sortedRowIndices.forEach((origRow, compactIdx) => {
+    rowIndexToCompact.set(origRow, compactIdx);
+  });
+
   // Keep ONLY columns that actually contain at least one populated cell (pruning blank gap columns)
   const sortedColIndices = Array.from(populatedColSet).sort((a, b) => a - b);
   const colIndexToCompact = new Map<number, number>();
@@ -445,7 +524,94 @@ function extractSafeSheetMatrix(
     rawRows[i] = rowOut;
   }
 
-  return rawRows;
+  const headerGroupSpans: HeaderGroupSpan[] = [];
+  for (const span of rawHeaderGroupSpans) {
+    const compactRow = rowIndexToCompact.get(span.origRow);
+    if (compactRow === undefined) continue;
+    let cStart = -1;
+    let cEnd = -1;
+    for (let c = span.origColStart; c <= span.origColEnd; c++) {
+      const compactCol = colIndexToCompact.get(c);
+      if (compactCol !== undefined) {
+        if (cStart === -1) cStart = compactCol;
+        cEnd = compactCol;
+      }
+    }
+    if (cStart !== -1 && cEnd >= cStart) {
+      headerGroupSpans.push({
+        rowIndex: compactRow,
+        colStart: cStart,
+        colEnd: cEnd,
+        label: span.label
+      });
+    }
+  }
+
+  return { rawRows, headerGroupSpans };
+}
+
+/**
+ * Builds effective column header labels for a given headerRowIndex, automatically
+ * combining parent group headers (e.g. merged "REV 0" / "REV 1" / "REV 2" row above)
+ * with sub-headers (e.g. "Sub Date" / "Reply Date" / "Status").
+ */
+export function getEffectiveSheetHeaders(
+  sheet: ParsedSheetData,
+  headerRowIndex: number
+): string[] {
+  const rawHeaderRow = sheet.rawRows[headerRowIndex] || [];
+  const colCount = rawHeaderRow.length;
+  if (colCount === 0) return [];
+
+  const parentLabelByCol = new Map<number, string>();
+  if (headerRowIndex > 0) {
+    const parentRowIdx = headerRowIndex - 1;
+    const spans = (sheet.headerGroupSpans || []).filter((s) => s.rowIndex === parentRowIdx);
+    for (const span of spans) {
+      const spanWidth = span.colEnd - span.colStart + 1;
+      // Ignore full-sheet title banners spanning most of the table
+      if (spanWidth >= 2 && spanWidth <= 6 && spanWidth < Math.max(4, colCount * 0.65)) {
+        for (let c = span.colStart; c <= span.colEnd; c++) {
+          parentLabelByCol.set(c, span.label);
+        }
+      }
+    }
+
+    // Also handle unmerged parent group headers that explicitly label revisions (e.g. "REV 0", "REV 1", "R0", "R1")
+    const parentRow = sheet.rawRows[parentRowIdx] || [];
+    let activeRevParent = '';
+    let activeRevSpread = 0;
+    for (let c = 0; c < colCount; c++) {
+      const pVal = (parentRow[c] || '').trim();
+      if (pVal) {
+        if (/\b(rev\.?\s*\d+|revision\s*\d+|r\s*\d+|1st|2nd|3rd|4th|5th)\b|مراجعة\s*\d+/i.test(pVal)) {
+          activeRevParent = pVal;
+          activeRevSpread = 0;
+          if (!parentLabelByCol.has(c)) parentLabelByCol.set(c, pVal);
+        } else {
+          activeRevParent = '';
+          activeRevSpread = 0;
+        }
+      } else if (activeRevParent && activeRevSpread < 4 && (rawHeaderRow[c] || '').trim()) {
+        activeRevSpread += 1;
+        if (!parentLabelByCol.has(c)) parentLabelByCol.set(c, activeRevParent);
+      } else {
+        activeRevParent = '';
+        activeRevSpread = 0;
+      }
+    }
+  }
+
+  return rawHeaderRow.map((cell, c) => {
+    const sub = cell.trim();
+    const parent = (parentLabelByCol.get(c) || '').trim();
+    if (parent && sub && parent.toLowerCase() !== sub.toLowerCase()) {
+      if (!sub.toLowerCase().includes(parent.toLowerCase())) {
+        return `${parent} - ${sub}`;
+      }
+    }
+    return sub || parent || `عمود ${c + 1}`;
+  });
 }
 
 export async function parseDriveExcelWorkbook(
@@ -503,19 +669,21 @@ export async function parseDriveExcelWorkbook(
       if (!sheet) continue;
       if ((sheet as Record<string, unknown>)['!type'] === 'chart') continue;
 
-      const rawRows = extractSafeSheetMatrix(sheet, XLSX.utils.decode_cell);
+      const { rawRows, headerGroupSpans } = extractSafeSheetMatrix(sheet, XLSX.utils.decode_cell);
       const detectedHeaderRowIndex = detectHeaderRowIndex(rawRows);
       sheets.push({
         name,
         rawRows,
-        detectedHeaderRowIndex
+        detectedHeaderRowIndex,
+        headerGroupSpans
       });
     } catch {
       // Never let one corrupted/special sheet abort the rest of the workbook
       sheets.push({
         name,
         rawRows: [],
-        detectedHeaderRowIndex: 0
+        detectedHeaderRowIndex: 0,
+        headerGroupSpans: []
       });
     }
   }
@@ -581,8 +749,8 @@ export function autoDetectColumnMapping(
   };
 
   const lastCode = pick([
-    /\b(last\s*code|latest\s*code|final\s*code|last\s*action\s*code|last\s*status\s*code|last\s*reply\s*code)\b/i,
-    /(آخر\s*كود|اخر\s*كود|الكود\s*الأخير|الكود\s*الاخير|آخر\s*موقف|اخر\s*موقف)/i
+    /\b(last\s*code|latest\s*code|final\s*code|last\s*action\s*code|last\s*status\s*code|last\s*reply\s*code|final\s*status|latest\s*status|current\s*status|last\s*status|overall\s*status|final\s*action|latest\s*action)\b/i,
+    /(آخر\s*كود|اخر\s*كود|الكود\s*الأخير|الكود\s*الاخير|آخر\s*موقف|اخر\s*موقف|الموقف\s*النهائي|الموقف\s*الأخير|الموقف\s*الحالي|الحالة\s*النهائية|آخر\s*حالة|اخر\s*حالة)/i
   ]);
 
   let submittalNumber = pick([
@@ -603,10 +771,37 @@ export function autoDetectColumnMapping(
     /(الموقف|الحالة|حالة\s*الاعتماد|كود\s*الاعتماد|الاعتماد|قرار\s*الاستشاري|النتيجة|كود\s*الرد)/i
   ]);
 
-  const rev = pick([
-    /\b(rev\.?|revision|ver\.?|issue)\b/i,
-    /(المراجعة|الإصدار|تعديل|rev)/i
+  let rev = pick([
+    /^(rev\.?|revision|ver\.?|issue|rev\s*(no|num|#)|r\.?)$/i,
+    /\b(rev\.?\s*(no|num|#)?|revision|ver\.?|issue)\b/i,
+    /(رقم\s*المراجعة|المراجعة|الإصدار|تعديل|rev)/i
   ]);
+  // Do not treat a horizontal numbered revision column (e.g. "REV 0", "REV 1", "REV 0 - Status", "REV 0 - Date")
+  // as the sheet's REV-number column if its header mentions date/status OR its cells contain statuses/dates.
+  if (rev !== -1) {
+    const revHeader = headers[rev] || '';
+    const headerHasDataType =
+      /\b(date|status|action|reply|submit|code|comment|remark)\b|تاريخ|موقف|حالة/i.test(revHeader);
+    let numberedRevColumnHoldsStatusOrDate = false;
+    if (parseExplicitHeaderRevNumber(revHeader) !== null && sampleRows.length > 0) {
+      const colVals = sampleRows
+        .slice(0, 35)
+        .map((r) => (r[rev] || '').trim())
+        .filter(Boolean);
+      if (colVals.length > 0) {
+        const statusOrDateHits = colVals.filter(
+          (v) => looksLikeStatusValue(v) || looksLikeDateValue(v)
+        ).length;
+        if (statusOrDateHits / colVals.length >= 0.4) {
+          numberedRevColumnHoldsStatusOrDate = true;
+        }
+      }
+    }
+    if (headerHasDataType || numberedRevColumnHoldsStatusOrDate) {
+      used.delete(rev);
+      rev = -1;
+    }
+  }
 
   const docType = pick([
     /\b(type|doc\.?\s*type|category|submittal\s*type|log\s*type)\b/i,
@@ -687,7 +882,40 @@ export function autoDetectColumnMapping(
       }
     }
 
-    // 3. Infer submissionDate column if still unmapped
+    // 3. Infer revision column if still unmapped (e.g. values like "00", "01", "R0", "R1" — never sequential S.N 1,2,3,4,5...)
+    if (rev === -1) {
+      let bestCol = -1;
+      let bestRatio = 0;
+      for (let c = 0; c < colCount; c++) {
+        if (used.has(c)) continue;
+        const hdr = (headers[c] || '').toLowerCase();
+        if (/\b(s\.?n|sr\.?|serial|qty|quantity|floor|level|building|zone)\b|م$/.test(hdr)) {
+          continue;
+        }
+        const vals = samples.map((r) => (r[c] || '').trim()).filter(Boolean);
+        if (vals.length < 3) continue;
+        const revMatches = vals.filter((v) => /^(?:rev|r)\.?\s*0?\d{1,2}$|^0\d$|^0$/i.test(v));
+        const nums = vals
+          .map((v) => {
+            const m = v.match(/(\d+)/);
+            return m ? parseInt(m[1], 10) : NaN;
+          })
+          .filter((n) => Number.isFinite(n));
+        const maxNum = nums.length > 0 ? Math.max(...nums) : 99;
+        const hasZeroOrR = vals.some((v) => /^0+$|^r\d+|^rev/i.test(v));
+        const ratio = revMatches.length / vals.length;
+        if (ratio >= 0.65 && maxNum <= 15 && hasZeroOrR && ratio > bestRatio) {
+          bestRatio = ratio;
+          bestCol = c;
+        }
+      }
+      if (bestCol !== -1) {
+        rev = bestCol;
+        used.add(bestCol);
+      }
+    }
+
+    // 4. Infer submissionDate column if still unmapped
     if (submissionDate === -1) {
       let bestCol = -1;
       let bestRatio = 0;
@@ -708,7 +936,7 @@ export function autoDetectColumnMapping(
       }
     }
 
-    // 4. Infer description column (longest average text) if still unmapped
+    // 5. Infer description column (longest average text) if still unmapped
     if (description === -1) {
       let bestCol = -1;
       let bestAvgLen = 12;
@@ -955,21 +1183,198 @@ function cleanRevCell(val: string): string {
   return trimmed;
 }
 
+interface HorizontalRevisionBlock {
+  revNumber: number;
+  statusCol: number;
+  subDateCol: number;
+  replyDateCol: number;
+}
+
+function parseExplicitHeaderRevNumber(header: string): number | null {
+  const h = normalizeArabicDigits(header).trim();
+  const revMatch = h.match(/\b(?:rev|revision|r)\.?\s*(\d{1,2})\b|مراجعة\s*(\d{1,2})/i);
+  if (revMatch) {
+    const n = parseInt(revMatch[1] ?? revMatch[2], 10);
+    if (Number.isFinite(n)) return n;
+  }
+  if (/\b1st\b/i.test(h)) return 0;
+  if (/\b2nd\b/i.test(h)) return 1;
+  if (/\b3rd\b/i.test(h)) return 2;
+  const ordMatch = h.match(/\b(\d+)th\b/i);
+  if (ordMatch) {
+    const n = parseInt(ordMatch[1], 10);
+    if (Number.isFinite(n) && n >= 1) return n - 1;
+  }
+  return null;
+}
+
+/**
+ * Detects horizontal multi-revision column layouts on a sheet, e.g.:
+ *   [REV 0 Sub Date | REV 0 Reply Date | REV 0 Status | REV 1 Sub Date | REV 1 Reply Date | REV 1 Status ...]
+ *   or repeated [Date | Status | Date | Status | ...] columns.
+ */
+function detectHorizontalRevisionBlocks(
+  sheet: ParsedSheetData,
+  headerRowIndex: number,
+  headers: string[],
+  mapping: LogColumnMapping
+): HorizontalRevisionBlock[] {
+  const excluded = new Set<number>(
+    [
+      mapping.submittalNumber,
+      mapping.lastCode,
+      mapping.description,
+      mapping.docType,
+      mapping.discipline,
+      mapping.location,
+      mapping.remarks
+    ].filter((c) => c >= 0)
+  );
+
+  const nonStatusHeaderRe =
+    /\b(location|zone|area|building|floor|level|block|element|villa|grid|discipline|trade|dept|type|category|submittal|reference|ref|ir\s*no|wir|mir|rfi|sd\s*no|dwg|drawing|transmittal|description|subject|title|remark|comment|note|serial|s\.?n|sr\.?|date)\b|الموقع|المنطقة|المبنى|الدور|التخصص|النوع|الوصف|البند|التاريخ|ملاحظات/i;
+  const statusHeaderRe =
+    /\b(status|action\s*code|consultant\s*action|approval\s*status|approval\s*code|reply\s*code|action|result|grade|code)\b|الموقف|الحالة|الاعتماد|قرار|النتيجة|كود\s*الرد/i;
+  const subDateHeaderRe =
+    /\b(submi(t|ssion)\s*date|issue\s*date|sent\s*date|date\s*submitted|in\s*date|request\s*date|date)\b|تاريخ\s*(التقديم|الإرسال|الطلب)|التاريخ/i;
+  const replyDateHeaderRe =
+    /\b(reply\s*date|return\s*date|response\s*date|approval\s*date|received\s*date|out\s*date|action\s*date)\b|تاريخ\s*(الرد|الاستلام|الاعتماد)/i;
+
+  const primaryStatusHeaderLower =
+    mapping.status >= 0 ? (headers[mapping.status] || '').trim().toLowerCase() : '';
+  const dataRowStart = headerRowIndex + 1;
+  const dataRowEnd = Math.min(sheet.rawRows.length, dataRowStart + 600);
+
+  const candidateStatusCols: number[] = [];
+  for (let c = 0; c < headers.length; c++) {
+    if (excluded.has(c)) continue;
+    const h = (headers[c] || '').trim();
+    const hLower = h.toLowerCase();
+    const isPrimary = c === mapping.status;
+    const matchesPrimaryName = Boolean(primaryStatusHeaderLower && hLower === primaryStatusHeaderLower);
+    const hasExplicitRevHeader = parseExplicitHeaderRevNumber(h) !== null;
+    const headerLooksNonStatus = nonStatusHeaderRe.test(h);
+    const headerLooksStatus = !headerLooksNonStatus && statusHeaderRe.test(h);
+    const isRightOfPrimaryGeneric =
+      mapping.status >= 0 && c > mapping.status && !headerLooksNonStatus;
+
+    if (
+      !isPrimary &&
+      !matchesPrimaryName &&
+      !headerLooksStatus &&
+      !(hasExplicitRevHeader && !headerLooksNonStatus) &&
+      !isRightOfPrimaryGeneric
+    ) {
+      continue;
+    }
+
+    // Validate actual data values across the sheet (scanning up to 600 rows so sparse Rev 2/3 cols are found)
+    let nonEmptyCount = 0;
+    let statusHits = 0;
+    let totalLen = 0;
+    for (let r = dataRowStart; r < dataRowEnd; r++) {
+      const val = cleanDataCell(sheet.rawRows[r]?.[c] || '');
+      if (!val) continue;
+      nonEmptyCount += 1;
+      totalLen += val.length;
+      if (looksLikeStatusValue(val)) statusHits += 1;
+    }
+
+    if (nonEmptyCount === 0) {
+      // Allow an empty future revision status column only if its header clearly matches a rev/status pattern
+      if (matchesPrimaryName || (hasExplicitRevHeader && headerLooksStatus)) {
+        candidateStatusCols.push(c);
+      }
+      continue;
+    }
+
+    const avgLen = totalLen / nonEmptyCount;
+    const ratio = statusHits / nonEmptyCount;
+    if (isPrimary) {
+      candidateStatusCols.push(c);
+    } else if ((matchesPrimaryName || headerLooksStatus || hasExplicitRevHeader) && ratio >= 0.55 && avgLen <= 22) {
+      candidateStatusCols.push(c);
+    } else if (isRightOfPrimaryGeneric && ratio >= 0.7 && avgLen <= 16) {
+      candidateStatusCols.push(c);
+    }
+  }
+
+  // Only treat as horizontal multi-revision layout when at least 2 status columns exist
+  // and (if user mapped mapping.status) mapping.status is part of that series
+  if (candidateStatusCols.length < 2) return [];
+  if (mapping.status >= 0 && !candidateStatusCols.includes(mapping.status)) return [];
+
+  const blocks: HorizontalRevisionBlock[] = candidateStatusCols.map((statusCol, idx) => {
+    const prevBoundary = idx === 0 ? Math.max(0, statusCol - 3) : candidateStatusCols[idx - 1] + 1;
+    const nextBoundary =
+      idx === candidateStatusCols.length - 1
+        ? Math.min(headers.length - 1, statusCol + 2)
+        : candidateStatusCols[idx + 1] - 1;
+
+    let subDateCol = -1;
+    let replyDateCol = -1;
+    const explicitRev = parseExplicitHeaderRevNumber(headers[statusCol] || '');
+
+    for (let c = prevBoundary; c <= nextBoundary; c++) {
+      if (c === statusCol || excluded.has(c)) continue;
+      const h = headers[c] || '';
+      const colRev = parseExplicitHeaderRevNumber(h);
+      if (explicitRev !== null && colRev !== null && colRev !== explicitRev) continue;
+
+      if (replyDateCol === -1 && replyDateHeaderRe.test(h)) {
+        replyDateCol = c;
+      } else if (subDateCol === -1 && subDateHeaderRe.test(h)) {
+        subDateCol = c;
+      }
+    }
+
+    return {
+      revNumber: explicitRev !== null ? explicitRev : idx,
+      statusCol,
+      subDateCol,
+      replyDateCol
+    };
+  });
+
+  blocks.sort((a, b) => a.revNumber - b.revNumber || a.statusCol - b.statusCol);
+  return blocks;
+}
+
 export function extractLogRowsFromSheet(
   sheet: ParsedSheetData,
   headerRowIndex: number,
   mapping: LogColumnMapping
 ): ExtractedLogRow[] {
   const rawHeaderRow = sheet.rawRows[headerRowIndex] || [];
-  const headers = rawHeaderRow.map((h, idx) => h.trim() || `عمود ${idx + 1}`);
+  const headers = getEffectiveSheetHeaders(sheet, headerRowIndex);
   const headerSubmittalLower =
-    mapping.submittalNumber >= 0 ? (rawHeaderRow[mapping.submittalNumber] || '').trim().toLowerCase() : '';
+    mapping.submittalNumber >= 0
+      ? (rawHeaderRow[mapping.submittalNumber] || '').trim().toLowerCase()
+      : '';
   const headerDescLower =
     mapping.description >= 0 ? (rawHeaderRow[mapping.description] || '').trim().toLowerCase() : '';
 
   const lastCodeIsStatus = detectLastCodeColumnIsStatus(sheet, headerRowIndex, mapping.lastCode);
-  const hasStatusColumn = mapping.status >= 0 || lastCodeIsStatus;
+  const horizontalRevBlocks = detectHorizontalRevisionBlocks(
+    sheet,
+    headerRowIndex,
+    headers,
+    mapping
+  );
+  const hasHorizontalRevisions = horizontalRevBlocks.length >= 2;
+  const hasStatusColumn = mapping.status >= 0 || lastCodeIsStatus || hasHorizontalRevisions;
   const results: ExtractedLogRow[] = [];
+
+  // Track last valid coded row so unmerged continuation revision rows (blank Submittal No. below a coded row)
+  // inherit the parent serial instead of being dropped.
+  let lastCodedContext: {
+    submittalNumber: string;
+    description: string;
+    discipline: string;
+    location: string;
+    docTypeRaw: string;
+    revNumber: number;
+  } | null = null;
 
   for (let i = headerRowIndex + 1; i < sheet.rawRows.length; i++) {
     const row = sheet.rawRows[i] || [];
@@ -977,17 +1382,56 @@ export function extractLogRowsFromSheet(
 
     const lastCodeRaw = cleanDataCell(getCol(mapping.lastCode));
     const rawSubmittalNumber = cleanDataCell(getCol(mapping.submittalNumber));
-    const submittalNumber = rawSubmittalNumber || (!lastCodeIsStatus ? lastCodeRaw : '');
-    const description = cleanDataCell(getCol(mapping.description));
-    const docTypeRaw = cleanDataCell(getCol(mapping.docType));
-    const discipline = cleanDataCell(getCol(mapping.discipline));
-    const rev = cleanRevCell(getCol(mapping.rev));
+    let submittalNumber = rawSubmittalNumber || (!lastCodeIsStatus ? lastCodeRaw : '');
+    let description = cleanDataCell(getCol(mapping.description));
+    let docTypeRaw = cleanDataCell(getCol(mapping.docType));
+    let discipline = cleanDataCell(getCol(mapping.discipline));
+    let rev = cleanRevCell(getCol(mapping.rev));
     const rawStatusCell = cleanDataCell(getCol(mapping.status));
-    const statusRaw = lastCodeIsStatus && lastCodeRaw ? lastCodeRaw : rawStatusCell;
-    const submissionDate = cleanDataCell(getCol(mapping.submissionDate));
-    const replyDate = cleanDataCell(getCol(mapping.replyDate));
-    const location = cleanDataCell(getCol(mapping.location));
+    let statusRaw = lastCodeIsStatus && lastCodeRaw ? lastCodeRaw : rawStatusCell;
+    let submissionDate = cleanDataCell(getCol(mapping.submissionDate));
+    let replyDate = cleanDataCell(getCol(mapping.replyDate));
+    let location = cleanDataCell(getCol(mapping.location));
     const remarks = cleanDataCell(getCol(mapping.remarks));
+
+    // Apply horizontal multi-revision resolution (e.g. REV 0 / REV 1 / REV 2 columns across the same row)
+    let horizontalRevNumber: number | null = null;
+    let horizontalRevCount = 1;
+    if (hasHorizontalRevisions) {
+      let activeBlocksCount = 0;
+      let latestActiveBlock: HorizontalRevisionBlock | null = null;
+      let latestSubDate = '';
+      let latestReplyDate = '';
+
+      for (const block of horizontalRevBlocks) {
+        const bStatus = cleanDataCell(getCol(block.statusCol));
+        const bSubDate = block.subDateCol >= 0 ? cleanDataCell(getCol(block.subDateCol)) : '';
+        const bReplyDate =
+          block.replyDateCol >= 0 ? cleanDataCell(getCol(block.replyDateCol)) : '';
+
+        if (bStatus || bSubDate || bReplyDate) {
+          activeBlocksCount += 1;
+          latestActiveBlock = block;
+          if (bSubDate) latestSubDate = bSubDate;
+          if (bReplyDate) latestReplyDate = bReplyDate;
+        }
+      }
+
+      if (latestActiveBlock) {
+        const latestBlockStatus = cleanDataCell(getCol(latestActiveBlock.statusCol));
+        // If latest revision block has a status, use it; if its status is empty because a new rev was just submitted (subDate filled),
+        // it is now Under Review ('') unless an explicit Final Status column overrides it.
+        if (latestBlockStatus) {
+          statusRaw = latestBlockStatus;
+        } else if (!(lastCodeIsStatus && lastCodeRaw)) {
+          statusRaw = '';
+        }
+        if (latestSubDate) submissionDate = latestSubDate;
+        if (latestReplyDate) replyDate = latestReplyDate;
+        horizontalRevNumber = latestActiveBlock.revNumber;
+        horizontalRevCount = Math.max(1, activeBlocksCount);
+      }
+    }
 
     // Skip repeated header rows inside printed/paginated Excel logs
     const refLower = submittalNumber.toLowerCase();
@@ -1007,7 +1451,31 @@ export function extractLogRowsFromSheet(
         isSummaryOrFooterLabel(firstMeaningfulCell)) &&
       !looksLikeStructuredCode(submittalNumber)
     ) {
+      lastCodedContext = null;
       continue;
+    }
+
+    // Handle unmerged continuation revision rows (blank Submittal No. right under a coded row,
+    // with a Rev value or Status+Date filled and same/empty Description)
+    let inheritedRevisionBump = false;
+    if (mapping.submittalNumber >= 0 && !submittalNumber && lastCodedContext) {
+      const sameOrEmptyDesc =
+        !description ||
+        description.trim().toLowerCase() === lastCodedContext.description.trim().toLowerCase();
+      const hasRevOrStatusDate =
+        (Boolean(rev) && Boolean(statusRaw || submissionDate || replyDate)) ||
+        (!description && Boolean(statusRaw) && Boolean(submissionDate || replyDate));
+
+      if (sameOrEmptyDesc && hasRevOrStatusDate) {
+        submittalNumber = lastCodedContext.submittalNumber;
+        if (!description) description = lastCodedContext.description;
+        if (!discipline) discipline = lastCodedContext.discipline;
+        if (!location) location = lastCodedContext.location;
+        if (!docTypeRaw) docTypeRaw = lastCodedContext.docTypeRaw;
+        if (!rev) {
+          inheritedRevisionBump = true;
+        }
+      }
     }
 
     // Strict code/data check: include ONLY rows that actually have a code or real data
@@ -1058,7 +1526,34 @@ export function extractLogRowsFromSheet(
     if (Object.keys(rawCells).length === 0) continue;
 
     const parsedCode = submittalNumber ? parseCodeSequence(submittalNumber) : null;
-    const revNumber = parseRevisionNumber(rev, parsedCode?.revNumber ?? null);
+    let revNumber = parseRevisionNumber(rev, parsedCode?.revNumber ?? null);
+    if (horizontalRevNumber !== null && horizontalRevNumber > revNumber) {
+      revNumber = horizontalRevNumber;
+    }
+    if (inheritedRevisionBump && lastCodedContext) {
+      revNumber = lastCodedContext.revNumber + 1;
+    }
+
+    if (hasRealCode) {
+      lastCodedContext = {
+        submittalNumber: parsedCode?.baseCode || submittalNumber,
+        description,
+        discipline,
+        location,
+        docTypeRaw,
+        revNumber
+      };
+    }
+
+    const displayRev =
+      rev ||
+      (horizontalRevNumber !== null
+        ? String(horizontalRevNumber).padStart(2, '0')
+        : parsedCode?.revNumber !== null && parsedCode?.revNumber !== undefined
+          ? String(parsedCode.revNumber).padStart(2, '0')
+          : inheritedRevisionBump
+            ? String(revNumber).padStart(2, '0')
+            : '');
 
     results.push({
       rowIndex: i + 1,
@@ -1067,16 +1562,12 @@ export function extractLogRowsFromSheet(
       baseCode: parsedCode ? parsedCode.baseCode : '',
       revNumber,
       isLatestRevision: true,
-      revisionHistoryCount: 1,
+      revisionHistoryCount: horizontalRevCount,
       docType: detectDocumentCategory(docTypeRaw, submittalNumber, sheet.name),
       docTypeRaw,
       description,
       discipline,
-      rev:
-        rev ||
-        (parsedCode?.revNumber !== null && parsedCode?.revNumber !== undefined
-          ? String(parsedCode.revNumber).padStart(2, '0')
-          : ''),
+      rev: displayRev,
       statusCode: normalizeStatusCode(statusRaw, hasStatusColumn),
       statusRaw,
       submissionDate,
@@ -1100,13 +1591,19 @@ interface ParsedCodeParts {
   revNumber: number | null;
 }
 
+function normalizeArabicDigits(input: string): string {
+  return input
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+}
+
 /**
  * Parses a revision string (e.g. "00", "02", "R1", "Rev 03", "مراجعة 2") into a numeric rank.
  */
 export function parseRevisionNumber(revRaw: string, codeRevNumber: number | null = null): number {
-  const cleaned = revRaw.trim().toUpperCase();
+  const cleaned = normalizeArabicDigits(revRaw).trim().toUpperCase();
   if (cleaned) {
-    const direct = cleaned.match(/^(?:REV|REVISION|VER|V|R)?\.?\s*(\d+)$/i);
+    const direct = cleaned.match(/^(?:REV|REVISION|VER|V|R)?[-_.:\s]*(\d+)$/i);
     if (direct) {
       const n = parseInt(direct[1], 10);
       if (Number.isFinite(n)) return n;
@@ -1130,29 +1627,64 @@ export function parseRevisionNumber(revRaw: string, codeRevNumber: number | null
  * Parses a submittal/document code into its base code, prefix, trailing sequence number,
  * and optional embedded revision number.
  * Examples:
- * - "MAS-RAV-IR-STR-0145" -> baseCode: "MAS-RAV-IR-STR-0145", seqNumber: 145
- * - "IR STR 01 REV 02"    -> baseCode: "IR STR 01", seqNumber: 1, revNumber: 2
- * - "IR-STR-01-R02"       -> baseCode: "IR-STR-01", seqNumber: 1, revNumber: 2
- * - "MAS-R-001"           -> baseCode: "MAS-R-001" (not treated as rev because "MAS" has no digits)
+ * - "MAS_RAV_IR_STR_0145"      -> baseCode: "MAS_RAV_IR_STR_0145", seqNumber: 145
+ * - "IR STR 01 REV 02"         -> baseCode: "IR STR 01", seqNumber: 1, revNumber: 2
+ * - "MAS_RAV_IR_STR_0055-R02"  -> baseCode: "MAS_RAV_IR_STR_0055", seqNumber: 55, revNumber: 2
+ * - "MAS_RAV_IR_STR_0055_R_01" -> baseCode: "MAS_RAV_IR_STR_0055", seqNumber: 55, revNumber: 1
+ * - "MAS_RAV_IR_STR_0055R1"    -> baseCode: "MAS_RAV_IR_STR_0055", seqNumber: 55, revNumber: 1
+ * - "MAS-R-001"                -> baseCode: "MAS-R-001" (not treated as rev because "MAS" has no digits)
  */
 export function parseCodeSequence(rawCode: string): ParsedCodeParts {
-  const cleaned = rawCode.trim();
+  const cleaned = normalizeArabicDigits(rawCode).trim();
   let baseCode = cleaned;
   let hasRevSuffix = false;
   let revNumber: number | null = null;
 
   const revSuffixMatch = cleaned.match(
-    /^(.+?)([-_/\s]+|\s*\(\s*)(REV|REVISION|VER|R)\.?\s*(\d+)\s*\)?$/i
+    /^(.+?)(?:([-_/\s]+|\s*\(\s*)(REV|REVISION|VER|R)[-_.:\s]*(\d+)|(\d)(R)(\d+))\s*\)?$/i
   );
   if (revSuffixMatch) {
-    const candidateBase = revSuffixMatch[1].trim();
-    const keyword = revSuffixMatch[3].toUpperCase();
-    const parsedRev = parseInt(revSuffixMatch[4], 10);
-    // Treat short "R" suffix as revision only if the base code already contains a digit
-    if (keyword !== 'R' || /\d/.test(candidateBase)) {
+    if (revSuffixMatch[3]) {
+      const candidateBase = revSuffixMatch[1].trim();
+      const keyword = revSuffixMatch[3].toUpperCase();
+      const parsedRev = parseInt(revSuffixMatch[4], 10);
+      // Treat short "R" suffix as revision only if the base code already contains a digit
+      if (keyword !== 'R' || /\d/.test(candidateBase)) {
+        baseCode = candidateBase;
+        hasRevSuffix = true;
+        revNumber = Number.isFinite(parsedRev) ? parsedRev : null;
+      }
+    } else if (revSuffixMatch[6]) {
+      // Compact suffix directly after digits, e.g. "MAS_RAV_IR_STR_0055R1"
+      const candidateBase = `${revSuffixMatch[1]}${revSuffixMatch[5]}`.trim();
+      const parsedRev = parseInt(revSuffixMatch[7], 10);
       baseCode = candidateBase;
       hasRevSuffix = true;
       revNumber = Number.isFinite(parsedRev) ? parsedRev : null;
+    }
+  } else {
+    // Parenthesized numeric revision after a digit-ending code, e.g. "MAS_RAV_IR_STR_0055 (1)"
+    const parenRevMatch = cleaned.match(/^(.+?\d)\s*\(\s*(\d{1,2})\s*\)$/);
+    if (parenRevMatch) {
+      const parsedRev = parseInt(parenRevMatch[2], 10);
+      if (Number.isFinite(parsedRev) && parsedRev <= 20) {
+        baseCode = parenRevMatch[1].trim();
+        hasRevSuffix = true;
+        revNumber = parsedRev;
+      }
+    } else {
+      // Inline/middle revision token before trailing serial digits, e.g. "MAS_RAV_IR_STR_R01_0055"
+      const inlineRevMatch = cleaned.match(
+        /^(.+?)([-_/\s]+)(REV|REVISION|R)[-_.:\s]*(\d{1,2})([-_/\s]+\d{2,6})$/i
+      );
+      if (inlineRevMatch) {
+        const parsedRev = parseInt(inlineRevMatch[4], 10);
+        if (Number.isFinite(parsedRev) && parsedRev <= 20) {
+          baseCode = `${inlineRevMatch[1]}${inlineRevMatch[5]}`.trim();
+          hasRevSuffix = true;
+          revNumber = parsedRev;
+        }
+      }
     }
   }
 
@@ -1380,20 +1912,129 @@ export function getRowDateISO(
   return fallbackToReply ? parseLogDateToISO(row.replyDate) : '';
 }
 
-function isLaterRevisionCandidate(candidate: ExtractedLogRow, current: ExtractedLogRow): boolean {
+export function isLaterRevisionCandidate(
+  candidate: ExtractedLogRow,
+  current: ExtractedLogRow
+): boolean {
   if (candidate.revNumber !== current.revNumber) {
     return candidate.revNumber > current.revNumber;
   }
-  const candDate = parseSortableDateMs(candidate.submissionDate);
-  const currDate = parseSortableDateMs(current.submissionDate);
-  if (candDate !== currDate) {
-    return candDate > currDate;
+  const candSubDate = parseSortableDateMs(candidate.submissionDate);
+  const currSubDate = parseSortableDateMs(current.submissionDate);
+  if (candSubDate !== currSubDate) {
+    return candSubDate > currSubDate;
+  }
+  const candReplyDate = parseSortableDateMs(candidate.replyDate);
+  const currReplyDate = parseSortableDateMs(current.replyDate);
+  if (candReplyDate !== currReplyDate) {
+    return candReplyDate > currReplyDate;
   }
   return candidate.rowIndex > current.rowIndex;
 }
 
-function normalizeCodeGroupKey(baseCode: string): string {
-  return baseCode.trim().replace(/\s+/g, ' ').toUpperCase();
+export function normalizeCodeGroupKey(baseCode: string): string {
+  const unified = normalizeArabicDigits(baseCode)
+    .trim()
+    .toUpperCase()
+    .replace(/[\s\-_/.]+/g, '-');
+  // Normalize leading zeros in trailing serial segment so "IR-STR-0055" and "IR-STR-055" group together
+  return unified.replace(/(-?)0+(\d+)$/, '$1$2');
+}
+
+export interface SerialRevisionSummary {
+  latestRows: ExtractedLogRow[];
+  statusCounts: {
+    A: number;
+    B: number;
+    C: number;
+    D: number;
+    W: number;
+    OTHER: number;
+  };
+  approvedCount: number;
+  pendingCount: number;
+  rejectedCount: number;
+  approvalRate: number;
+  supersededCount: number;
+  supersededRejectedCount: number;
+  revisionsCount: number;
+  uniqueSerialsCount: number;
+}
+
+/**
+ * Evaluates each document serial independently by comparing all of its revisions
+ * and selecting strictly the highest/latest revision per serial (never cumulative counting).
+ * A serial is counted as rejected (C/D) if and only if its own latest revision is C or D.
+ */
+export function resolveLatestRowsPerSerial(
+  rows: ExtractedLogRow[],
+  options?: {
+    keyBuilder?: (row: ExtractedLogRow, index: number) => string;
+  }
+): SerialRevisionSummary {
+  const groupCounts = new Map<string, number>();
+  const latestBySerial = new Map<string, { row: ExtractedLogRow; order: number }>();
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const serialRaw = (row.baseCode || row.submittalNumber || '').trim();
+    const key = options?.keyBuilder
+      ? options.keyBuilder(row, i)
+      : serialRaw
+        ? normalizeCodeGroupKey(serialRaw)
+        : `__row_${row.rowIndex}_${i}`;
+
+    groupCounts.set(key, (groupCounts.get(key) || 0) + 1);
+
+    const existing = latestBySerial.get(key);
+    if (!existing) {
+      latestBySerial.set(key, { row, order: i });
+    } else if (isLaterRevisionCandidate(row, existing.row)) {
+      latestBySerial.set(key, { row, order: i });
+    }
+  }
+
+  const winningEntries = Array.from(latestBySerial.values()).sort((a, b) => a.order - b.order);
+  const winningRefs = new Set<ExtractedLogRow>(winningEntries.map((e) => e.row));
+  const latestRows = winningEntries.map((e) => e.row);
+
+  let supersededRejectedCount = 0;
+  for (const row of rows) {
+    if (!winningRefs.has(row) && (row.statusCode === 'C' || row.statusCode === 'D')) {
+      supersededRejectedCount += 1;
+    }
+  }
+
+  const statusCounts = { A: 0, B: 0, C: 0, D: 0, W: 0, OTHER: 0 };
+  let revisionsCount = 0;
+  for (const row of latestRows) {
+    statusCounts[row.statusCode] += 1;
+    const serialRaw = (row.baseCode || row.submittalNumber || '').trim();
+    const key = serialRaw ? normalizeCodeGroupKey(serialRaw) : '';
+    const historyCount = Math.max(row.revisionHistoryCount || 1, key ? groupCounts.get(key) || 1 : 1);
+    if (row.revNumber > 0 || historyCount > 1) {
+      revisionsCount += 1;
+    }
+  }
+
+  const approvedCount = statusCounts.A + statusCounts.B;
+  const pendingCount = statusCounts.W;
+  const rejectedCount = statusCounts.C + statusCounts.D;
+  const statusBase = approvedCount + pendingCount + rejectedCount;
+  const approvalRate = statusBase > 0 ? Math.round((approvedCount / statusBase) * 100) : 0;
+
+  return {
+    latestRows,
+    statusCounts,
+    approvedCount,
+    pendingCount,
+    rejectedCount,
+    approvalRate,
+    supersededCount: Math.max(0, rows.length - latestRows.length),
+    supersededRejectedCount,
+    revisionsCount,
+    uniqueSerialsCount: latestRows.length
+  };
 }
 
 /**
@@ -1407,16 +2048,53 @@ export function analyzeSheet(
   dateFilter?: DateFilterConfig
 ): SheetAnalytics {
   const headerRowIndex = override ? override.headerRowIndex : sheet.detectedHeaderRowIndex;
-  const rawHeaderRow = sheet.rawRows[headerRowIndex] || [];
-  const headers = rawHeaderRow.map((h, idx) => h.trim() || `عمود ${idx + 1}`);
+  const headers = getEffectiveSheetHeaders(sheet, headerRowIndex);
   const sampleRows = sheet.rawRows.slice(headerRowIndex + 1, headerRowIndex + 36);
   const mapping = override
     ? override.mapping
-    : autoDetectColumnMapping(rawHeaderRow, sampleRows);
+    : autoDetectColumnMapping(headers, sampleRows);
 
-  const rawExtractedRows = extractLogRowsFromSheet(sheet, headerRowIndex, mapping);
+  const rawExtractedRowsInitial = extractLogRowsFromSheet(sheet, headerRowIndex, mapping);
+
+  // Contextual numeric-suffix revision resolution:
+  // If a sheet contains both "MAS_RAV_IR_STR_0055" (or "..._0055_00") AND "MAS_RAV_IR_STR_0055_01" / "...-1",
+  // collapse the trailing "-01" / "_01" / ".1" into baseCode "MAS_RAV_IR_STR_0055" with revNumber = 1.
+  const presentNormalizedBases = new Set<string>();
+  for (const row of rawExtractedRowsInitial) {
+    if (row.baseCode) {
+      presentNormalizedBases.add(normalizeCodeGroupKey(row.baseCode));
+      const zeroTrail = row.baseCode.match(/^(.+?\d{2,})[-_./](0{1,2})$/);
+      if (zeroTrail) {
+        presentNormalizedBases.add(normalizeCodeGroupKey(zeroTrail[1]));
+      }
+    }
+  }
+
+  const rawExtractedRows: ExtractedLogRow[] = rawExtractedRowsInitial.map((row) => {
+    if (!row.baseCode) return row;
+    const trailingNumRev = row.baseCode.match(/^(.+?\d{2,})[-_./](\d{1,2})$/);
+    if (!trailingNumRev) return row;
+    const candidateBase = trailingNumRev[1].trim();
+    const candidateRev = parseInt(trailingNumRev[2], 10);
+    if (
+      Number.isFinite(candidateRev) &&
+      candidateRev <= 15 &&
+      presentNormalizedBases.has(normalizeCodeGroupKey(candidateBase))
+    ) {
+      return {
+        ...row,
+        baseCode: candidateBase,
+        revNumber: Math.max(row.revNumber, candidateRev),
+        rev: row.rev || String(candidateRev).padStart(2, '0')
+      };
+    }
+    return row;
+  });
+
   const lastCodeIsStatus = detectLastCodeColumnIsStatus(sheet, headerRowIndex, mapping.lastCode);
-  const hasStatusColumn = mapping.status >= 0 || lastCodeIsStatus;
+  const hasHorizontalRevisions =
+    detectHorizontalRevisionBlocks(sheet, headerRowIndex, headers, mapping).length >= 2;
+  const hasStatusColumn = mapping.status >= 0 || lastCodeIsStatus || hasHorizontalRevisions;
 
   // Step 1: Group rows by normalized baseCode and pick ONLY the latest revision winner per code.
   // Rows without a submittal code remain distinct (keyed by rowIndex).
@@ -1451,7 +2129,7 @@ export function analyzeSheet(
     return {
       ...row,
       isLatestRevision: winningRowIndices.has(row.rowIndex),
-      revisionHistoryCount: codeGroupCounts.get(groupKey) || 1
+      revisionHistoryCount: Math.max(row.revisionHistoryCount || 1, codeGroupCounts.get(groupKey) || 1)
     };
   });
 
@@ -1698,34 +2376,38 @@ export function analyzeWorkbook(
     )
     .filter((s): s is SheetAnalytics => s !== null);
 
-  const statusCounts = { A: 0, B: 0, C: 0, D: 0, W: 0, OTHER: 0 };
-  let totalRows = 0;
-  let totalRawRows = 0;
-  let totalSupersededRevisions = 0;
-  let totalUniqueCodes = 0;
-  let totalRevisions = 0;
   let nonEmptySheetsCount = 0;
+  let totalRawRows = 0;
 
+  // Deduplicate structured serials independently across sheets so the same serial appearing in
+  // multiple sheets never causes cumulative rejected/status double-counting in workbook totals.
+  const combinedRows: Array<{ sheetName: string; row: ExtractedLogRow }> = [];
   for (const s of sheets) {
     if (s.totalRows > 0) nonEmptySheetsCount += 1;
-    totalRows += s.totalRows;
     totalRawRows += s.totalRawRows;
-    totalSupersededRevisions += s.supersededCount;
-    totalUniqueCodes += s.uniqueCodesCount;
-    totalRevisions += s.revisionsCount;
-    statusCounts.A += s.statusCounts.A;
-    statusCounts.B += s.statusCounts.B;
-    statusCounts.C += s.statusCounts.C;
-    statusCounts.D += s.statusCounts.D;
-    statusCounts.W += s.statusCounts.W;
-    statusCounts.OTHER += s.statusCounts.OTHER;
+    for (const row of s.allRows) {
+      combinedRows.push({ sheetName: s.sheetName, row });
+    }
   }
 
-  const approvedCount = statusCounts.A + statusCounts.B;
-  const pendingCount = statusCounts.W;
-  const rejectedCount = statusCounts.C + statusCounts.D;
-  const statusBase = approvedCount + pendingCount + rejectedCount;
-  const approvalRate = statusBase > 0 ? Math.round((approvedCount / statusBase) * 100) : 0;
+  const workbookSerialSummary = resolveLatestRowsPerSerial(
+    combinedRows.map((entry) => entry.row),
+    {
+      keyBuilder: (row, idx) => {
+        const sheetName = combinedRows[idx]?.sheetName || '';
+        const codeRaw = (row.baseCode || row.submittalNumber || '').trim();
+        if (codeRaw && looksLikeStructuredCode(codeRaw)) {
+          return normalizeCodeGroupKey(codeRaw);
+        }
+        return codeRaw
+          ? `${sheetName}::${normalizeCodeGroupKey(codeRaw)}`
+          : `${sheetName}::__row_${row.rowIndex}_${idx}`;
+      }
+    }
+  );
+
+  const totalRows = workbookSerialSummary.latestRows.length;
+  const totalSupersededRevisions = Math.max(0, totalRawRows - totalRows);
 
   return {
     sheets,
@@ -1735,13 +2417,13 @@ export function analyzeWorkbook(
       totalRows,
       totalRawRows,
       totalSupersededRevisions,
-      totalUniqueCodes,
-      totalRevisions,
-      statusCounts,
-      approvedCount,
-      pendingCount,
-      rejectedCount,
-      approvalRate
+      totalUniqueCodes: workbookSerialSummary.uniqueSerialsCount,
+      totalRevisions: workbookSerialSummary.revisionsCount,
+      statusCounts: workbookSerialSummary.statusCounts,
+      approvedCount: workbookSerialSummary.approvedCount,
+      pendingCount: workbookSerialSummary.pendingCount,
+      rejectedCount: workbookSerialSummary.rejectedCount,
+      approvalRate: workbookSerialSummary.approvalRate
     }
   };
 }

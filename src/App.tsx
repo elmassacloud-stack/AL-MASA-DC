@@ -42,6 +42,9 @@ const AdminProjectsView = lazy(() =>
 const ExportCenterView = lazy(() =>
   import('./components/admin/ExportCenterView').then((m) => ({ default: m.ExportCenterView }))
 );
+const AdminExcelLogsView = lazy(() =>
+  import('./components/admin/AdminExcelLogsView').then((m) => ({ default: m.AdminExcelLogsView }))
+);
 
 import { dataService } from './services/dataService';
 import {
@@ -302,12 +305,10 @@ export default function App() {
   // Redirect away from removed or restricted tabs immediately if needed
   useEffect(() => {
     if (!currentUser) return;
-    if (
-      activeTab === 'activity-log' ||
-      activeTab === 'announcements' ||
-      activeTab === 'excel-logs'
-    ) {
+    if (activeTab === 'activity-log' || activeTab === 'announcements') {
       setActiveTab(currentUser.role === 'admin' ? 'dashboard' : 'daily-report');
+    } else if (currentUser.role !== 'admin' && activeTab === 'excel-logs') {
+      setActiveTab('daily-report');
     } else if (!canAccessExecutedWorksTab(currentUser) && activeTab === 'executed-works') {
       setActiveTab('daily-report');
     } else if (!canAccessSiteDeliverablesTab(currentUser) && activeTab === 'site-deliverables') {
@@ -596,6 +597,15 @@ export default function App() {
                 projects={projects}
                 stalledDaysThreshold={stalledDays}
                 onUpdateStalledDays={handleUpdateStalledDays}
+              />
+            )}
+
+            {activeTab === 'excel-logs' && (
+              <AdminExcelLogsView
+                currentUser={currentUser}
+                projects={projects}
+                siteDeliverables={siteDeliverables}
+                reports={reports}
               />
             )}
 
