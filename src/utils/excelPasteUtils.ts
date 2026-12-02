@@ -1,6 +1,6 @@
 import { SubmittalItem, SubmittalStatusCode } from '../types';
 
-const VALID_STATUS_CODES: ReadonlySet<SubmittalStatusCode> = new Set(['W', 'A', 'B', 'C', 'D']);
+const VALID_STATUS_CODES: ReadonlySet<SubmittalStatusCode> = new Set(['W', 'A', 'B', 'C', 'D', 'H']);
 
 /**
  * Parses tab-separated values copied from Excel / Google Sheets,
@@ -70,10 +70,14 @@ function normalizeStatusCode(
     return cleaned as SubmittalStatusCode;
   }
 
-  // Support copied strings like "A - Approved" or "W - قيد المراجعة"
+  // Support copied strings like "A - Approved", "W - قيد المراجعة", "H - Hold"
   const firstToken = cleaned.split(/[\s\-–—:]+/)[0];
   if (VALID_STATUS_CODES.has(firstToken as SubmittalStatusCode)) {
     return firstToken as SubmittalStatusCode;
+  }
+
+  if (cleaned.includes('HOLD') || cleaned.includes('معلق')) {
+    return 'H';
   }
 
   return defaultStatus;

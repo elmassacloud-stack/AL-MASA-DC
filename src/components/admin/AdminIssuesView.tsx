@@ -10,12 +10,18 @@ import {
   Image as ImageIcon,
   X,
   Send,
-  Eye
+  Eye,
+  FileDown,
+  Loader2
 } from 'lucide-react';
 import { IssueReport, Project, IssueStatus, IssuePriority, UserProfile } from '../../types';
 import { ISSUE_TYPES_CONFIG, ISSUE_PRIORITY_CONFIG } from '../../config';
 import { dataService, formatFirestoreError } from '../../services/dataService';
 import { LoadOlderButton } from '../common/LoadOlderButton';
+import {
+  generateTabularSectionPdfBlob,
+  triggerPdfDownload
+} from '../../utils/pdfReportExporter';
 
 interface Props {
   issues: IssueReport[];
@@ -82,6 +88,102 @@ export const AdminIssuesView: React.FC<Props> = ({ issues, projects, users = [] 
     }
   };
 
+  const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
+
+  const handleExportPdf = async () => {
+    if (filteredIssues.length === 0 || isExportingPdf) return;
+    setActionError(null);
+    setIsExportingPdf(true);
+    try {
+      const selectedProj = projects.find((p) => p.id === filterProject);
+      const urgentOpen = filteredIssues.filter(
+        (i) => i.priority === 'urgent' && i.status !== 'resolved'
+      ).length;
+      const inProgressCount = filteredIssues.filter((i) => i.status === 'in_progress').length;
+      const resolvedCount = filteredIssues.filter((i) => i.status === 'resolved').length;
+
+      const result = await generateTabularSectionPdfBlob({
+        title: 'سجل بلاغات وعوائق المواقع (Issues & Blockers)',
+        subtitle: 'حصر البلاغات والمشكلات الميدانية المسجلة، درجات الأهمية، وحالة المعالجة والتوجيهات الإدارية',
+        meta: [
+          { label: 'المشروع', value: selectedProj ? selectedProj.name : 'كافة المشاريع' },
+          {
+            label: 'الأهمية',
+            value:
+              filterPriority === 'urgent'
+                ? 'عاجل جداً'
+                : filterPriority === 'normal'
+                  ? 'عادي'
+                  : 'الكل'
+          },
+          { label: 'عدد البلاغات', value: String(filteredIssues.length) }
+        ],
+        kpis: [
+          { label: 'إجمالي البلاغات', value: filteredIssues.length, tone: 'blue' },
+          {
+            label: 'بلاغات عاجلة مفتوحة',
+            value: urgentOpen,
+            subtext: urgentOpen > 0 ? 'تتطلب تدخلاً فورياً' : 'لا توجد عاجلة مفتوحة',
+            tone: urgentOpen > 0 ? 'rose' : 'emerald'
+          },
+          { label: 'جاري المعالجة', value: inProgressCount, tone: 'amber' },
+          { label: 'تم الحل والإغلاق', value: resolvedCount, tone: 'emerald' }
+        ],
+        sections: [
+          {
+            title: `قائمة البلاغات والعوائق (${filteredIssues.length} بلاغ)`,
+            columns: [
+              { header: 'م', width: '4%', align: 'center' },
+              { header: 'رقم البلاغ', width: '10%', align: 'center' },
+              { header: 'المشروع', width: '15%' },
+              { header: 'التصنيف', width: '11%', align: 'center' },
+              { header: 'الأهمية', width: '8%', align: 'center' },
+              { header: 'وصف العائق / المشكلة', width: '24%' },
+              { header: 'المرسل / التاريخ', width: '11%' },
+              { header: 'توجيه الإدارة', width: '10%' },
+              { header: 'الحالة', width: '7%', align: 'center' }
+            ],
+            rows: filteredIssues.map((iss, idx) => {
+              const statusBadge =
+                iss.status === 'resolved'
+                  ? { label: 'تم الحل', tone: 'emerald' as const }
+                  : iss.status === 'in_progress'
+                    ? { label: 'جاري المعالجة', tone: 'amber' as const }
+                    : { label: 'جديد', tone: 'blue' as const };
+              return [
+                { text: String(idx + 1), bold: true, tone: 'slate' },
+                { text: iss.issueNumber, ltr: true, mono: true, bold: true },
+                { text: iss.projectName, bold: true },
+                { text: ISSUE_TYPES_CONFIG[iss.type]?.labelAr || iss.type },
+                {
+                  text: '',
+                  badge:
+                    iss.priority === 'urgent'
+                      ? { label: 'عاجل', tone: 'rose' }
+                      : { label: 'عادي', tone: 'slate' }
+                },
+                { text: iss.description },
+                {
+                  text: iss.authorName,
+                  subtext: iss.createdAt ? iss.createdAt.slice(0, 10) : undefined
+                },
+                { text: iss.adminComment || '—' },
+                { text: '', badge: statusBadge }
+              ];
+            })
+          }
+        ],
+        fileName: `سجل_بلاغات_المواقع_${selectedProj ? selectedProj.code : 'الكل'}_${new Date().toISOString().slice(0, 10)}.pdf`
+      });
+
+      triggerPdfDownload(result.blob, result.fileName);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'تعذر تصدير ملف PDF.');
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-16">
       {/* Header */}
@@ -96,10 +198,24 @@ export const AdminIssuesView: React.FC<Props> = ({ issues, projects, users = [] 
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="text-xs px-3 py-1.5 rounded-lg bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300 font-bold border border-red-200 dark:border-red-800">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs px-3 py-2 rounded-xl bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300 font-bold border border-red-200 dark:border-red-800 whitespace-nowrap">
             {issues.filter((i) => i.priority === 'urgent' && i.status !== 'resolved').length} بلاغ عاجل مفتوح
           </span>
+
+          <button
+            type="button"
+            disabled={filteredIssues.length === 0 || isExportingPdf}
+            onClick={() => void handleExportPdf()}
+            className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
+          >
+            {isExportingPdf ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <FileDown className="w-4 h-4" />
+            )}
+            <span>{isExportingPdf ? 'جاري التصدير...' : `تصدير PDF (${filteredIssues.length})`}</span>
+          </button>
         </div>
       </div>
 

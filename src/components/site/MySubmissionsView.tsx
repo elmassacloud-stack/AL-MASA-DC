@@ -9,6 +9,8 @@ import {
   MessageSquare,
   Eye,
   FileSpreadsheet,
+  FileDown,
+  Loader2,
   X,
   Pencil,
   Paperclip
@@ -18,6 +20,11 @@ import { StatusBadge } from '../common/StatusBadge';
 import { ReportAttachmentList } from '../common/ReportAttachmentList';
 import { ISSUE_TYPES_CONFIG, ISSUE_PRIORITY_CONFIG } from '../../config';
 import { exportDailyReportToExcel } from '../../utils/exportUtils';
+import {
+  generateReportsPdfBlob,
+  generateTabularSectionPdfBlob,
+  triggerPdfDownload
+} from '../../utils/pdfReportExporter';
 import { canAccessProject } from '../../utils/accessControl';
 import { EditDailyReportModal } from './EditDailyReportModal';
 import { LoadOlderButton } from '../common/LoadOlderButton';
@@ -39,6 +46,8 @@ export const MySubmissionsView: React.FC<Props> = ({
   const [selectedReport, setSelectedReport] = useState<DailyReport | null>(null);
   const [editingReport, setEditingReport] = useState<DailyReport | null>(null);
   const [editSuccessMsg, setEditSuccessMsg] = useState<string | null>(null);
+  const [pdfErrorMsg, setPdfErrorMsg] = useState<string | null>(null);
+  const [exportingPdfId, setExportingPdfId] = useState<string | null>(null);
   const [previewPhoto, setPreviewPhoto] = useState<string | null>(null);
 
   const isOwnReport = (report: DailyReport) =>
@@ -68,6 +77,142 @@ export const MySubmissionsView: React.FC<Props> = ({
             canAccessProject(currentUser, i.projectId) &&
             i.authorId === currentUser.id
         );
+
+  const handleExportSinglePdf = async (report: DailyReport) => {
+    if (exportingPdfId) return;
+    setExportingPdfId(report.id);
+    setPdfErrorMsg(null);
+    try {
+      const proj = projects.find((p) => p.id === report.projectId);
+      const result = await generateReportsPdfBlob({
+        mode: 'single',
+        title: `تقرير الأعمال اليومي — ${report.projectName}`,
+        periodLabel: report.reportDate,
+        projectLabel: proj ? `${report.projectName} (${proj.code})` : report.projectName,
+        reports: [report],
+        projects,
+        fileName: `تقرير_أعمال_${report.projectName}_${report.reportDate}.pdf`
+      });
+      triggerPdfDownload(result.blob, result.fileName);
+      setEditSuccessMsg(`تم تصدير تقرير «${report.projectName}» (${report.reportDate}) إلى PDF بنجاح.`);
+      window.setTimeout(() => setEditSuccessMsg(null), 4000);
+    } catch (err) {
+      setPdfErrorMsg(err instanceof Error ? err.message : 'تعذر تصدير التقرير إلى PDF.');
+    } finally {
+      setExportingPdfId(null);
+    }
+  };
+
+  const handleExportAllMyReportsPdf = async () => {
+    if (exportingPdfId || myReports.length === 0) return;
+    setExportingPdfId('__all__');
+    setPdfErrorMsg(null);
+    try {
+      const dates = myReports.map((r) => r.reportDate).sort();
+      const periodLabel =
+        dates.length > 1 ? `من ${dates[0]} إلى ${dates[dates.length - 1]}` : dates[0] || 'كافة التقارير';
+      const result = await generateReportsPdfBlob({
+        mode: 'range',
+        title: 'ملخص التقارير اليومية المرسلة',
+        periodLabel,
+        projectLabel: `تقارير ${currentUser.displayName}`,
+        reports: myReports,
+        projects,
+        fileName: `تقارير_أعمال_${currentUser.displayName}_${new Date().toISOString().slice(0, 10)}.pdf`
+      });
+      triggerPdfDownload(result.blob, result.fileName);
+      setEditSuccessMsg(
+        `تم تصدير ${myReports.length} تقرير إلى ملف PDF واحد (${result.pageCount} صفحة) بنجاح.`
+      );
+      window.setTimeout(() => setEditSuccessMsg(null), 4500);
+    } catch (err) {
+      setPdfErrorMsg(err instanceof Error ? err.message : 'تعذر تصدير التقارير إلى PDF.');
+    } finally {
+      setExportingPdfId(null);
+    }
+  };
+
+  const handleExportAllMyIssuesPdf = async () => {
+    if (exportingPdfId || myIssues.length === 0) return;
+    setExportingPdfId('__all_issues__');
+    setPdfErrorMsg(null);
+    try {
+      const urgentOpen = myIssues.filter(
+        (i) => i.priority === 'urgent' && i.status !== 'resolved'
+      ).length;
+      const inProgressCount = myIssues.filter((i) => i.status === 'in_progress').length;
+      const resolvedCount = myIssues.filter((i) => i.status === 'resolved').length;
+
+      const result = await generateTabularSectionPdfBlob({
+        title: `سجل البلاغات والعوائق المرسلة — ${currentUser.displayName}`,
+        subtitle: 'بيان البلاغات والعوائق المرفوعة من الموقع وحالة المعالجة وتوجيهات إدارة DC',
+        meta: [
+          { label: 'المهندس', value: currentUser.displayName },
+          { label: 'عدد البلاغات', value: String(myIssues.length) }
+        ],
+        kpis: [
+          { label: 'إجمالي البلاغات', value: myIssues.length, tone: 'blue' },
+          { label: 'عاجلة مفتوحة', value: urgentOpen, tone: urgentOpen > 0 ? 'rose' : 'emerald' },
+          { label: 'جاري المعالجة', value: inProgressCount, tone: 'amber' },
+          { label: 'تم الحل', value: resolvedCount, tone: 'emerald' }
+        ],
+        sections: [
+          {
+            title: `قائمة البلاغات والعوائق (${myIssues.length} بلاغ)`,
+            columns: [
+              { header: 'م', width: '5%', align: 'center' },
+              { header: 'رقم البلاغ', width: '11%', align: 'center' },
+              { header: 'المشروع', width: '17%' },
+              { header: 'التصنيف', width: '12%', align: 'center' },
+              { header: 'الأهمية', width: '9%', align: 'center' },
+              { header: 'الوصف', width: '25%' },
+              { header: 'توجيه الإدارة', width: '12%' },
+              { header: 'الحالة', width: '9%', align: 'center' }
+            ],
+            rows: myIssues.map((iss, idx) => {
+              const statusBadge =
+                iss.status === 'resolved'
+                  ? { label: 'تم الحل', tone: 'emerald' as const }
+                  : iss.status === 'in_progress'
+                    ? { label: 'جاري المعالجة', tone: 'amber' as const }
+                    : { label: 'جديد', tone: 'blue' as const };
+              return [
+                { text: String(idx + 1), bold: true, tone: 'slate' },
+                { text: iss.issueNumber, ltr: true, mono: true, bold: true },
+                {
+                  text: iss.projectName,
+                  subtext: iss.createdAt ? iss.createdAt.slice(0, 10) : undefined,
+                  bold: true
+                },
+                { text: ISSUE_TYPES_CONFIG[iss.type]?.labelAr || iss.type },
+                {
+                  text: '',
+                  badge:
+                    iss.priority === 'urgent'
+                      ? { label: 'عاجل', tone: 'rose' }
+                      : { label: 'عادي', tone: 'slate' }
+                },
+                { text: iss.description },
+                { text: iss.adminComment || '—' },
+                { text: '', badge: statusBadge }
+              ];
+            })
+          }
+        ],
+        fileName: `بلاغاتي_${currentUser.displayName}_${new Date().toISOString().slice(0, 10)}.pdf`
+      });
+
+      triggerPdfDownload(result.blob, result.fileName);
+      setEditSuccessMsg(
+        `تم تصدير ${myIssues.length} بلاغ إلى ملف PDF بنجاح (${result.pageCount} صفحة).`
+      );
+      window.setTimeout(() => setEditSuccessMsg(null), 4000);
+    } catch (err) {
+      setPdfErrorMsg(err instanceof Error ? err.message : 'تعذر تصدير البلاغات إلى PDF.');
+    } finally {
+      setExportingPdfId(null);
+    }
+  };
 
   const getStatusBadge = (status: DailyReport['status']) => {
     switch (status) {
@@ -176,11 +321,46 @@ export const MySubmissionsView: React.FC<Props> = ({
         </div>
       )}
 
+      {pdfErrorMsg && (
+        <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-xs sm:text-sm font-bold flex items-center justify-between gap-2">
+          <span>{pdfErrorMsg}</span>
+          <button
+            type="button"
+            onClick={() => setPdfErrorMsg(null)}
+            className="p-1 opacity-70 hover:opacity-100 cursor-pointer"
+            aria-label="إغلاق الرسالة"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* =========================================================================
           REPORTS TAB
           ========================================================================= */}
       {activeTab === 'reports' && (
         <div className="space-y-3">
+          {myReports.length > 0 && (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                disabled={exportingPdfId !== null}
+                onClick={() => void handleExportAllMyReportsPdf()}
+                className="px-3.5 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white flex items-center gap-1.5 cursor-pointer transition-colors shadow-xs"
+              >
+                {exportingPdfId === '__all__' ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <FileDown className="w-4 h-4" />
+                )}
+                <span>
+                  {exportingPdfId === '__all__'
+                    ? 'جاري تجهيز ملف PDF...'
+                    : `تصدير جميع التقارير PDF (${myReports.length})`}
+                </span>
+              </button>
+            </div>
+          )}
           {myReports.length === 0 ? (
             <div className="bg-white dark:bg-slate-900 rounded-2xl p-10 text-center border border-slate-200 dark:border-slate-800">
               <FileText className="w-12 h-12 text-slate-400 mx-auto mb-3" />
@@ -280,6 +460,20 @@ export const MySubmissionsView: React.FC<Props> = ({
                     </button>
                   )}
                   <button
+                    type="button"
+                    disabled={exportingPdfId !== null}
+                    onClick={() => void handleExportSinglePdf(report)}
+                    className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-50 text-rose-700 dark:bg-rose-950/80 dark:text-rose-300 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 disabled:opacity-50 transition-colors flex items-center gap-1.5 cursor-pointer"
+                    title="تصدير التقرير بصيغة PDF"
+                  >
+                    {exportingPdfId === report.id ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <FileDown className="w-4 h-4" />
+                    )}
+                    <span>تصدير PDF</span>
+                  </button>
+                  <button
                     onClick={() => exportDailyReportToExcel(report)}
                     className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 transition-colors flex items-center gap-1.5 cursor-pointer"
                     title="تصدير نموذج إكسل مطابق"
@@ -308,6 +502,31 @@ export const MySubmissionsView: React.FC<Props> = ({
           ========================================================================= */}
       {activeTab === 'issues' && (
         <div className="space-y-3">
+          {myIssues.length > 0 && (
+            <div className="flex items-center justify-between gap-2 bg-white dark:bg-slate-900 rounded-xl px-4 py-2.5 border border-slate-200 dark:border-slate-800">
+              <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                إجمالي البلاغات المسجلة: {myIssues.length}
+              </span>
+              <button
+                type="button"
+                disabled={exportingPdfId !== null}
+                onClick={() => void handleExportAllMyIssuesPdf()}
+                className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
+              >
+                {exportingPdfId === '__all_issues__' ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <FileDown className="w-4 h-4" />
+                )}
+                <span>
+                  {exportingPdfId === '__all_issues__'
+                    ? 'جاري التصدير...'
+                    : `تصدير جميع البلاغات PDF (${myIssues.length})`}
+                </span>
+              </button>
+            </div>
+          )}
+
           {myIssues.length === 0 ? (
             <div className="bg-white dark:bg-slate-900 rounded-2xl p-10 text-center border border-slate-200 dark:border-slate-800">
               <AlertTriangle className="w-12 h-12 text-slate-400 mx-auto mb-3" />
@@ -526,7 +745,20 @@ export const MySubmissionsView: React.FC<Props> = ({
 
             {/* Modal Footer */}
             <div className="p-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={exportingPdfId !== null}
+                  onClick={() => void handleExportSinglePdf(selectedReport)}
+                  className="px-4 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer transition-colors"
+                >
+                  {exportingPdfId === selectedReport.id ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <FileDown className="w-4 h-4" />
+                  )}
+                  <span>تصدير PDF</span>
+                </button>
                 <button
                   onClick={() => exportDailyReportToExcel(selectedReport)}
                   className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer transition-colors"

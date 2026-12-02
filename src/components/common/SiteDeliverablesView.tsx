@@ -18,7 +18,8 @@ import {
   MessageSquare,
   RotateCcw,
   ShieldAlert,
-  Plus
+  Plus,
+  FileDown
 } from 'lucide-react';
 import {
   UserProfile,
@@ -47,19 +48,27 @@ import {
   PreparedPdfPayload,
   ExcelPreviewSheet
 } from '../../utils/pdfUtils';
+import {
+  generateTabularSectionPdfBlob,
+  triggerPdfDownload
+} from '../../utils/pdfReportExporter';
 
 interface Props {
   currentUser: UserProfile;
   projects: Project[];
   deliverables: SiteDeliverable[];
   users?: UserProfile[];
+  selectedProjectId?: string;
+  projectSelectionTick?: number;
 }
 
 export const SiteDeliverablesView: React.FC<Props> = ({
   currentUser,
   projects,
   deliverables,
-  users = []
+  users = [],
+  selectedProjectId,
+  projectSelectionTick
 }) => {
   const isAdmin = currentUser.role === 'admin';
   const accessibleProjects = useMemo(
@@ -128,7 +137,13 @@ export const SiteDeliverablesView: React.FC<Props> = ({
   const [successBanner, setSuccessBanner] = useState<string | null>(null);
 
   // Filters
-  const [filterProjectId, setFilterProjectId] = useState<string>('all');
+  const [filterProjectId, setFilterProjectId] = useState<string>(selectedProjectId || 'all');
+
+  useEffect(() => {
+    if (selectedProjectId) {
+      setFilterProjectId(selectedProjectId);
+    }
+  }, [selectedProjectId, projectSelectionTick]);
   const [filterSenderId, setFilterSenderId] = useState<string>('all');
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [filterType, setFilterType] = useState<string>('all');
@@ -434,6 +449,98 @@ export const SiteDeliverablesView: React.FC<Props> = ({
     { labelAr: string; badgeClass: string }
   ][];
 
+  const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
+
+  const handleExportPdf = async () => {
+    if (filteredDeliverables.length === 0 || isExportingPdf) return;
+    setActionError(null);
+    setIsExportingPdf(true);
+    try {
+      const pendingCount = filteredDeliverables.filter((d) => d.status === 'pending_receipt').length;
+      const receivedCount = filteredDeliverables.filter((d) => d.status === 'received').length;
+      const revisionCount = filteredDeliverables.filter((d) => d.status === 'needs_revision').length;
+
+      const result = await generateTabularSectionPdfBlob({
+        title: 'سجل تسليمات المواقع (Site Deliverables)',
+        subtitle: 'حصر ملفات ومستندات الاستلام وجداول الكميات المرسلة من المواقع وحالة استلامها',
+        meta: [
+          {
+            label: 'المشروع',
+            value: selectedFilterProject ? selectedFilterProject.name : 'كافة المشاريع المتاحة'
+          },
+          {
+            label: 'نوع المستند',
+            value:
+              filterType !== 'all'
+                ? DELIVERABLE_TYPE_CONFIG[filterType as SiteDeliverableType]?.labelAr || filterType
+                : 'كافة الأنواع'
+          },
+          { label: 'عدد الملفات', value: String(filteredDeliverables.length) }
+        ],
+        kpis: [
+          { label: 'إجمالي التسليمات', value: filteredDeliverables.length, tone: 'blue' },
+          { label: 'تم الاستلام', value: receivedCount, subtext: 'مكتمل ومعتمد', tone: 'emerald' },
+          { label: 'بانتظار الاستلام', value: pendingCount, subtext: 'تحت المراجعة', tone: 'amber' },
+          { label: 'تتطلب تعديل', value: revisionCount, subtext: 'أُعيدت للموقع', tone: 'rose' }
+        ],
+        sections: [
+          {
+            title: `قائمة تسليمات المواقع (${filteredDeliverables.length} ملف)`,
+            columns: [
+              { header: 'م', width: '4%', align: 'center' },
+              { header: 'العنوان واسم الملف', width: '24%' },
+              { header: 'المشروع', width: '16%' },
+              { header: 'النوع', width: '12%', align: 'center' },
+              { header: 'رقم التقديم', width: '13%', align: 'center' },
+              { header: 'المرسل / التاريخ', width: '14%' },
+              { header: 'الحجم', width: '7%', align: 'center' },
+              { header: 'الحالة', width: '10%', align: 'center' }
+            ],
+            rows: filteredDeliverables.map((d, idx) => {
+              const statusTone =
+                d.status === 'received'
+                  ? ('emerald' as const)
+                  : d.status === 'needs_revision'
+                    ? ('rose' as const)
+                    : ('amber' as const);
+              const dateLabel = d.createdAt ? d.createdAt.slice(0, 10) : '—';
+              return [
+                { text: String(idx + 1), bold: true, tone: 'slate' },
+                {
+                  text: d.title,
+                  subtext: [d.fileName, d.adminNote ? `ملاحظة الإدارة: ${d.adminNote}` : '']
+                    .filter(Boolean)
+                    .join(' · '),
+                  bold: true
+                },
+                { text: d.projectName, bold: true },
+                { text: DELIVERABLE_TYPE_CONFIG[d.deliverableType]?.labelAr || d.deliverableType },
+                { text: d.submittalNumber || '—', ltr: Boolean(d.submittalNumber), mono: Boolean(d.submittalNumber) },
+                { text: d.senderName, subtext: dateLabel },
+                { text: formatFileSize(d.fileSizeBytes), ltr: true, mono: true },
+                {
+                  text: '',
+                  badge: {
+                    label: DELIVERABLE_STATUS_CONFIG[d.status]?.labelAr || d.status,
+                    tone: statusTone
+                  }
+                }
+              ];
+            })
+          }
+        ],
+        fileName: `تسليمات_المواقع_${selectedFilterProject ? selectedFilterProject.code : 'الكل'}_${new Date().toISOString().slice(0, 10)}.pdf`
+      });
+
+      triggerPdfDownload(result.blob, result.fileName);
+      showSuccess(`تم تصدير سجل التسليمات (${filteredDeliverables.length} ملف) إلى PDF بنجاح.`);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'تعذر تصدير ملف PDF.');
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-16">
       {/* Header Card */}
@@ -491,6 +598,20 @@ export const SiteDeliverablesView: React.FC<Props> = ({
               </button>
             )}
           </div>
+
+          <button
+            type="button"
+            disabled={filteredDeliverables.length === 0 || isExportingPdf}
+            onClick={() => void handleExportPdf()}
+            className="px-3.5 py-2.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
+          >
+            {isExportingPdf ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <FileDown className="w-4 h-4" />
+            )}
+            <span>{isExportingPdf ? 'جاري التصدير...' : `تصدير PDF (${filteredDeliverables.length})`}</span>
+          </button>
 
           <button
             type="button"

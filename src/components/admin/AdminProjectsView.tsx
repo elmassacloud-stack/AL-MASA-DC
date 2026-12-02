@@ -20,7 +20,8 @@ import {
   FileUp,
   Check,
   BarChart3,
-  Target
+  Target,
+  FileDown
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -46,6 +47,10 @@ import {
 } from '../../types';
 import { WORK_DISCIPLINE_CONFIG } from '../../config';
 import { dataService, formatFirestoreError } from '../../services/dataService';
+import {
+  generateTabularSectionPdfBlob,
+  triggerPdfDownload
+} from '../../utils/pdfReportExporter';
 
 interface Props {
   projects: Project[];
@@ -471,6 +476,154 @@ export const AdminProjectsView: React.FC<Props> = ({
     return '#94a3b8';
   };
 
+  const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
+
+  const handleExportPdf = async () => {
+    if (filteredProjects.length === 0 || isExportingPdf) return;
+    setIsExportingPdf(true);
+    try {
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const filteredActive = filteredProjects.filter((p) => p.status === 'active').length;
+      const filteredCompleted = filteredProjects.filter((p) => p.status === 'completed').length;
+      const avgPct =
+        filteredProjects.length > 0
+          ? Math.round(
+              filteredProjects.reduce(
+                (sum, p) => sum + (projectProgressMap.get(p.id)?.completionPercent || 0),
+                0
+              ) / filteredProjects.length
+            )
+          : 0;
+
+      const result = await generateTabularSectionPdfBlob({
+        title: 'دليل وموقف المشاريع والمواقع (Projects Portfolio)',
+        subtitle: 'بيان شامل للمشاريع المسجلة ونطاق العمل والتخصصات ونسب الإنجاز والتقارير والعوائق',
+        meta: [
+          {
+            label: 'تصفية الحالة',
+            value:
+              statusFilter === 'active'
+                ? 'النشطة فقط'
+                : statusFilter === 'completed'
+                  ? 'المكتملة فقط'
+                  : 'كافة المشاريع'
+          },
+          {
+            label: 'التخصص',
+            value:
+              disciplineFilter !== 'all'
+                ? WORK_DISCIPLINE_CONFIG[disciplineFilter as WorkDiscipline]?.labelAr || disciplineFilter
+                : 'كافة التخصصات'
+          },
+          { label: 'عدد المشاريع', value: String(filteredProjects.length) }
+        ],
+        kpis: [
+          {
+            label: 'المشاريع المشمولة',
+            value: filteredProjects.length,
+            subtext: `${filteredActive} نشط · ${filteredCompleted} مكتمل`,
+            tone: 'blue'
+          },
+          {
+            label: 'متوسط نسبة الإنجاز',
+            value: `${avgPct}%`,
+            subtext: 'وفق البنود المنفذة والمخططة',
+            tone: 'emerald'
+          },
+          {
+            label: 'الأعمال المنفذة',
+            value: overallCompletionStats.totalExecuted,
+            subtext: 'إجمالي البنود المسجلة',
+            tone: 'teal'
+          },
+          {
+            label: 'التقارير اليومية',
+            value: reports.length,
+            subtext: `${issues.filter((i) => i.status !== 'resolved').length} عائق مفتوح`,
+            tone: 'indigo'
+          }
+        ],
+        sections: [
+          {
+            title: `بيان المشاريع (${filteredProjects.length} مشروع)`,
+            columns: [
+              { header: 'م', width: '4%', align: 'center' },
+              { header: 'المشروع والكود', width: '21%' },
+              { header: 'العميل / الموقع', width: '15%' },
+              { header: 'التخصصات ونطاق العمل', width: '20%' },
+              { header: 'المنفذ / الإنجاز', width: '13%', align: 'center' },
+              { header: 'التقارير والتسليمات', width: '11%', align: 'center' },
+              { header: 'العوائق / المهام', width: '9%', align: 'center' },
+              { header: 'الحالة', width: '7%', align: 'center' }
+            ],
+            rows: filteredProjects.map((p, idx) => {
+              const stat = projectProgressMap.get(p.id);
+              const projReportsCount = reports.filter((r) => r.projectId === p.id).length;
+              const projDeliverablesCount = siteDeliverables.filter((d) => d.projectId === p.id).length;
+              const projOpenIssues = issues.filter(
+                (i) => i.projectId === p.id && i.status !== 'resolved'
+              ).length;
+              const projOpenTasks = tasks.filter(
+                (t) => t.projectId === p.id && t.status !== 'done'
+              ).length;
+              const disciplinesText =
+                p.scopeDisciplines && p.scopeDisciplines.length > 0
+                  ? p.scopeDisciplines
+                      .map((d) => WORK_DISCIPLINE_CONFIG[d]?.labelAr || d)
+                      .join(' · ')
+                  : '—';
+
+              const progressText = stat
+                ? stat.hasExplicitPlan
+                  ? `${stat.executedCount} / ${stat.plannedCount} بند`
+                  : `${stat.executedCount} بند منفذ`
+                : '0 بند';
+              const pct = stat?.completionPercent || 0;
+
+              return [
+                { text: String(idx + 1), bold: true, tone: 'slate' },
+                { text: p.name, subtext: p.code, bold: true },
+                { text: p.clientName || '—', subtext: p.location },
+                { text: disciplinesText, subtext: p.workScope },
+                {
+                  text: progressText,
+                  badge: {
+                    label: `${pct}%`,
+                    tone: pct >= 80 ? 'emerald' : pct >= 40 ? 'blue' : 'amber'
+                  }
+                },
+                {
+                  text: `${projReportsCount} تقرير`,
+                  subtext: `${projDeliverablesCount} تسليم`
+                },
+                {
+                  text: `${projOpenIssues} عائق`,
+                  subtext: `${projOpenTasks} مهمة`,
+                  tone: projOpenIssues > 0 ? 'rose' : 'slate'
+                },
+                {
+                  text: '',
+                  badge:
+                    p.status === 'active'
+                      ? { label: 'نشط', tone: 'emerald' }
+                      : { label: 'مكتمل', tone: 'slate' }
+                }
+              ];
+            })
+          }
+        ],
+        fileName: `دليل_المشاريع_${todayStr}.pdf`
+      });
+
+      triggerPdfDownload(result.blob, result.fileName);
+      showToast(`تم تصدير بيان ${filteredProjects.length} مشروع إلى ملف PDF بنجاح.`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'تعذر تصدير ملف PDF.');
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
   return (
     <div className="space-y-5 max-w-7xl mx-auto pb-16">
       {/* Header & Main Add Button */}
@@ -489,14 +642,30 @@ export const AdminProjectsView: React.FC<Props> = ({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleOpenCreateModal}
-          className="min-h-[42px] px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap"
-        >
-          <Plus className="w-4 h-4" />
-          <span>إضافة مشروع جديد</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={filteredProjects.length === 0 || isExportingPdf}
+            onClick={() => void handleExportPdf()}
+            className="min-h-[42px] px-3.5 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+          >
+            {isExportingPdf ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <FileDown className="w-4 h-4" />
+            )}
+            <span>{isExportingPdf ? 'جاري التصدير...' : `تصدير PDF (${filteredProjects.length})`}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleOpenCreateModal}
+            className="min-h-[42px] px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4" />
+            <span>إضافة مشروع جديد</span>
+          </button>
+        </div>
       </div>
 
       {/* Feedback Toast */}

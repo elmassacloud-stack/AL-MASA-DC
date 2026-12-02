@@ -1,6 +1,6 @@
 export type UserRole = 'admin' | 'site';
 
-export type SubmittalStatusCode = 'W' | 'A' | 'B' | 'C' | 'D';
+export type SubmittalStatusCode = 'W' | 'A' | 'B' | 'C' | 'D' | 'H';
 
 export interface SubmittalStatusMeta {
   code: SubmittalStatusCode;

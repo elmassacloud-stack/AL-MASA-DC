@@ -99,6 +99,16 @@ export const SUBMITTAL_STATUS_CONFIG: Record<SubmittalStatusCode, SubmittalStatu
     textColor: 'text-red-700 dark:text-red-400',
     borderClass: 'border-red-500',
     description: 'مرفوض كلياً ويتطلب إعداد تقديم جديد'
+  },
+  H: {
+    code: 'H',
+    labelAr: 'معلق (Hold)',
+    labelEn: 'On Hold',
+    badgeClass: 'bg-purple-100 text-purple-900 border-purple-300 dark:bg-purple-950/80 dark:text-purple-300 dark:border-purple-700',
+    bgLight: 'bg-purple-500',
+    textColor: 'text-purple-700 dark:text-purple-400',
+    borderClass: 'border-purple-400',
+    description: 'معلق مؤقتاً لحين استيفاء متطلبات أو توجيهات إضافية'
   }
 };
 

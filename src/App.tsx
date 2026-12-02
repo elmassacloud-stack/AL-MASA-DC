@@ -1,7 +1,21 @@
 import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
-import { Loader2, FolderArchive, BellRing, X, ArrowUpLeft, AlertTriangle } from 'lucide-react';
+import {
+  Loader2,
+  FolderArchive,
+  BellRing,
+  X,
+  ArrowUpLeft,
+  AlertTriangle,
+  Menu,
+  ChevronLeft,
+  Building2
+} from 'lucide-react';
 import { Header } from './components/common/Header';
-import { Navigation } from './components/common/Navigation';
+import {
+  AppSidebar,
+  PROJECT_SUB_TABS,
+  ProjectScopedTabId
+} from './components/layout/AppSidebar';
 import { LoginScreen } from './components/common/LoginScreen';
 import { NotificationsDrawer } from './components/common/NotificationsDrawer';
 import { SettingsModal } from './components/common/SettingsModal';
@@ -97,8 +111,17 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const [quotaExhausted, setQuotaExhausted] = useState<boolean>(() => isFirestoreQuotaExhausted());
 
-  // Active navigation tab
+  // Active navigation tab & selected project scope (for 3-level sidebar accordion)
   const [activeTab, setActiveTab] = useState<string>('daily-report');
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('dc_sidebar_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
 
   // Live collections state
   const [projects, setProjects] = useState<Project[]>(() => dataService.getProjects());
@@ -353,11 +376,35 @@ export default function App() {
     setIsNotificationsOpen(false);
     setIsSettingsOpen(false);
     setIsShareOpen(false);
+    setIsMobileSidebarOpen(false);
+    setSelectedProjectId(null);
     setLiveToast(null);
     setAuthError(null);
     dataService.clearSession();
     setCurrentUser(null);
     await signOutUser().catch(() => undefined);
+  };
+
+  const handleToggleSidebarCollapse = () => {
+    setIsSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('dc_sidebar_collapsed', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const handleNavigateGlobalTab = (tabId: string) => {
+    setSelectedProjectId(null);
+    setActiveTab(tabId);
+  };
+
+  const handleSelectProjectTab = (projectId: string, tabId: ProjectScopedTabId) => {
+    setSelectedProjectId(projectId);
+    setActiveTab(tabId);
   };
 
   const handleToggleDarkMode = () => {
@@ -460,226 +507,362 @@ export default function App() {
     (n) => n.userId === currentUser.id && !n.isCompleted && n.noteDate <= todayDateStr
   ).length;
 
+  // Projects visible in the sidebar (all for admin, assigned for site)
+  const sidebarProjects =
+    currentUser.role === 'admin'
+      ? projects
+      : projects.filter((p) => canAccessProject(currentUser, p.id));
+
+  // Ensure selectedProjectId remains valid if projects update
+  const activeSelectedProject = selectedProjectId
+    ? projects.find((p) => p.id === selectedProjectId) || null
+    : null;
+  const effectiveProjectId = activeSelectedProject ? activeSelectedProject.id : null;
+
+  // Scoped datasets passed cleanly to existing project views when a project is chosen in the sidebar
+  const scopedProjects = effectiveProjectId
+    ? projects.filter((p) => p.id === effectiveProjectId)
+    : projects;
+  const scopedReports = effectiveProjectId
+    ? reports.filter((r) => r.projectId === effectiveProjectId)
+    : reports;
+  const scopedDeliverables = effectiveProjectId
+    ? siteDeliverables.filter((d) => d.projectId === effectiveProjectId)
+    : siteDeliverables;
+  const scopedExecutedWorks = effectiveProjectId
+    ? executedWorks.filter((w) => w.projectId === effectiveProjectId)
+    : executedWorks;
+
+  const pendingDeliverablesByProject: Record<string, number> = {};
+  siteDeliverables.forEach((d) => {
+    if (
+      d.status === 'pending_receipt' &&
+      (d.senderId === currentUser.id || canAccessProject(currentUser, d.projectId))
+    ) {
+      pendingDeliverablesByProject[d.projectId] =
+        (pendingDeliverablesByProject[d.projectId] || 0) + 1;
+    }
+  });
+
+  const TAB_LABELS: Record<string, string> = {
+    dashboard: 'المؤشرات',
+    reports: 'التقارير',
+    'site-deliverables': 'استلامات الموقع',
+    'executed-works': 'الأعمال المنفذة',
+    'submittal-tracker': 'تتبع التقديمات',
+    'excel-logs': 'شيت اللوج',
+    issues: 'المشكلات',
+    tasks: 'المهام',
+    projects: 'إدارة المشاريع',
+    users: 'إدارة المستخدمين',
+    'export-center': 'مركز التصدير',
+    'personal-notes': 'مهامي الشخصية',
+    profile: 'ملفي الشخصي',
+    'daily-report': 'إدخال تقرير يومي',
+    'report-issue': 'إبلاغ عن عائق',
+    'my-submissions': 'تقديماتي',
+    'my-tasks': 'المهام'
+  };
+
+  const activeSubTabInfo = PROJECT_SUB_TABS.find((t) => t.id === activeTab);
+
   return (
     <div className="min-h-[100dvh] flex flex-col overflow-x-clip bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 transition-colors font-sans antialiased">
-      {quotaBanner}
-      {/* Top Application Header */}
-      <Header
-        currentUser={currentUser}
-        activeTab={activeTab}
-        onNavigateTab={(tabId) => setActiveTab(tabId)}
-        darkMode={darkMode}
-        onToggleDarkMode={handleToggleDarkMode}
-        onOpenNotifications={() => setIsNotificationsOpen(true)}
-        onOpenSettings={() => setIsSettingsOpen(true)}
-        onLogout={handleLogout}
-        onOpenShare={() => setIsShareOpen(true)}
-        notifications={notifications}
-      />
-
-      {/* Main Navigation Bar */}
-      <Navigation
+      {/* Right Vertical Collapsible Sidebar (RTL) */}
+      <AppSidebar
         role={currentUser.role}
         activeTab={activeTab}
-        onTabChange={(tabId) => setActiveTab(tabId)}
+        selectedProjectId={effectiveProjectId}
+        projects={sidebarProjects}
+        isCollapsed={isSidebarCollapsed}
+        onToggleCollapse={handleToggleSidebarCollapse}
+        isMobileOpen={isMobileSidebarOpen}
+        onCloseMobile={() => setIsMobileSidebarOpen(false)}
+        onSelectTab={handleNavigateGlobalTab}
+        onSelectProjectTab={handleSelectProjectTab}
         urgentIssuesCount={urgentIssuesCount}
         openTasksCount={userOpenTasksCount}
         pendingDeliverablesCount={pendingDeliverablesCount}
+        pendingDeliverablesByProject={pendingDeliverablesByProject}
         personalNotesPendingCount={personalNotesPendingCount}
         canAccessExecutedWorks={canAccessExecutedWorks}
         canAccessSiteDeliverables={canAccessSiteDeliverables}
       />
 
-      {/* Main Content Area */}
-      <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-6 transition-all pb-24 md:pb-8">
-        <Suspense
-          fallback={
-            <div className="flex flex-col items-center justify-center py-20 gap-3 text-slate-600 dark:text-slate-300">
-              <Loader2 className="w-7 h-7 animate-spin text-blue-600" />
-              <span className="text-sm font-semibold">جاري تحميل الشاشة...</span>
+      {/* Main Content Shell (offset on right in RTL to clear fixed sidebar) */}
+      <div
+        className={`flex-1 flex flex-col min-w-0 transition-[margin] duration-200 ease-out ${
+          isSidebarCollapsed ? 'lg:mr-[72px]' : 'lg:mr-[280px]'
+        }`}
+      >
+        {quotaBanner}
+
+        {/* Minimal Top Application Header */}
+        <Header
+          currentUser={currentUser}
+          activeTab={activeTab}
+          onNavigateTab={handleNavigateGlobalTab}
+          darkMode={darkMode}
+          onToggleDarkMode={handleToggleDarkMode}
+          brandColor={brandColor}
+          onSelectBrandColor={(hex) => {
+            setBrandColor(hex);
+            void handleUpdateBrandColor(hex);
+          }}
+          onOpenNotifications={() => setIsNotificationsOpen(true)}
+          onOpenSettings={() => setIsSettingsOpen(true)}
+          onLogout={handleLogout}
+          onOpenShare={() => setIsShareOpen(true)}
+          notifications={notifications}
+        />
+
+        {/* Compact Breadcrumb & Mobile Sidebar Trigger Bar */}
+        <div className="bg-white/85 dark:bg-slate-900/85 backdrop-blur-sm border-b border-slate-200 dark:border-slate-800 px-3 sm:px-5 lg:px-6 py-2.5">
+          <div className="w-full flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0 text-xs sm:text-sm">
+              <button
+                type="button"
+                onClick={() => setIsMobileSidebarOpen(true)}
+                aria-label="فتح القائمة الجانبية"
+                className="lg:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold cursor-pointer shrink-0"
+              >
+                <Menu className="w-4 h-4" />
+                <span>القائمة</span>
+              </button>
+
+              {activeSelectedProject && activeSubTabInfo ? (
+                <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                  <span className="text-slate-500 dark:text-slate-400 font-semibold">
+                    المشاريع
+                  </span>
+                  <ChevronLeft className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800 font-extrabold truncate max-w-[220px] sm:max-w-xs">
+                    <Building2 className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{activeSelectedProject.name}</span>
+                  </span>
+                  <ChevronLeft className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <span className="font-extrabold text-slate-900 dark:text-white">
+                    {activeSubTabInfo.label}
+                  </span>
+                </div>
+              ) : (
+                <span className="font-extrabold text-slate-800 dark:text-slate-100 truncate">
+                  {TAB_LABELS[activeTab] || activeTab}
+                </span>
+              )}
             </div>
-          }
-        >
-        {/* SITE USER SCREENS */}
-        {currentUser.role === 'site' && (
-          <>
-            {activeTab === 'daily-report' && (
-              <DailyReportForm
-                currentUser={currentUser}
-                projects={projects}
-                reports={reports}
-                onReportSubmitted={() => setActiveTab('my-submissions')}
-              />
+
+            {activeSelectedProject && activeSubTabInfo && (
+              <button
+                type="button"
+                onClick={() => setSelectedProjectId(null)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer transition-colors whitespace-nowrap"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>عرض كافة المشاريع</span>
+              </button>
             )}
+          </div>
+        </div>
 
-            {activeTab === 'site-deliverables' && canAccessSiteDeliverables && (
-              <SiteDeliverablesView
-                currentUser={currentUser}
-                projects={projects}
-                deliverables={siteDeliverables}
-              />
-            )}
+        {/* Main Content Area */}
+        <main className="flex-1 w-full px-3 py-4 sm:px-5 sm:py-5 lg:px-6 lg:py-6 transition-all pb-12 dc-main-fluid">
+          <Suspense
+            fallback={
+              <div className="flex flex-col items-center justify-center py-20 gap-3 text-slate-600 dark:text-slate-300">
+                <Loader2 className="w-7 h-7 animate-spin text-blue-600" />
+                <span className="text-sm font-semibold">جاري تحميل الشاشة...</span>
+              </div>
+            }
+          >
+          {/* SITE USER SCREENS */}
+          {currentUser.role === 'site' && (
+            <>
+              {activeTab === 'daily-report' && (
+                <DailyReportForm
+                  currentUser={currentUser}
+                  projects={projects}
+                  reports={reports}
+                  onReportSubmitted={() => handleNavigateGlobalTab('my-submissions')}
+                />
+              )}
 
-            {activeTab === 'executed-works' && canAccessExecutedWorks && (
-              <ExecutedWorksView
-                currentUser={currentUser}
-                projects={projects}
-                executedWorks={executedWorks}
-              />
-            )}
+              {activeTab === 'site-deliverables' && canAccessSiteDeliverables && (
+                <SiteDeliverablesView
+                  key={`site-deliverables-${effectiveProjectId || 'all'}`}
+                  currentUser={currentUser}
+                  projects={scopedProjects}
+                  deliverables={scopedDeliverables}
+                />
+              )}
 
-            {activeTab === 'report-issue' && (
-              <IssueReportForm
-                currentUser={currentUser}
-                projects={projects}
-                onIssueReported={() => setActiveTab('my-submissions')}
-              />
-            )}
+              {activeTab === 'executed-works' && canAccessExecutedWorks && (
+                <ExecutedWorksView
+                  key={`site-executed-${effectiveProjectId || 'all'}`}
+                  currentUser={currentUser}
+                  projects={scopedProjects}
+                  executedWorks={scopedExecutedWorks}
+                />
+              )}
 
-            {activeTab === 'my-submissions' && (
-              <MySubmissionsView
-                currentUser={currentUser}
-                projects={projects}
-                reports={reports}
-                issues={issues}
-              />
-            )}
+              {activeTab === 'report-issue' && (
+                <IssueReportForm
+                  currentUser={currentUser}
+                  projects={projects}
+                  onIssueReported={() => handleNavigateGlobalTab('my-submissions')}
+                />
+              )}
 
-            {activeTab === 'my-tasks' && (
-              <MyTasksView currentUser={currentUser} tasks={tasks} />
-            )}
-          </>
-        )}
+              {activeTab === 'my-submissions' && (
+                <MySubmissionsView
+                  currentUser={currentUser}
+                  projects={projects}
+                  reports={reports}
+                  issues={issues}
+                />
+              )}
 
-        {/* ADMIN (DC MANAGER) SCREENS */}
-        {currentUser.role === 'admin' && (
-          <>
-            {activeTab === 'dashboard' && (
-              <AdminDashboard
-                projects={projects}
-                reports={reports}
-                issues={issues}
-                tasks={tasks}
-                onNavigateTab={(tabId) => setActiveTab(tabId)}
-              />
-            )}
+              {activeTab === 'my-tasks' && (
+                <MyTasksView currentUser={currentUser} tasks={tasks} />
+              )}
+            </>
+          )}
 
-            {activeTab === 'reports' && (
-              <AdminReportsView
-                reports={reports}
-                projects={projects}
-                users={users}
-                currentUser={currentUser}
-              />
-            )}
+          {/* ADMIN (DC MANAGER) SCREENS */}
+          {currentUser.role === 'admin' && (
+            <>
+              {activeTab === 'dashboard' && (
+                <AdminDashboard
+                  projects={projects}
+                  reports={reports}
+                  issues={issues}
+                  tasks={tasks}
+                  onNavigateTab={handleNavigateGlobalTab}
+                />
+              )}
 
-            {activeTab === 'site-deliverables' && (
-              <SiteDeliverablesView
-                currentUser={currentUser}
-                projects={projects}
-                deliverables={siteDeliverables}
-                users={users}
-              />
-            )}
+              {activeTab === 'reports' && (
+                <AdminReportsView
+                  key={`admin-reports-${effectiveProjectId || 'all'}`}
+                  reports={scopedReports}
+                  projects={scopedProjects}
+                  users={users}
+                  currentUser={currentUser}
+                />
+              )}
 
-            {activeTab === 'executed-works' && (
-              <ExecutedWorksView
-                currentUser={currentUser}
-                projects={projects}
-                executedWorks={executedWorks}
-                users={users}
-              />
-            )}
+              {activeTab === 'site-deliverables' && (
+                <SiteDeliverablesView
+                  key={`admin-deliverables-${effectiveProjectId || 'all'}`}
+                  currentUser={currentUser}
+                  projects={scopedProjects}
+                  deliverables={scopedDeliverables}
+                  users={users}
+                />
+              )}
 
-            {activeTab === 'submittal-tracker' && (
-              <SubmittalTrackerView
-                reports={reports}
-                projects={projects}
-                stalledDaysThreshold={stalledDays}
-                onUpdateStalledDays={handleUpdateStalledDays}
-              />
-            )}
+              {activeTab === 'executed-works' && (
+                <ExecutedWorksView
+                  key={`admin-executed-${effectiveProjectId || 'all'}`}
+                  currentUser={currentUser}
+                  projects={scopedProjects}
+                  executedWorks={scopedExecutedWorks}
+                  users={users}
+                />
+              )}
 
-            {activeTab === 'excel-logs' && (
-              <AdminExcelLogsView
-                currentUser={currentUser}
-                projects={projects}
-                siteDeliverables={siteDeliverables}
-                reports={reports}
-              />
-            )}
+              {activeTab === 'submittal-tracker' && (
+                <SubmittalTrackerView
+                  key={`admin-submittals-${effectiveProjectId || 'all'}`}
+                  reports={scopedReports}
+                  projects={scopedProjects}
+                  stalledDaysThreshold={stalledDays}
+                  onUpdateStalledDays={handleUpdateStalledDays}
+                />
+              )}
 
-            {activeTab === 'issues' && (
-              <AdminIssuesView
-                issues={issues}
-                projects={projects}
-                users={users}
-              />
-            )}
+              {activeTab === 'excel-logs' && (
+                <AdminExcelLogsView
+                  key={`admin-excel-logs-${effectiveProjectId || 'all'}`}
+                  currentUser={currentUser}
+                  projects={scopedProjects}
+                  siteDeliverables={scopedDeliverables}
+                  reports={scopedReports}
+                />
+              )}
 
-            {activeTab === 'tasks' && (
-              <AdminTasksView
-                tasks={tasks}
-                projects={projects}
-                currentUser={currentUser}
-              />
-            )}
+              {activeTab === 'issues' && (
+                <AdminIssuesView
+                  issues={issues}
+                  projects={projects}
+                  users={users}
+                />
+              )}
 
-            {activeTab === 'projects' && (
-              <AdminProjectsView
-                projects={projects}
-                reports={reports}
-                issues={issues}
-                tasks={tasks}
-                users={users}
-                siteDeliverables={siteDeliverables}
-                executedWorks={executedWorks}
-                onNavigateTab={setActiveTab}
-              />
-            )}
+              {activeTab === 'tasks' && (
+                <AdminTasksView
+                  tasks={tasks}
+                  projects={projects}
+                  currentUser={currentUser}
+                />
+              )}
 
-            {activeTab === 'users' && (
-              <AdminUsersView
-                users={users}
-                projects={projects}
-                currentUser={currentUser}
-              />
-            )}
+              {activeTab === 'projects' && (
+                <AdminProjectsView
+                  projects={projects}
+                  reports={reports}
+                  issues={issues}
+                  tasks={tasks}
+                  users={users}
+                  siteDeliverables={siteDeliverables}
+                  executedWorks={executedWorks}
+                  onNavigateTab={handleNavigateGlobalTab}
+                />
+              )}
 
-            {activeTab === 'export-center' && (
-              <ExportCenterView
-                reports={reports}
-                issues={issues}
-                projects={projects}
-              />
-            )}
-          </>
-        )}
+              {activeTab === 'users' && (
+                <AdminUsersView
+                  users={users}
+                  projects={projects}
+                  currentUser={currentUser}
+                />
+              )}
 
-        {/* SHARED PRIVATE PERSONAL NOTES SCREEN (FOR EVERY USER) */}
-        {activeTab === 'personal-notes' && (
-          <PersonalNotesView
-            currentUser={currentUser}
-            personalNotes={personalNotes}
-          />
-        )}
+              {activeTab === 'export-center' && (
+                <ExportCenterView
+                  reports={reports}
+                  issues={issues}
+                  projects={projects}
+                />
+              )}
+            </>
+          )}
 
-        {/* SHARED USER PROFILE SCREEN (FOR EVERY USER) */}
-        {activeTab === 'profile' && (
-          <UserProfileView
-            currentUser={currentUser}
-            projects={projects}
-          />
-        )}
-        </Suspense>
-      </main>
+          {/* SHARED PRIVATE PERSONAL NOTES SCREEN (FOR EVERY USER) */}
+          {activeTab === 'personal-notes' && (
+            <PersonalNotesView
+              currentUser={currentUser}
+              personalNotes={personalNotes}
+            />
+          )}
+
+          {/* SHARED USER PROFILE SCREEN (FOR EVERY USER) */}
+          {activeTab === 'profile' && (
+            <UserProfileView
+              currentUser={currentUser}
+              projects={projects}
+            />
+          )}
+          </Suspense>
+        </main>
+      </div>
 
       {/* Global Drawers & Modals */}
       <NotificationsDrawer
         isOpen={isNotificationsOpen}
         onClose={() => setIsNotificationsOpen(false)}
         notifications={notifications}
-        onNavigateTab={(tabId) => setActiveTab(tabId)}
+        onNavigateTab={handleNavigateGlobalTab}
         onOpenPreferences={() => setIsSettingsOpen(true)}
       />
 
@@ -742,7 +925,7 @@ export default function App() {
                 onClick={() => {
                   dataService.markNotificationAsRead(liveToast.id);
                   if (liveToast.linkTab) {
-                    setActiveTab(liveToast.linkTab);
+                    handleNavigateGlobalTab(liveToast.linkTab);
                   } else {
                     setIsNotificationsOpen(true);
                   }

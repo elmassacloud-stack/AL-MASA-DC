@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   FileText,
   Calendar,
@@ -21,7 +21,10 @@ import {
   Paperclip,
   Pencil,
   History,
-  Trash2
+  Trash2,
+  ChevronDown,
+  RotateCcw,
+  Layers
 } from 'lucide-react';
 import { DailyReport, Project, UserProfile, SubmittalItem } from '../../types';
 import { StatusBadge } from '../common/StatusBadge';
@@ -45,18 +48,247 @@ interface Props {
   projects: Project[];
   users: UserProfile[];
   currentUser: UserProfile;
+  selectedProjectId?: string;
+  projectSelectionTick?: number;
 }
+
+type DateRangePreset = 'all' | 'today' | 'last7' | 'thisMonth' | 'custom';
+type ActivityScopeFilter = 'all' | 'submitted' | 'received' | 'with_notes' | 'with_attachments';
+type ReportActivityCode =
+  | 'IR'
+  | 'MIR'
+  | 'SD'
+  | 'MOS'
+  | 'RFI'
+  | 'TS'
+  | 'CPR'
+  | 'DS'
+  | 'NCR'
+  | 'SUR'
+  | 'OTHER';
+
+interface ActivityTypeDefinition {
+  code: ReportActivityCode;
+  shortLabel: string;
+  labelAr: string;
+  patterns: RegExp[];
+}
+
+const ACTIVITY_TYPE_DEFINITIONS: ActivityTypeDefinition[] = [
+  {
+    code: 'IR',
+    shortLabel: 'IR',
+    labelAr: 'طلبات فحص (IR)',
+    patterns: [
+      /(?:^|[\s_\-/])(?:W?IR)(?:[\s_\-/\d]|$)/i,
+      /inspection\s*request/i,
+      /طلب\s*فحص|فحص\s*أعمال|استلام\s*أعمال/i
+    ]
+  },
+  {
+    code: 'MIR',
+    shortLabel: 'MIR',
+    labelAr: 'اعتماد مواد (MIR)',
+    patterns: [
+      /(?:^|[\s_\-/])(?:MIR|MAT|MAR)(?:[\s_\-/\d]|$)/i,
+      /material\s*(?:inspection|submittal|approval)/i,
+      /اعتماد\s*مواد|فحص\s*مواد|توريد\s*مواد/i
+    ]
+  },
+  {
+    code: 'SD',
+    shortLabel: 'SD',
+    labelAr: 'رسومات تنفيذية (SD)',
+    patterns: [
+      /(?:^|[\s_\-/])(?:SD|SHD|DWG)(?:[\s_\-/\d]|$)/i,
+      /shop\s*drawing/i,
+      /رسومات\s*تنفيذية|شوب\s*درونج|لوحات\s*تنفيذية/i
+    ]
+  },
+  {
+    code: 'MOS',
+    shortLabel: 'MOS',
+    labelAr: 'طريقة تنفيذ (MOS)',
+    patterns: [
+      /(?:^|[\s_\-/])(?:MOS|MS)(?:[\s_\-/\d]|$)/i,
+      /method\s*statement/i,
+      /طريقة\s*تنفيذ|منهجية\s*تنفيذ/i
+    ]
+  },
+  {
+    code: 'RFI',
+    shortLabel: 'RFI',
+    labelAr: 'استفسارات فنية (RFI)',
+    patterns: [
+      /(?:^|[\s_\-/])RFI(?:[\s_\-/\d]|$)/i,
+      /request\s*for\s*information/i,
+      /استفسار\s*فني/i
+    ]
+  },
+  {
+    code: 'TS',
+    shortLabel: 'TS',
+    labelAr: 'تقديمات فنية (TS)',
+    patterns: [
+      /(?:^|[\s_\-/])(?:TS|TR)(?:[\s_\-/\d]|$)/i,
+      /technical\s*submittal/i,
+      /تقديم\s*فني|تقديمات\s*فنية/i
+    ]
+  },
+  {
+    code: 'CPR',
+    shortLabel: 'CPR',
+    labelAr: 'صب واختبارات خرسانة (CPR)',
+    patterns: [
+      /(?:^|[\s_\-/])CPR(?:[\s_\-/\d]|$)/i,
+      /concrete\s*(?:pour|test)|cube\s*test/i,
+      /صب\s*خرسانة|اختبار\s*خرسانة|مكعبات\s*خرسانة|طلب\s*صب/i
+    ]
+  },
+  {
+    code: 'DS',
+    shortLabel: 'DS',
+    labelAr: 'رسومات تصميمية (DS)',
+    patterns: [
+      /(?:^|[\s_\-/])DS(?:[\s_\-/\d]|$)/i,
+      /design\s*(?:submittal|drawing)/i,
+      /رسومات\s*تصميمية|تصميم/i
+    ]
+  },
+  {
+    code: 'NCR',
+    shortLabel: 'NCR',
+    labelAr: 'عدم مطابقة (NCR)',
+    patterns: [
+      /(?:^|[\s_\-/])(?:NCR|SOR)(?:[\s_\-/\d]|$)/i,
+      /non[\s-]*conformance/i,
+      /عدم\s*مطابقة|ملاحظات\s*استشاري/i
+    ]
+  },
+  {
+    code: 'SUR',
+    shortLabel: 'SUR',
+    labelAr: 'أعمال مساحة (SUR)',
+    patterns: [
+      /(?:^|[\s_\-/])SUR(?:[\s_\-/\d]|$)/i,
+      /survey/i,
+      /مساحة|رفع\s*مساحي|توقيع\s*مساحي/i
+    ]
+  }
+];
+
+const QUICK_ACTIVITY_CODES: ReportActivityCode[] = ['IR', 'MIR', 'SD', 'MOS', 'RFI'];
+
+const ACTIVITY_SCOPE_OPTIONS: { id: ActivityScopeFilter; label: string }[] = [
+  { id: 'all', label: 'كل الأنشطة (مقدمة ومستلمة)' },
+  { id: 'submitted', label: 'أعمال مقدمة فقط' },
+  { id: 'received', label: 'أعمال مستلمة فقط' },
+  { id: 'with_notes', label: 'تقارير بها ملاحظات ميدانية' },
+  { id: 'with_attachments', label: 'تقارير بها مرفقات' }
+];
+
+const toLocalIsoDate = (date: Date): string => {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
+
+const detectSubmittalItemActivities = (item: SubmittalItem): ReportActivityCode[] => {
+  const combined = `${item.submittalNumber || ''} ${item.itemDescription || ''}`.trim();
+  if (!combined) return [];
+  const matched: ReportActivityCode[] = [];
+  for (const def of ACTIVITY_TYPE_DEFINITIONS) {
+    if (def.patterns.some((rx) => rx.test(combined))) {
+      matched.push(def.code);
+    }
+  }
+  return matched.length > 0 ? matched : ['OTHER'];
+};
+
+const extractReportActivities = (
+  report: DailyReport
+): {
+  all: ReportActivityCode[];
+  submitted: ReportActivityCode[];
+  received: ReportActivityCode[];
+} => {
+  const submittedSet = new Set<ReportActivityCode>();
+  const receivedSet = new Set<ReportActivityCode>();
+  const allSet = new Set<ReportActivityCode>();
+
+  for (const item of report.submittedWorks) {
+    for (const code of detectSubmittalItemActivities(item)) {
+      submittedSet.add(code);
+      allSet.add(code);
+    }
+  }
+
+  for (const item of report.receivedWorks) {
+    for (const code of detectSubmittalItemActivities(item)) {
+      receivedSet.add(code);
+      allSet.add(code);
+    }
+  }
+
+  if (report.notes && report.notes.trim()) {
+    for (const def of ACTIVITY_TYPE_DEFINITIONS) {
+      if (def.patterns.some((rx) => rx.test(report.notes!))) {
+        allSet.add(def.code);
+      }
+    }
+  }
+
+  const orderIndex = (code: ReportActivityCode): number => {
+    const idx = ACTIVITY_TYPE_DEFINITIONS.findIndex((d) => d.code === code);
+    return idx === -1 ? 999 : idx;
+  };
+
+  const sortCodes = (s: Set<ReportActivityCode>) =>
+    Array.from(s).sort((a, b) => orderIndex(a) - orderIndex(b));
+
+  return {
+    all: sortCodes(allSet),
+    submitted: sortCodes(submittedSet),
+    received: sortCodes(receivedSet)
+  };
+};
+
+const getActivityLabel = (code: ReportActivityCode | 'all'): string => {
+  if (code === 'all') return 'كافة أنواع الأنشطة';
+  if (code === 'OTHER') return 'أنشطة أخرى';
+  return ACTIVITY_TYPE_DEFINITIONS.find((d) => d.code === code)?.labelAr || code;
+};
 
 export const AdminReportsView: React.FC<Props> = ({
   reports,
   projects,
   users,
-  currentUser
+  currentUser,
+  selectedProjectId,
+  projectSelectionTick
 }) => {
-  const [filterProjectId, setFilterProjectId] = useState<string>('all');
-  const [filterDate, setFilterDate] = useState<string>('');
+  const [filterProjectId, setFilterProjectId] = useState<string>(selectedProjectId || 'all');
+
+  useEffect(() => {
+    if (selectedProjectId) {
+      setFilterProjectId(selectedProjectId);
+    }
+  }, [selectedProjectId, projectSelectionTick]);
+  const [datePreset, setDatePreset] = useState<DateRangePreset>('all');
+  const [filterFromDate, setFilterFromDate] = useState<string>('');
+  const [filterToDate, setFilterToDate] = useState<string>('');
   const [filterSender, setFilterSender] = useState<string>('all');
+  const [engineerSearch, setEngineerSearch] = useState<string>('');
+  const [isEngineerMenuOpen, setIsEngineerMenuOpen] = useState<boolean>(false);
+  const [filterActivityType, setFilterActivityType] = useState<ReportActivityCode | 'all'>('all');
+  const [filterActivityScope, setFilterActivityScope] = useState<ActivityScopeFilter>('all');
+  const [isActivityMenuOpen, setIsActivityMenuOpen] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
+
+  const engineerDropdownRef = useRef<HTMLDivElement | null>(null);
+  const activityDropdownRef = useRef<HTMLDivElement | null>(null);
+
   const [selectedReport, setSelectedReport] = useState<DailyReport | null>(null);
   const [editingReport, setEditingReport] = useState<DailyReport | null>(null);
   const [deletingReport, setDeletingReport] = useState<DailyReport | null>(null);
@@ -70,6 +302,177 @@ export const AdminReportsView: React.FC<Props> = ({
   const [copiedSummary, setCopiedSummary] = useState<boolean>(false);
 
   const isAdmin = currentUser.role === 'admin';
+
+  // Close custom dropdowns on outside click
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (engineerDropdownRef.current && !engineerDropdownRef.current.contains(target)) {
+        setIsEngineerMenuOpen(false);
+      }
+      if (activityDropdownRef.current && !activityDropdownRef.current.contains(target)) {
+        setIsActivityMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  // Precompute detected activity types per report
+  const reportActivitiesMap = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof extractReportActivities>>();
+    for (const rep of reports) {
+      map.set(rep.id, extractReportActivities(rep));
+    }
+    return map;
+  }, [reports]);
+
+  // Activity counts across all loaded reports
+  const activityCounts = useMemo(() => {
+    const counts = new Map<ReportActivityCode, number>();
+    for (const rep of reports) {
+      const info = reportActivitiesMap.get(rep.id);
+      if (!info) continue;
+      for (const code of info.all) {
+        counts.set(code, (counts.get(code) || 0) + 1);
+      }
+    }
+    return counts;
+  }, [reports, reportActivitiesMap]);
+
+  // Deduplicated engineers list with report counts
+  const engineerOptions = useMemo(() => {
+    const map = new Map<
+      string,
+      { id: string; name: string; email: string; reportCount: number }
+    >();
+
+    for (const u of users) {
+      map.set(u.id, {
+        id: u.id,
+        name: u.displayName,
+        email: u.email,
+        reportCount: 0
+      });
+    }
+
+    for (const rep of reports) {
+      const audit = getReportIdentityAudit(rep, users);
+      const existing = map.get(rep.senderId);
+      if (existing) {
+        existing.reportCount += 1;
+      } else {
+        map.set(rep.senderId, {
+          id: rep.senderId,
+          name: audit.currentName,
+          email: audit.currentEmail,
+          reportCount: 1
+        });
+      }
+    }
+
+    return Array.from(map.values()).sort((a, b) => {
+      if (b.reportCount !== a.reportCount) return b.reportCount - a.reportCount;
+      return a.name.localeCompare(b.name, 'ar');
+    });
+  }, [users, reports]);
+
+  const filteredEngineerOptions = useMemo(() => {
+    const q = engineerSearch.trim().toLowerCase();
+    if (!q) return engineerOptions;
+    return engineerOptions.filter(
+      (eng) =>
+        eng.name.toLowerCase().includes(q) || eng.email.toLowerCase().includes(q)
+    );
+  }, [engineerOptions, engineerSearch]);
+
+  const selectedEngineerOption = useMemo(
+    () => engineerOptions.find((e) => e.id === filterSender) || null,
+    [engineerOptions, filterSender]
+  );
+
+  const handleApplyDatePreset = (preset: DateRangePreset) => {
+    setDatePreset(preset);
+    const now = new Date();
+    const todayStr = toLocalIsoDate(now);
+
+    if (preset === 'all') {
+      setFilterFromDate('');
+      setFilterToDate('');
+      return;
+    }
+
+    if (preset === 'today') {
+      setFilterFromDate(todayStr);
+      setFilterToDate(todayStr);
+      return;
+    }
+
+    if (preset === 'last7') {
+      const start = new Date(now);
+      start.setDate(start.getDate() - 6);
+      setFilterFromDate(toLocalIsoDate(start));
+      setFilterToDate(todayStr);
+      return;
+    }
+
+    if (preset === 'thisMonth') {
+      const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+      setFilterFromDate(toLocalIsoDate(monthStart));
+      setFilterToDate(todayStr);
+      return;
+    }
+
+    // custom: if empty, initialize sensible range from start of latest report's month to latest report date
+    if (!filterFromDate && !filterToDate) {
+      const refDate = latestReportDate || todayStr;
+      setFilterFromDate(`${refDate.slice(0, 7)}-01`);
+      setFilterToDate(refDate);
+    }
+  };
+
+  const handleFromDateChange = (val: string) => {
+    setFilterFromDate(val);
+    if (!val && !filterToDate) {
+      setDatePreset('all');
+    } else {
+      setDatePreset('custom');
+    }
+  };
+
+  const handleToDateChange = (val: string) => {
+    setFilterToDate(val);
+    if (!filterFromDate && !val) {
+      setDatePreset('all');
+    } else {
+      setDatePreset('custom');
+    }
+  };
+
+  const hasActiveFilters = Boolean(
+    filterProjectId !== 'all' ||
+      filterFromDate ||
+      filterToDate ||
+      datePreset !== 'all' ||
+      filterSender !== 'all' ||
+      filterActivityType !== 'all' ||
+      filterActivityScope !== 'all' ||
+      searchQuery.trim()
+  );
+
+  const handleResetAllFilters = () => {
+    setFilterProjectId('all');
+    setDatePreset('all');
+    setFilterFromDate('');
+    setFilterToDate('');
+    setFilterSender('all');
+    setEngineerSearch('');
+    setFilterActivityType('all');
+    setFilterActivityScope('all');
+    setSearchQuery('');
+    setIsEngineerMenuOpen(false);
+    setIsActivityMenuOpen(false);
+  };
 
   const handleConfirmDeleteReport = async () => {
     if (!deletingReport || !isAdmin || isDeletingReport) return;
@@ -99,7 +502,7 @@ export const AdminReportsView: React.FC<Props> = ({
 
   // PDF Export Modal & single-report export state
   const latestReportDate = useMemo(() => {
-    if (reports.length === 0) return new Date().toISOString().slice(0, 10);
+    if (reports.length === 0) return toLocalIsoDate(new Date());
     return [...reports]
       .map((r) => r.reportDate)
       .sort()
@@ -113,6 +516,8 @@ export const AdminReportsView: React.FC<Props> = ({
   const [pdfFromDate, setPdfFromDate] = useState<string>(() => `${latestReportDate.slice(0, 7)}-01`);
   const [pdfToDate, setPdfToDate] = useState<string>(() => latestReportDate);
   const [pdfProjectId, setPdfProjectId] = useState<string>('all');
+  const [pdfWorkDirection, setPdfWorkDirection] = useState<'both' | 'submitted' | 'received'>('both');
+  const [pdfActivityTypes, setPdfActivityTypes] = useState<ReportActivityCode[]>([]);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState<boolean>(false);
   const [exportingSinglePdfId, setExportingSinglePdfId] = useState<string | null>(null);
   const [pdfError, setPdfError] = useState<string | null>(null);
@@ -121,11 +526,25 @@ export const AdminReportsView: React.FC<Props> = ({
   const openPdfExportModal = () => {
     setPdfError(null);
     setPdfProjectId(filterProjectId);
-    if (filterDate) {
-      setPdfMode('daily');
-      setPdfDate(filterDate);
-      setPdfMonth(filterDate.slice(0, 7));
+    if (filterActivityScope === 'submitted') {
+      setPdfWorkDirection('submitted');
+    } else if (filterActivityScope === 'received') {
+      setPdfWorkDirection('received');
     } else {
+      setPdfWorkDirection('both');
+    }
+    setPdfActivityTypes(filterActivityType !== 'all' ? [filterActivityType] : []);
+
+    if (filterFromDate && filterToDate && filterFromDate === filterToDate) {
+      setPdfMode('daily');
+      setPdfDate(filterFromDate);
+      setPdfMonth(filterFromDate.slice(0, 7));
+    } else if (filterFromDate || filterToDate) {
+      setPdfMode('range');
+      setPdfFromDate(filterFromDate || `${latestReportDate.slice(0, 7)}-01`);
+      setPdfToDate(filterToDate || latestReportDate);
+    } else {
+      setPdfMode('daily');
       setPdfDate(latestReportDate);
       setPdfMonth(latestReportDate.slice(0, 7));
       setPdfFromDate(`${latestReportDate.slice(0, 7)}-01`);
@@ -134,7 +553,19 @@ export const AdminReportsView: React.FC<Props> = ({
     setIsPdfModalOpen(true);
   };
 
-  const pdfMatchingReports = useMemo(() => {
+  const togglePdfActivityType = (code: ReportActivityCode) => {
+    setPdfError(null);
+    setPdfActivityTypes((prev) =>
+      prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]
+    );
+  };
+
+  const pdfPeriodReports = useMemo(() => {
+    const [normFrom, normTo] =
+      pdfFromDate && pdfToDate && pdfFromDate > pdfToDate
+        ? [pdfToDate, pdfFromDate]
+        : [pdfFromDate, pdfToDate];
+
     return reports.filter((r) => {
       if (pdfProjectId !== 'all' && r.projectId !== pdfProjectId) return false;
       if (pdfMode === 'daily') {
@@ -143,12 +574,65 @@ export const AdminReportsView: React.FC<Props> = ({
       if (pdfMode === 'monthly') {
         return !pdfMonth || r.reportDate.startsWith(pdfMonth);
       }
-      // range
-      if (pdfFromDate && r.reportDate < pdfFromDate) return false;
-      if (pdfToDate && r.reportDate > pdfToDate) return false;
+      if (normFrom && r.reportDate < normFrom) return false;
+      if (normTo && r.reportDate > normTo) return false;
       return true;
     });
   }, [reports, pdfProjectId, pdfMode, pdfDate, pdfMonth, pdfFromDate, pdfToDate]);
+
+  // Live item counts per activity code within the selected period, project & work direction
+  const pdfActivityTypeItemCounts = useMemo(() => {
+    const counts = new Map<ReportActivityCode, number>();
+    for (const rep of pdfPeriodReports) {
+      const items = [
+        ...(pdfWorkDirection !== 'received' ? rep.submittedWorks : []),
+        ...(pdfWorkDirection !== 'submitted' ? rep.receivedWorks : [])
+      ];
+      for (const item of items) {
+        for (const code of detectSubmittalItemActivities(item)) {
+          counts.set(code, (counts.get(code) || 0) + 1);
+        }
+      }
+    }
+    return counts;
+  }, [pdfPeriodReports, pdfWorkDirection]);
+
+  const pdfMatchingReports = useMemo(() => {
+    const hasActivityFilter = pdfActivityTypes.length > 0;
+    const itemMatchesActivities = (item: SubmittalItem): boolean => {
+      if (!hasActivityFilter) return true;
+      const itemCodes = detectSubmittalItemActivities(item);
+      return itemCodes.some((c) => pdfActivityTypes.includes(c));
+    };
+
+    const result: DailyReport[] = [];
+    for (const rep of pdfPeriodReports) {
+      const nextSubmitted =
+        pdfWorkDirection === 'received'
+          ? []
+          : rep.submittedWorks.filter(itemMatchesActivities);
+      const nextReceived =
+        pdfWorkDirection === 'submitted'
+          ? []
+          : rep.receivedWorks.filter(itemMatchesActivities);
+
+      // When filtering by direction or specific activity types, skip reports with zero matching items
+      if (
+        (pdfWorkDirection !== 'both' || hasActivityFilter) &&
+        nextSubmitted.length === 0 &&
+        nextReceived.length === 0
+      ) {
+        continue;
+      }
+
+      result.push({
+        ...rep,
+        submittedWorks: nextSubmitted,
+        receivedWorks: nextReceived
+      });
+    }
+    return result;
+  }, [pdfPeriodReports, pdfWorkDirection, pdfActivityTypes]);
 
   const pdfStatsPreview = useMemo(() => {
     const projectIds = new Set<string>();
@@ -174,7 +658,7 @@ export const AdminReportsView: React.FC<Props> = ({
 
     let title = 'تقرير الأعمال اليومي';
     let periodLabel = pdfDate || 'كافة التواريخ';
-    let mode: PdfExportPeriodMode = pdfMode;
+    const mode: PdfExportPeriodMode = pdfMode;
 
     if (pdfMode === 'monthly') {
       title = 'التقرير الشهري لأعمال المواقع';
@@ -187,11 +671,25 @@ export const AdminReportsView: React.FC<Props> = ({
       periodLabel = pdfDate || latestReportDate;
     }
 
+    const filterParts: string[] = [];
+    if (pdfWorkDirection === 'submitted') {
+      filterParts.push('الأعمال المقدمة فقط');
+    } else if (pdfWorkDirection === 'received') {
+      filterParts.push('الأعمال المستلمة فقط');
+    }
+    if (pdfActivityTypes.length > 0) {
+      filterParts.push(
+        `أنواع الأعمال: ${pdfActivityTypes.map((c) => (c === 'OTHER' ? 'أخرى' : c)).join(' ، ')}`
+      );
+    }
+
     return {
       mode,
       title,
       periodLabel,
       projectLabel,
+      workDirection: pdfWorkDirection,
+      filterSummaryLabel: filterParts.length > 0 ? filterParts.join(' · ') : undefined,
       reports: pdfMatchingReports,
       projects,
       users
@@ -257,7 +755,11 @@ export const AdminReportsView: React.FC<Props> = ({
         fileName: `تقرير_أعمال_${report.projectName}_${report.reportDate}.pdf`
       });
       if (action === 'share') {
-        await shareOrDownloadPdf(result.blob, result.fileName, `تقرير أعمال ${report.projectName} (${report.reportDate})`);
+        await shareOrDownloadPdf(
+          result.blob,
+          result.fileName,
+          `تقرير أعمال ${report.projectName} (${report.reportDate})`
+        );
       } else {
         triggerPdfDownload(result.blob, result.fileName);
       }
@@ -297,33 +799,122 @@ export const AdminReportsView: React.FC<Props> = ({
     setTimeout(() => setCopiedSummary(false), 2500);
   };
 
-  // Apply filters
-  const filteredReports = reports.filter((report) => {
-    if (filterProjectId !== 'all' && report.projectId !== filterProjectId) return false;
-    if (filterDate && report.reportDate !== filterDate) return false;
-    if (filterSender !== 'all' && report.senderId !== filterSender) return false;
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      const audit = getReportIdentityAudit(report, users);
-      const inProject = report.projectName.toLowerCase().includes(q);
-      const inSender =
-        audit.currentName.toLowerCase().includes(q) ||
-        audit.currentEmail.toLowerCase().includes(q) ||
-        report.senderName.toLowerCase().includes(q) ||
-        report.senderEmail.toLowerCase().includes(q) ||
-        (report.originalSenderName || '').toLowerCase().includes(q) ||
-        (report.originalSenderEmail || '').toLowerCase().includes(q);
-      const inNotes = (report.notes || '').toLowerCase().includes(q);
-      const inSubmitted = report.submittedWorks.some(
-        (s) => s.itemDescription.toLowerCase().includes(q) || s.submittalNumber.toLowerCase().includes(q)
-      );
-      const inReceived = report.receivedWorks.some(
-        (r) => r.itemDescription.toLowerCase().includes(q) || r.submittalNumber.toLowerCase().includes(q)
-      );
-      if (!inProject && !inSender && !inNotes && !inSubmitted && !inReceived) return false;
+  // Apply advanced multi-criteria filters
+  const filteredReports = useMemo(() => {
+    const [normalizedStart, normalizedEnd] =
+      filterFromDate && filterToDate && filterFromDate > filterToDate
+        ? [filterToDate, filterFromDate]
+        : [filterFromDate, filterToDate];
+
+    return reports.filter((report) => {
+      if (filterProjectId !== 'all' && report.projectId !== filterProjectId) return false;
+      if (normalizedStart && report.reportDate < normalizedStart) return false;
+      if (normalizedEnd && report.reportDate > normalizedEnd) return false;
+      if (filterSender !== 'all' && report.senderId !== filterSender) return false;
+
+      // Activity scope & activity type filtering
+      const acts = reportActivitiesMap.get(report.id);
+      if (filterActivityScope === 'submitted' && report.submittedWorks.length === 0) return false;
+      if (filterActivityScope === 'received' && report.receivedWorks.length === 0) return false;
+      if (filterActivityScope === 'with_notes' && !report.notes?.trim()) return false;
+      if (filterActivityScope === 'with_attachments' && (report.attachments?.length || 0) === 0) {
+        return false;
+      }
+
+      if (filterActivityType !== 'all') {
+        if (!acts) return false;
+        if (filterActivityScope === 'submitted') {
+          if (!acts.submitted.includes(filterActivityType)) return false;
+        } else if (filterActivityScope === 'received') {
+          if (!acts.received.includes(filterActivityType)) return false;
+        } else {
+          if (!acts.all.includes(filterActivityType)) return false;
+        }
+      }
+
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const audit = getReportIdentityAudit(report, users);
+        const inProject = report.projectName.toLowerCase().includes(q);
+        const inSender =
+          audit.currentName.toLowerCase().includes(q) ||
+          audit.currentEmail.toLowerCase().includes(q) ||
+          report.senderName.toLowerCase().includes(q) ||
+          report.senderEmail.toLowerCase().includes(q) ||
+          (report.originalSenderName || '').toLowerCase().includes(q) ||
+          (report.originalSenderEmail || '').toLowerCase().includes(q);
+        const inNotes = (report.notes || '').toLowerCase().includes(q);
+        const inSubmitted = report.submittedWorks.some(
+          (s) =>
+            s.itemDescription.toLowerCase().includes(q) ||
+            s.submittalNumber.toLowerCase().includes(q)
+        );
+        const inReceived = report.receivedWorks.some(
+          (r) =>
+            r.itemDescription.toLowerCase().includes(q) ||
+            r.submittalNumber.toLowerCase().includes(q)
+        );
+        if (!inProject && !inSender && !inNotes && !inSubmitted && !inReceived) return false;
+      }
+
+      return true;
+    });
+  }, [
+    reports,
+    users,
+    reportActivitiesMap,
+    filterProjectId,
+    filterFromDate,
+    filterToDate,
+    filterSender,
+    filterActivityScope,
+    filterActivityType,
+    searchQuery
+  ]);
+
+  // Live summary metrics matching active filters
+  const filteredMetrics = useMemo(() => {
+    let submittedTotal = 0;
+    let receivedTotal = 0;
+    const uniqueEngineers = new Set<string>();
+
+    for (const rep of filteredReports) {
+      submittedTotal += rep.submittedWorks.length;
+      receivedTotal += rep.receivedWorks.length;
+      uniqueEngineers.add(rep.senderId);
     }
-    return true;
-  });
+
+    return {
+      reportsCount: filteredReports.length,
+      submittedTotal,
+      receivedTotal,
+      engineersCount: uniqueEngineers.size
+    };
+  }, [filteredReports]);
+
+  const activeActivitySummaryLabel = useMemo(() => {
+    const scopeShort =
+      filterActivityScope === 'submitted'
+        ? 'أعمال مقدمة'
+        : filterActivityScope === 'received'
+          ? 'أعمال مستلمة'
+          : filterActivityScope === 'with_notes'
+            ? 'بها ملاحظات'
+            : filterActivityScope === 'with_attachments'
+              ? 'بها مرفقات'
+              : '';
+
+    if (filterActivityType === 'all' && !scopeShort) {
+      return 'كافة الأنشطة (مقدمة ومستلمة)';
+    }
+    if (filterActivityType !== 'all' && scopeShort) {
+      return `${getActivityLabel(filterActivityType)} · ${scopeShort}`;
+    }
+    if (filterActivityType !== 'all') {
+      return getActivityLabel(filterActivityType);
+    }
+    return scopeShort;
+  }, [filterActivityType, filterActivityScope]);
 
   const handleOpenReport = (report: DailyReport) => {
     setSelectedReport(report);
@@ -353,112 +944,458 @@ export const AdminReportsView: React.FC<Props> = ({
   };
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-16">
-      {/* Header Card */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
+    <div className="space-y-5 max-w-7xl mx-auto pb-16">
+      {/* Header Bar */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 border border-slate-200 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="min-w-0">
           <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <FileText className="w-5 h-5 text-blue-600" />
+            <FileText className="w-5 h-5 text-blue-600 shrink-0" />
             <span>سجل تقارير الأعمال اليومية لجميع المواقع</span>
           </h2>
-          <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 font-medium">
-            تدقيق ومراجعة تقارير المشاريع، اعتماد الأعمال، وتصدير النماذج المعتمدة
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1">
+            تدقيق ومراجعة تقارير المشاريع والبحث المتقدم حسب النطاق الزمني، اسم المهندس، ونوع النشاط
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300 font-bold border border-blue-200 dark:border-blue-800 tabular-nums">
-            {filteredReports.length} تقرير مطابق للبحث
+        <div className="flex flex-wrap items-center gap-4 shrink-0">
+          <span className="text-sm font-bold text-slate-900 dark:text-white font-mono tabular-nums whitespace-nowrap">
+            {filteredReports.length}{' '}
+            <span className="font-sans font-semibold text-slate-500 dark:text-slate-400">
+              تقرير مطابق
+            </span>
           </span>
           <button
             type="button"
             onClick={openPdfExportModal}
             disabled={reports.length === 0}
-            className="min-h-[38px] px-4 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white flex items-center gap-1.5 cursor-pointer transition-colors shadow-xs whitespace-nowrap"
+            className="min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
           >
-            <FileDown className="w-4 h-4" />
+            <FileDown className="w-4 h-4 shrink-0" />
             <span>تصدير إلى PDF</span>
           </button>
         </div>
       </div>
 
-      {/* Filters Toolbar */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-        {/* Project Filter */}
-        <div>
-          <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">المشروع</label>
-          <select
-            value={filterProjectId}
-            onChange={(e) => setFilterProjectId(e.target.value)}
-            className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
+      {/* Advanced Search & Filters Panel */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200 dark:divide-slate-800">
+        {/* Row 1: Date Range Presets + From/To Date Pickers + Reset */}
+        <div className="p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            {/* Segmented Date Presets */}
+            <div
+              className="inline-flex flex-wrap items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 gap-0.5"
+              role="group"
+              aria-label="اختيار سريع للنطاق الزمني"
+            >
+              {(
+                [
+                  { id: 'all', label: 'الكل' },
+                  { id: 'today', label: 'اليوم' },
+                  { id: 'last7', label: 'آخر 7 أيام' },
+                  { id: 'thisMonth', label: 'هذا الشهر' },
+                  { id: 'custom', label: 'نطاق مخصص' }
+                ] as const
+              ).map((preset) => {
+                const isActive = datePreset === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => handleApplyDatePreset(preset.id)}
+                    className={`min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                      isActive
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-700/70'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* From & To Date Range Inputs */}
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <label className="inline-flex items-center gap-2 h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 focus-within:ring-2 focus-within:ring-blue-500">
+                <span className="font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                  من تاريخ:
+                </span>
+                <input
+                  type="date"
+                  value={filterFromDate}
+                  onChange={(e) => handleFromDateChange(e.target.value)}
+                  className="bg-transparent font-mono tabular-nums font-semibold text-slate-900 dark:text-white focus:outline-none text-xs"
+                  aria-label="من تاريخ"
+                />
+              </label>
+
+              <label className="inline-flex items-center gap-2 h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 focus-within:ring-2 focus-within:ring-blue-500">
+                <span className="font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                  إلى تاريخ:
+                </span>
+                <input
+                  type="date"
+                  value={filterToDate}
+                  onChange={(e) => handleToDateChange(e.target.value)}
+                  className="bg-transparent font-mono tabular-nums font-semibold text-slate-900 dark:text-white focus:outline-none text-xs"
+                  aria-label="إلى تاريخ"
+                />
+              </label>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleResetAllFilters}
+            disabled={!hasActiveFilters}
+            className="min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 self-start xl:self-auto"
           >
-            <option value="all">كافة المشاريع</option>
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+            <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+            <span>إعادة ضبط الفلاتر</span>
+          </button>
         </div>
 
-        {/* Date Filter */}
-        <div>
-          <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">تاريخ محدد</label>
-          <div className="relative">
-            <input
-              type="date"
-              value={filterDate}
-              onChange={(e) => setFilterDate(e.target.value)}
-              className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
-            />
-            {filterDate && (
-              <button
-                onClick={() => setFilterDate('')}
-                className="absolute left-2 top-2.5 text-slate-400 hover:text-slate-600 text-xs cursor-pointer"
-              >
-                مسح
-              </button>
+        {/* Row 2: 4-Column Structured Filter Grid */}
+        <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          {/* 1. Project Filter */}
+          <div>
+            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+              المشروع
+            </label>
+            <select
+              value={filterProjectId}
+              onChange={(e) => setFilterProjectId(e.target.value)}
+              className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-medium text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+            >
+              <option value="all">كافة المشاريع ({projects.length})</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} ({p.code})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* 2. Searchable Engineer Name Combobox */}
+          <div ref={engineerDropdownRef} className="relative">
+            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+              اسم المهندس
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                setIsEngineerMenuOpen((prev) => !prev);
+                setIsActivityMenuOpen(false);
+              }}
+              aria-expanded={isEngineerMenuOpen}
+              className={`w-full h-10 px-3 rounded-xl border text-right flex items-center justify-between gap-2 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                filterSender !== 'all'
+                  ? 'bg-blue-50/60 dark:bg-blue-950/40 border-blue-400 dark:border-blue-700 text-slate-900 dark:text-white'
+                  : 'bg-slate-50 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white'
+              }`}
+            >
+              <span className="inline-flex items-center gap-2 min-w-0 truncate font-medium">
+                <User className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <span className="truncate">
+                  {selectedEngineerOption ? selectedEngineerOption.name : 'كافة المهندسين'}
+                </span>
+              </span>
+              <ChevronDown
+                className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${
+                  isEngineerMenuOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {isEngineerMenuOpen && (
+              <div className="absolute right-0 left-0 top-full mt-1.5 z-30 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg overflow-hidden">
+                <div className="p-2 border-b border-slate-200 dark:border-slate-800">
+                  <div className="relative">
+                    <input
+                      type="text"
+                      value={engineerSearch}
+                      onChange={(e) => setEngineerSearch(e.target.value)}
+                      placeholder="ابحث باسم المهندس أو البريد..."
+                      autoFocus
+                      className="w-full h-9 pr-8 pl-2.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                    />
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-2.5 pointer-events-none" />
+                  </div>
+                </div>
+                <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/80">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFilterSender('all');
+                      setEngineerSearch('');
+                      setIsEngineerMenuOpen(false);
+                    }}
+                    className={`w-full px-3 py-2.5 text-right flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                      filterSender === 'all'
+                        ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 font-bold'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <span>كافة المهندسين</span>
+                    <span className="font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400">
+                      {reports.length}
+                    </span>
+                  </button>
+                  {filteredEngineerOptions.length === 0 ? (
+                    <div className="px-3 py-4 text-center text-slate-500 dark:text-slate-400">
+                      لا يوجد مهندس مطابق لـ «{engineerSearch}»
+                    </div>
+                  ) : (
+                    filteredEngineerOptions.map((eng) => {
+                      const isSelected = filterSender === eng.id;
+                      return (
+                        <button
+                          key={eng.id}
+                          type="button"
+                          onClick={() => {
+                            setFilterSender(eng.id);
+                            setIsEngineerMenuOpen(false);
+                          }}
+                          className={`w-full px-3 py-2 text-right flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                            isSelected
+                              ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 font-bold'
+                              : 'text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate font-semibold">{eng.name}</div>
+                            {eng.email && (
+                              <div
+                                dir="ltr"
+                                className="truncate font-mono text-[10px] text-slate-500 dark:text-slate-400 text-right"
+                              >
+                                {eng.email}
+                              </div>
+                            )}
+                          </div>
+                          <span className="font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+                            {eng.reportCount}
+                          </span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
             )}
           </div>
-        </div>
 
-        {/* Sender Filter */}
-        <div>
-          <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">المهندس المرسل</label>
-          <select
-            value={filterSender}
-            onChange={(e) => setFilterSender(e.target.value)}
-            className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
-          >
-            <option value="all">كافة المهندسين</option>
-            {Array.from(
-              new Map(
-                [
-                  ...users.map((u) => [u.id, { id: u.id, name: u.displayName }] as const),
-                  ...reports.map((r) => [r.senderId, { id: r.senderId, name: r.senderName }] as const)
-                ]
-              ).values()
-            ).map((eng) => (
-              <option key={eng.id} value={eng.id}>
-                {eng.name}
-              </option>
-            ))}
-          </select>
-        </div>
+          {/* 3. Activity Type & Scope Filter */}
+          <div ref={activityDropdownRef} className="relative">
+            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+              نوع النشاط المذكور في التقرير
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                setIsActivityMenuOpen((prev) => !prev);
+                setIsEngineerMenuOpen(false);
+              }}
+              aria-expanded={isActivityMenuOpen}
+              className={`w-full h-10 px-3 rounded-xl border text-right flex items-center justify-between gap-2 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                filterActivityType !== 'all' || filterActivityScope !== 'all'
+                  ? 'bg-blue-50/60 dark:bg-blue-950/40 border-blue-400 dark:border-blue-700 text-slate-900 dark:text-white'
+                  : 'bg-slate-50 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white'
+              }`}
+            >
+              <span className="inline-flex items-center gap-2 min-w-0 truncate font-medium">
+                <Layers className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <span className="truncate">{activeActivitySummaryLabel}</span>
+              </span>
+              <ChevronDown
+                className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${
+                  isActivityMenuOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
 
-        {/* Search Input */}
-        <div>
-          <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">بحث برقم التقديم أو البند</label>
-          <div className="relative">
-            <input
-              type="text"
-              placeholder="مثال: MAS_RAV أو Columns..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full h-10 pr-9 pl-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
-            />
-            <Search className="w-4 h-4 text-slate-400 absolute right-3 top-3 pointer-events-none" />
+            {/* Quick Submittal Activity Buttons directly below selector */}
+            <div className="flex flex-wrap items-center gap-1 mt-1.5">
+              {QUICK_ACTIVITY_CODES.map((code) => {
+                const isSelected = filterActivityType === code;
+                const count = activityCounts.get(code) || 0;
+                return (
+                  <button
+                    key={code}
+                    type="button"
+                    onClick={() =>
+                      setFilterActivityType((prev) => (prev === code ? 'all' : code))
+                    }
+                    className={`px-2 py-1 rounded-md text-[11px] font-mono font-bold tabular-nums cursor-pointer transition-colors whitespace-nowrap ${
+                      isSelected
+                        ? 'bg-blue-600 text-white'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                    }`}
+                    title={`${getActivityLabel(code)} (${count} تقرير)`}
+                  >
+                    {code}
+                  </button>
+                );
+              })}
+            </div>
+
+            {isActivityMenuOpen && (
+              <div className="absolute right-0 left-0 top-16 mt-1 z-30 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg overflow-hidden divide-y divide-slate-200 dark:divide-slate-800">
+                {/* Activity Scope Section */}
+                <div className="p-2.5 space-y-1">
+                  <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400 px-1.5 pb-1">
+                    نطاق النشاط داخل التقرير
+                  </div>
+                  {ACTIVITY_SCOPE_OPTIONS.map((scope) => {
+                    const isSelected = filterActivityScope === scope.id;
+                    return (
+                      <button
+                        key={scope.id}
+                        type="button"
+                        onClick={() => setFilterActivityScope(scope.id)}
+                        className={`w-full px-2.5 py-1.5 rounded-lg text-right flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                          isSelected
+                            ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-bold'
+                            : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <span>{scope.label}</span>
+                        {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Activity Type Section */}
+                <div className="p-2.5 space-y-1 max-h-56 overflow-y-auto">
+                  <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400 px-1.5 pb-1">
+                    تصنيف النشاط الهندسي
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFilterActivityType('all');
+                      setIsActivityMenuOpen(false);
+                    }}
+                    className={`w-full px-2.5 py-1.5 rounded-lg text-right flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                      filterActivityType === 'all'
+                        ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-bold'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <span>كافة أنواع الأنشطة</span>
+                    <span className="font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400">
+                      {reports.length}
+                    </span>
+                  </button>
+                  {ACTIVITY_TYPE_DEFINITIONS.map((def) => {
+                    const isSelected = filterActivityType === def.code;
+                    const count = activityCounts.get(def.code) || 0;
+                    return (
+                      <button
+                        key={def.code}
+                        type="button"
+                        onClick={() => {
+                          setFilterActivityType(def.code);
+                          setIsActivityMenuOpen(false);
+                        }}
+                        className={`w-full px-2.5 py-1.5 rounded-lg text-right flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                          isSelected
+                            ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-bold'
+                            : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <span className="truncate">{def.labelAr}</span>
+                        <span className="font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+                          {count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFilterActivityType('OTHER');
+                      setIsActivityMenuOpen(false);
+                    }}
+                    className={`w-full px-2.5 py-1.5 rounded-lg text-right flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                      filterActivityType === 'OTHER'
+                        ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-bold'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <span>أنشطة أخرى</span>
+                    <span className="font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+                      {activityCounts.get('OTHER') || 0}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
+
+          {/* 4. Text Search Input */}
+          <div>
+            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+              بحث نصي في البنود والأكواد
+            </label>
+            <div className="relative">
+              <input
+                type="text"
+                placeholder="مثال: MAS_RAV أو Columns..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full h-10 pr-9 pl-8 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              />
+              <Search className="w-4 h-4 text-slate-400 absolute right-3 top-3 pointer-events-none" />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="مسح البحث"
+                  className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 absolute left-2 top-2 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Live Filtered Summary KPI Strip */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x lg:divide-x-reverse divide-slate-200 dark:divide-slate-800">
+        <div className="px-4 py-3.5 flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">
+            التقارير المطابقة
+          </span>
+          <span className="text-base font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
+            {filteredMetrics.reportsCount}
+          </span>
+        </div>
+        <div className="px-4 py-3.5 flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">
+            إجمالي الأعمال المقدمة
+          </span>
+          <span className="text-base font-extrabold font-mono tabular-nums text-blue-600 dark:text-blue-400">
+            {filteredMetrics.submittedTotal}
+          </span>
+        </div>
+        <div className="px-4 py-3.5 flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">
+            إجمالي الأعمال المستلمة
+          </span>
+          <span className="text-base font-extrabold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+            {filteredMetrics.receivedTotal}
+          </span>
+        </div>
+        <div className="px-4 py-3.5 flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">
+            المهندسون المشاركون
+          </span>
+          <span className="text-base font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
+            {filteredMetrics.engineersCount}
+          </span>
         </div>
       </div>
 
@@ -513,169 +1450,236 @@ export const AdminReportsView: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Reports List */}
-      <div className="space-y-3">
-        {filteredReports.length === 0 ? (
-          <div className="bg-white dark:bg-slate-900 rounded-2xl p-10 text-center border border-slate-200 dark:border-slate-800">
-            <FileText className="w-12 h-12 text-slate-400 mx-auto mb-3" />
-            <p className="font-bold text-slate-700 dark:text-slate-300">
-              لا توجد تقارير مطابقة لمعايير التصفية الحالية
-            </p>
-          </div>
-        ) : (
-          filteredReports.map((report) => {
+      {/* Reports Grid */}
+      {filteredReports.length === 0 ? (
+        <div className="bg-white dark:bg-slate-900 rounded-2xl p-10 text-center border border-slate-200 dark:border-slate-800 space-y-3">
+          <FileText className="w-11 h-11 text-slate-400 mx-auto" />
+          <p className="font-bold text-slate-800 dark:text-slate-200">
+            لا توجد تقارير مطابقة لمعايير البحث والتصفية الحالية
+          </p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            جرّب توسيع النطاق الزمني أو تغيير نوع النشاط أو إعادة ضبط الفلاتر لعرض جميع التقارير.
+          </p>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={handleResetAllFilters}
+              className="mt-1 px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>إعادة ضبط جميع الفلاتر</span>
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {filteredReports.map((report) => {
             const audit = getReportIdentityAudit(report, users);
+            const activities = reportActivitiesMap.get(report.id)?.all || [];
+            const displayActivities = activities.filter((c) => c !== 'OTHER');
 
             return (
-            <div
-              key={report.id}
-              className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-xs hover:border-blue-400 dark:hover:border-blue-700 transition-all space-y-3"
-            >
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
-                <div className="flex items-start gap-2.5 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 flex items-center justify-center shrink-0">
-                    <Building className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="font-bold text-base text-slate-900 dark:text-white">
-                      {report.projectName}
-                    </h3>
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-700 dark:text-slate-300 mt-0.5">
-                      <span className="inline-flex items-center gap-1">
-                        <Calendar className="w-3.5 h-3.5" />
-                        <span>{report.reportDate}</span>
-                      </span>
-                      <span>•</span>
-                      <span className="inline-flex items-center gap-1">
-                        <User className="w-3.5 h-3.5" />
-                        <span>
-                          المرسل: <strong>{audit.currentName}</strong>{' '}
-                          <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400" dir="ltr">
-                            ({audit.currentEmail})
+              <div
+                key={report.id}
+                className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 hover:border-blue-400 dark:hover:border-blue-700 transition-colors flex flex-col justify-between gap-3.5"
+              >
+                <div className="space-y-3">
+                  {/* Card Top: Project Title + Report Date */}
+                  <div className="flex items-start justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 flex items-center justify-center shrink-0">
+                        <Building className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="font-bold text-sm sm:text-base text-slate-900 dark:text-white truncate">
+                          {report.projectName}
+                        </h3>
+                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                          <span className="font-semibold text-slate-800 dark:text-slate-200">
+                            {audit.currentName}
                           </span>
-                        </span>
-                      </span>
+                          <span aria-hidden="true">·</span>
+                          <span
+                            dir="ltr"
+                            className="font-mono text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[180px]"
+                          >
+                            {audit.currentEmail}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="text-left shrink-0">
+                      <div
+                        dir="ltr"
+                        className="font-mono tabular-nums text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200"
+                      >
+                        {report.reportDate}
+                      </div>
+                      <div
+                        className={`text-[11px] font-bold mt-0.5 whitespace-nowrap ${
+                          report.status === 'reviewed'
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : report.status === 'needs_revision'
+                              ? 'text-amber-700 dark:text-amber-400'
+                              : 'text-blue-700 dark:text-blue-400'
+                        }`}
+                      >
+                        {report.status === 'reviewed'
+                          ? 'معتمد ومراجع من DC'
+                          : report.status === 'needs_revision'
+                            ? 'يتطلب تعديل من الموقع'
+                            : 'جديد بانتظار مراجعة DC'}
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                <div className="flex items-center gap-2 self-start sm:self-auto">
-                  {report.status === 'reviewed' ? (
-                    <span className="text-xs px-2.5 py-1 rounded-full font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 flex items-center gap-1">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>معتمد ومراجع من DC</span>
+                  {/* Clean Unboxed Inline Metadata Row */}
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-700 dark:text-slate-300">
+                    <span>
+                      الأعمال المقدمة:{' '}
+                      <strong className="font-mono tabular-nums text-blue-600 dark:text-blue-400">
+                        {report.submittedWorks.length}
+                      </strong>
                     </span>
-                  ) : report.status === 'needs_revision' ? (
-                    <span className="text-xs px-2.5 py-1 rounded-full font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
-                      يتطلب تعديل من الموقع
+                    <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">
+                      ·
                     </span>
-                  ) : (
-                    <span className="text-xs px-2.5 py-1 rounded-full font-bold bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 border border-blue-300 dark:border-blue-800">
-                      جديد بانتظار مراجعة DC
+                    <span>
+                      الأعمال المستلمة:{' '}
+                      <strong className="font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+                        {report.receivedWorks.length}
+                      </strong>
                     </span>
+                    {displayActivities.length > 0 && (
+                      <>
+                        <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">
+                          ·
+                        </span>
+                        <span>
+                          الأنشطة:{' '}
+                          <strong
+                            dir="ltr"
+                            className="font-mono text-slate-900 dark:text-white"
+                          >
+                            {displayActivities.join(', ')}
+                          </strong>
+                        </span>
+                      </>
+                    )}
+                    {(report.attachments?.length || 0) > 0 && (
+                      <>
+                        <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">
+                          ·
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-400">
+                          <Paperclip className="w-3 h-3 shrink-0" />
+                          <span>
+                            المرفقات:{' '}
+                            <strong className="font-mono tabular-nums text-slate-800 dark:text-slate-200">
+                              {report.attachments!.length}
+                            </strong>
+                          </span>
+                        </span>
+                      </>
+                    )}
+                  </div>
+
+                  {report.notes && (
+                    <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2 leading-relaxed">
+                      <span className="font-semibold text-slate-700 dark:text-slate-300">
+                        ملاحظات:{' '}
+                      </span>
+                      {report.notes}
+                    </p>
+                  )}
+
+                  {report.adminFeedback && (
+                    <div className="p-2.5 rounded-xl bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200/80 dark:border-blue-900 text-xs text-blue-900 dark:text-blue-200 flex items-start gap-2">
+                      <MessageSquare className="w-3.5 h-3.5 text-blue-600 shrink-0 mt-0.5" />
+                      <span className="line-clamp-2">
+                        <strong>تعليق الإدارة:</strong> {report.adminFeedback}
+                      </span>
+                    </div>
                   )}
                 </div>
-              </div>
 
-              {/* Rows Count preview */}
-              <div className="flex flex-wrap items-center gap-3 text-xs">
-                <span className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-2.5 py-1 rounded-lg">
-                  الأعمال المقدمة: <strong className="text-blue-600 dark:text-blue-400 font-mono">{report.submittedWorks.length}</strong>
-                </span>
-                <span className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-2.5 py-1 rounded-lg">
-                  الأعمال المستلمة: <strong className="text-emerald-600 dark:text-emerald-400 font-mono">{report.receivedWorks.length}</strong>
-                </span>
-                {(report.attachments?.length || 0) > 0 && (
-                  <span className="bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 px-2.5 py-1 rounded-lg border border-blue-200 dark:border-blue-800 inline-flex items-center gap-1">
-                    <Paperclip className="w-3.5 h-3.5" />
-                    <span>المرفقات: <strong className="font-mono">{report.attachments!.length}</strong></span>
-                  </span>
-                )}
-                {report.notes && (
-                  <span className="text-slate-700 dark:text-slate-300 font-medium truncate max-w-md">
-                    ملاحظات: {report.notes}
-                  </span>
-                )}
-              </div>
+                {/* Card Actions */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenReport(report)}
+                      className="min-h-[34px] px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>فتح وتدقيق التقرير</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => exportDailyReportToExcel(report)}
+                      className="min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 transition-colors inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      title="تصدير نموذج إكسل مطابق"
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5" />
+                      <span>Excel</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={exportingSinglePdfId === report.id}
+                      onClick={() => handleExportSingleReportPdf(report, 'download')}
+                      className="min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-bold bg-rose-50 text-rose-700 dark:bg-rose-950/80 dark:text-rose-300 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 dark:hover:bg-rose-900/60 disabled:opacity-60 transition-colors inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      title="تصدير التقرير بصيغة PDF جاهز للمشاركة"
+                    >
+                      {exportingSinglePdfId === report.id ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <FileDown className="w-3.5 h-3.5" />
+                      )}
+                      <span>PDF</span>
+                    </button>
+                  </div>
 
-              {/* Admin feedback if present */}
-              {report.adminFeedback && (
-                <div className="p-2.5 rounded-xl bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900 text-xs text-blue-900 dark:text-blue-200 flex items-center gap-2">
-                  <MessageSquare className="w-4 h-4 text-blue-600 shrink-0" />
-                  <span>
-                    <strong>تعليق الإدارة:</strong> {report.adminFeedback}
-                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setEditingReport(report)}
+                      className="p-2 rounded-lg text-slate-500 hover:text-amber-700 hover:bg-amber-50 dark:text-slate-400 dark:hover:text-amber-300 dark:hover:bg-amber-950/60 transition-colors cursor-pointer"
+                      title="تعديل التقرير"
+                      aria-label="تعديل التقرير"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyReportSummary(report)}
+                      className="p-2 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 dark:text-slate-400 dark:hover:text-blue-300 dark:hover:bg-blue-950/60 transition-colors cursor-pointer"
+                      title="نسخ ملخص التقرير"
+                      aria-label="نسخ ملخص التقرير"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </button>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDeleteErrorMsg(null);
+                          setDeletingReport(report);
+                        }}
+                        className="p-2 rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-50 dark:text-slate-400 dark:hover:text-red-400 dark:hover:bg-red-950/60 transition-colors cursor-pointer"
+                        title="حذف التقرير نهائياً"
+                        aria-label="حذف التقرير نهائياً"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
-              )}
-
-              {/* Card Actions */}
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                {isAdmin && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDeleteErrorMsg(null);
-                      setDeletingReport(report);
-                    }}
-                    className="px-3 py-1.5 rounded-xl text-xs font-bold bg-red-50 hover:bg-red-100 text-red-700 dark:bg-red-950/70 dark:hover:bg-red-900/60 dark:text-red-300 border border-red-200 dark:border-red-800 transition-colors flex items-center gap-1.5 cursor-pointer"
-                    title="حذف التقرير اليومي نهائياً (صلاحية الأدمن فقط)"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>حذف التقرير</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setEditingReport(report)}
-                  className="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:hover:bg-amber-900/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800 transition-colors flex items-center gap-1.5 cursor-pointer"
-                  title="تعديل بيانات التقرير اليومي"
-                >
-                  <Pencil className="w-3.5 h-3.5" />
-                  <span>تعديل التقرير</span>
-                </button>
-                <button
-                  onClick={() => handleCopyReportSummary(report)}
-                  className="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 transition-colors flex items-center gap-1.5 cursor-pointer"
-                  title="نسخ ملخص التقرير لمشاركته"
-                >
-                  <Copy className="w-3.5 h-3.5 text-blue-500" />
-                  <span>نسخ الملخص</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={exportingSinglePdfId === report.id}
-                  onClick={() => handleExportSingleReportPdf(report, 'download')}
-                  className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-rose-50 text-rose-700 dark:bg-rose-950/80 dark:text-rose-300 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 dark:hover:bg-rose-900/60 disabled:opacity-60 transition-colors flex items-center gap-1.5 cursor-pointer"
-                  title="تصدير التقرير بصيغة PDF جاهز للمشاركة"
-                >
-                  {exportingSinglePdfId === report.id ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <FileDown className="w-4 h-4" />
-                  )}
-                  <span>تصدير PDF</span>
-                </button>
-                <button
-                  onClick={() => exportDailyReportToExcel(report)}
-                  className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 transition-colors flex items-center gap-1.5 cursor-pointer"
-                  title="تصدير نموذج إكسل مطابق"
-                >
-                  <FileSpreadsheet className="w-4 h-4" />
-                  <span>تصدير Excel (.xlsx)</span>
-                </button>
-                <button
-                  onClick={() => handleOpenReport(report)}
-                  className="px-4 py-1.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"
-                >
-                  <Eye className="w-4 h-4" />
-                  <span>فتح وتدقيق التقرير</span>
-                </button>
               </div>
-            </div>
             );
-          })
-        )}
-      </div>
+          })}
+        </div>
+      )}
 
       <LoadOlderButton collectionName="reports" label="تحميل تقارير أقدم" />
 
@@ -1136,6 +2140,144 @@ export const AdminReportsView: React.FC<Props> = ({
               </div>
             </div>
 
+            {/* Work Direction Selector: Both / Submitted Only / Received Only */}
+            <div className="space-y-1.5 text-xs">
+              <label className="block font-bold text-slate-700 dark:text-slate-200">
+                نطاق الأعمال بالتقرير
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: 'both', label: 'الكل', sub: 'مقدمة ومستلمة' },
+                    { id: 'submitted', label: 'الأعمال المقدمة', sub: 'Submitted فقط' },
+                    { id: 'received', label: 'الأعمال المستلمة', sub: 'Received فقط' }
+                  ] as const
+                ).map((opt) => {
+                  const isActive = pdfWorkDirection === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setPdfWorkDirection(opt.id);
+                        setPdfError(null);
+                      }}
+                      className={`p-2 rounded-xl border text-right cursor-pointer transition-colors ${
+                        isActive
+                          ? opt.id === 'submitted'
+                            ? 'bg-blue-600 text-white border-blue-600'
+                            : opt.id === 'received'
+                              ? 'bg-emerald-600 text-white border-emerald-600'
+                              : 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-900 dark:border-white'
+                          : 'bg-slate-50 dark:bg-slate-800/70 text-slate-800 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-500'
+                      }`}
+                    >
+                      <div className="font-bold text-xs">{opt.label}</div>
+                      <div
+                        className={`text-[10px] mt-0.5 ${
+                          isActive
+                            ? opt.id === 'both'
+                              ? 'text-slate-300 dark:text-slate-600'
+                              : 'text-white/85'
+                            : 'text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        {opt.sub}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Activity Type Filter: IR / SD / MIR / MOS / RFI / TS / CPR ... */}
+            <div className="space-y-1.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <label className="font-bold text-slate-700 dark:text-slate-200">
+                  فلتر نوع الأعمال (IR / SD / MIR ...)
+                </label>
+                {pdfActivityTypes.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setPdfActivityTypes([])}
+                    className="text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                  >
+                    عرض كل الأنواع
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPdfActivityTypes([]);
+                    setPdfError(null);
+                  }}
+                  className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-bold border cursor-pointer transition-colors whitespace-nowrap ${
+                    pdfActivityTypes.length === 0
+                      ? 'bg-rose-600 text-white border-rose-600'
+                      : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-rose-400'
+                  }`}
+                >
+                  الكل
+                </button>
+                {ACTIVITY_TYPE_DEFINITIONS.map((def) => {
+                  const isSelected = pdfActivityTypes.includes(def.code);
+                  const count = pdfActivityTypeItemCounts.get(def.code) || 0;
+                  return (
+                    <button
+                      key={def.code}
+                      type="button"
+                      onClick={() => togglePdfActivityType(def.code)}
+                      title={def.labelAr}
+                      className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-bold border cursor-pointer transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
+                        isSelected
+                          ? 'bg-rose-600 text-white border-rose-600'
+                          : count > 0
+                            ? 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:border-rose-400'
+                            : 'bg-slate-50/70 dark:bg-slate-800/40 text-slate-400 dark:text-slate-500 border-slate-200 dark:border-slate-800 hover:border-slate-300'
+                      }`}
+                    >
+                      <span className="font-mono">{def.shortLabel}</span>
+                      <span
+                        className={`font-mono tabular-nums text-[10px] ${
+                          isSelected
+                            ? 'text-rose-100'
+                            : count > 0
+                              ? 'text-slate-500 dark:text-slate-400'
+                              : 'text-slate-400 dark:text-slate-600'
+                        }`}
+                      >
+                        ({count})
+                      </span>
+                    </button>
+                  );
+                })}
+                {(pdfActivityTypeItemCounts.get('OTHER') || 0) > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => togglePdfActivityType('OTHER')}
+                    className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-bold border cursor-pointer transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
+                      pdfActivityTypes.includes('OTHER')
+                        ? 'bg-rose-600 text-white border-rose-600'
+                        : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:border-rose-400'
+                    }`}
+                  >
+                    <span>أخرى</span>
+                    <span
+                      className={`font-mono tabular-nums text-[10px] ${
+                        pdfActivityTypes.includes('OTHER')
+                          ? 'text-rose-100'
+                          : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      ({pdfActivityTypeItemCounts.get('OTHER') || 0})
+                    </span>
+                  </button>
+                )}
+              </div>
+            </div>
+
             {/* Live Match Summary Box */}
             <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
               <div className="flex items-center justify-between text-xs">
@@ -1159,16 +2301,24 @@ export const AdminReportsView: React.FC<Props> = ({
                     {pdfStatsPreview.projectsCount}
                   </div>
                 </div>
-                <div className="p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700">
+                <div
+                  className={`p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 ${
+                    pdfWorkDirection === 'received' ? 'opacity-45' : ''
+                  }`}
+                >
                   <div className="text-slate-500 dark:text-slate-400 font-sans">الأعمال المقدمة</div>
                   <div className="text-sm font-extrabold text-blue-600 dark:text-blue-400 mt-0.5">
-                    {pdfStatsPreview.submitted}
+                    {pdfWorkDirection === 'received' ? '—' : pdfStatsPreview.submitted}
                   </div>
                 </div>
-                <div className="p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700">
+                <div
+                  className={`p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 ${
+                    pdfWorkDirection === 'submitted' ? 'opacity-45' : ''
+                  }`}
+                >
                   <div className="text-slate-500 dark:text-slate-400 font-sans">الأعمال المستلمة</div>
                   <div className="text-sm font-extrabold text-emerald-600 dark:text-emerald-400 mt-0.5">
-                    {pdfStatsPreview.received}
+                    {pdfWorkDirection === 'submitted' ? '—' : pdfStatsPreview.received}
                   </div>
                 </div>
               </div>

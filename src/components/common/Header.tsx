@@ -12,6 +12,10 @@ import {
   UserCircle2
 } from 'lucide-react';
 import { UserProfile, AppNotification } from '../../types';
+import {
+  QUICK_HEADER_BRAND_SWATCHES,
+  normalizeHexColor
+} from '../../utils/brandTheme';
 
 interface Props {
   currentUser: UserProfile;
@@ -19,6 +23,8 @@ interface Props {
   onNavigateTab: (tabId: string) => void;
   darkMode: boolean;
   onToggleDarkMode: () => void;
+  brandColor?: string;
+  onSelectBrandColor?: (hex: string) => void;
   onOpenNotifications: () => void;
   onOpenSettings: () => void;
   onLogout: () => void;
@@ -32,12 +38,15 @@ export const Header: React.FC<Props> = ({
   onNavigateTab,
   darkMode,
   onToggleDarkMode,
+  brandColor,
+  onSelectBrandColor,
   onOpenNotifications,
   onOpenSettings,
   onLogout,
   onOpenShare,
   notifications
 }) => {
+  const normalizedBrand = normalizeHexColor(brandColor);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const mobileMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -61,7 +70,7 @@ export const Header: React.FC<Props> = ({
 
   return (
     <header className="sticky top-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 transition-colors">
-      <div className="max-w-7xl mx-auto px-2.5 sm:px-6 h-15 sm:h-16 flex items-center justify-between gap-2">
+      <div className="w-full px-3 sm:px-5 lg:px-6 h-15 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
         {/* Logo and Department Brand */}
         <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
           <div className="h-9 sm:h-11 px-1.5 sm:px-2 py-1 rounded-xl bg-white border border-slate-200/80 dark:border-slate-700/80 shadow-xs flex items-center justify-center shrink-0">
@@ -96,13 +105,13 @@ export const Header: React.FC<Props> = ({
         </div>
 
         {/* Action Controls, Admin User Management Tab & User Session */}
-        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-          {/* Admin-only top header navigation tab (Tablet/Desktop; mobile uses bottom sheet & overflow menu) */}
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          {/* Admin-only top header navigation tab (Wide Desktop; compact & mobile use sidebar/menu) */}
           {isAdmin && (
             <button
               type="button"
               onClick={() => onNavigateTab('users')}
-              className={`hidden md:flex px-3 sm:px-3.5 py-2 rounded-xl text-xs font-bold items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer touch-manipulation ${
+              className={`hidden xl:flex px-2.5 py-2 rounded-xl text-xs font-bold items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer touch-manipulation ${
                 activeTab === 'users'
                   ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/20'
                   : 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 hover:bg-blue-100 dark:hover:bg-blue-900/60'
@@ -114,17 +123,47 @@ export const Header: React.FC<Props> = ({
             </button>
           )}
 
+          {/* Quick Theme Color / Style Switcher */}
+          {onSelectBrandColor && (
+            <div
+              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-slate-100/90 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/80 shrink-0"
+              role="group"
+              aria-label="تبديل لون وستايل الواجهة"
+              title="تبديل لون وستايل الواجهة"
+            >
+              {QUICK_HEADER_BRAND_SWATCHES.map((swatch) => {
+                const isActive = normalizedBrand === swatch.hex;
+                return (
+                  <button
+                    key={swatch.id}
+                    type="button"
+                    onClick={() => onSelectBrandColor(swatch.hex)}
+                    title={swatch.nameAr}
+                    aria-label={swatch.nameAr}
+                    aria-pressed={isActive}
+                    className={`w-4 h-4 rounded-full transition-transform cursor-pointer shrink-0 ${
+                      isActive
+                        ? 'scale-115 ring-2 ring-offset-2 ring-slate-800 dark:ring-white dark:ring-offset-slate-800 shadow-xs'
+                        : 'opacity-80 hover:opacity-100 hover:scale-110'
+                    }`}
+                    style={{ backgroundColor: swatch.hex }}
+                  />
+                );
+              })}
+            </div>
+          )}
+
           {/* Notifications Bell */}
           <button
             type="button"
             onClick={onOpenNotifications}
-            className="relative w-10 h-10 flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:bg-slate-200 dark:active:bg-slate-700 transition-colors touch-manipulation shrink-0 cursor-pointer"
+            className="relative w-9 h-9 flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:bg-slate-200 dark:active:bg-slate-700 transition-colors touch-manipulation shrink-0 cursor-pointer"
             aria-label="التنبيهات"
             title="التنبيهات والإشعارات"
           >
             <Bell className="w-5 h-5" />
             {unreadCount > 0 && (
-              <span className="absolute top-1 left-1 min-w-[18px] h-[18px] px-1 bg-red-600 text-white text-[10px] font-bold rounded-full flex items-center justify-center shadow-xs tabular-nums">
+              <span className="absolute top-0.5 left-0.5 min-w-[18px] h-[18px] px-1 bg-red-600 text-white text-[10px] font-bold rounded-full flex items-center justify-center shadow-xs tabular-nums">
                 {unreadCount > 9 ? '9+' : unreadCount}
               </span>
             )}
@@ -134,7 +173,7 @@ export const Header: React.FC<Props> = ({
           <button
             type="button"
             onClick={onToggleDarkMode}
-            className="w-10 h-10 flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:bg-slate-200 dark:active:bg-slate-700 transition-colors touch-manipulation shrink-0 cursor-pointer"
+            className="w-9 h-9 flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:bg-slate-200 dark:active:bg-slate-700 transition-colors touch-manipulation shrink-0 cursor-pointer"
             aria-label={darkMode ? 'الوضع النهاري' : 'الوضع الليلي'}
             title={darkMode ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
           >
@@ -145,7 +184,7 @@ export const Header: React.FC<Props> = ({
           <button
             type="button"
             onClick={onOpenSettings}
-            className="hidden sm:flex w-10 h-10 items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors touch-manipulation shrink-0 cursor-pointer"
+            className="hidden sm:flex w-9 h-9 items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors touch-manipulation shrink-0 cursor-pointer"
             aria-label="الإعدادات وتفضيلات الإشعارات"
             title={isAdmin ? 'الإعدادات وتفضيلات الإشعارات' : 'تفضيلات الإشعارات'}
           >
@@ -157,12 +196,12 @@ export const Header: React.FC<Props> = ({
             <button
               type="button"
               onClick={onOpenShare}
-              className="hidden sm:flex px-2.5 h-10 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors touch-manipulation items-center gap-1.5 cursor-pointer shrink-0"
+              className="hidden sm:flex px-2 h-9 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors touch-manipulation items-center gap-1.5 cursor-pointer shrink-0"
               aria-label="رابط التطبيق والمشاركة"
               title="مشاركة رابط التطبيق مع مهندسي المواقع"
             >
               <Share2 className="w-4 h-4" />
-              <span className="hidden lg:inline text-xs font-bold whitespace-nowrap">
+              <span className="hidden 2xl:inline text-xs font-bold whitespace-nowrap">
                 رابط التطبيق
               </span>
             </button>
@@ -174,7 +213,7 @@ export const Header: React.FC<Props> = ({
           <button
             type="button"
             onClick={() => onNavigateTab('profile')}
-            className={`hidden md:flex items-center gap-2 py-1 px-2.5 rounded-xl border transition-all shrink-0 cursor-pointer touch-manipulation ${
+            className={`hidden md:flex items-center gap-2 py-1 px-2 rounded-xl border transition-all shrink-0 cursor-pointer touch-manipulation ${
               activeTab === 'profile'
                 ? 'bg-blue-50 dark:bg-blue-950/70 border-blue-400 dark:border-blue-600 ring-1 ring-blue-500/30'
                 : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -193,10 +232,10 @@ export const Header: React.FC<Props> = ({
               )}
             </div>
             <div className="text-right leading-tight">
-              <div className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate max-w-[200px]">
+              <div className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate max-w-[145px] 2xl:max-w-[200px]">
                 {formattedDisplayName}
               </div>
-              <div className="text-[11px] text-slate-600 dark:text-slate-400 font-medium truncate max-w-[200px]">
+              <div className="text-[11px] text-slate-600 dark:text-slate-400 font-medium truncate max-w-[145px] 2xl:max-w-[200px]">
                 {currentUser.jobTitle || (isAdmin ? 'مسؤول النظام (Admin)' : 'مهندس موقع')}
               </div>
             </div>
@@ -206,11 +245,12 @@ export const Header: React.FC<Props> = ({
           <button
             type="button"
             onClick={onLogout}
-            className="hidden sm:flex items-center gap-1.5 py-2 px-3 rounded-xl border border-rose-200 dark:border-rose-900/70 bg-rose-50/70 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/60 transition-colors text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
+            className="hidden sm:flex items-center gap-1.5 py-2 px-2.5 2xl:px-3 rounded-xl border border-rose-200 dark:border-rose-900/70 bg-rose-50/70 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/60 transition-colors text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
             title="تسجيل الخروج من الحساب"
+            aria-label="تسجيل الخروج"
           >
             <LogOut className="w-4 h-4 shrink-0" />
-            <span>تسجيل الخروج</span>
+            <span className="hidden 2xl:inline">تسجيل الخروج</span>
           </button>
 
           {/* Mobile / Android Overflow Menu (Zero header crowding on 360px screens) */}
@@ -291,6 +331,37 @@ export const Header: React.FC<Props> = ({
                       <Users className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
                       <span>إدارة المستخدمين</span>
                     </button>
+                  )}
+
+                  {onSelectBrandColor && (
+                    <div className="px-3 py-2 border-y border-slate-100 dark:border-slate-800 my-1 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400">
+                        لون الواجهة
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {QUICK_HEADER_BRAND_SWATCHES.map((swatch) => {
+                          const isActive = normalizedBrand === swatch.hex;
+                          return (
+                            <button
+                              key={`mob-${swatch.id}`}
+                              type="button"
+                              onClick={() => {
+                                onSelectBrandColor(swatch.hex);
+                              }}
+                              title={swatch.nameAr}
+                              aria-label={swatch.nameAr}
+                              aria-pressed={isActive}
+                              className={`w-4 h-4 rounded-full cursor-pointer ${
+                                isActive
+                                  ? 'ring-2 ring-offset-1 ring-slate-900 dark:ring-white dark:ring-offset-slate-900'
+                                  : 'opacity-80'
+                              }`}
+                              style={{ backgroundColor: swatch.hex }}
+                            />
+                          );
+                        })}
+                      </div>
+                    </div>
                   )}
 
                   <button

@@ -13,7 +13,8 @@ import {
   FileText,
   FileSpreadsheet,
   Image as ImageIcon,
-  AlertCircle
+  AlertCircle,
+  FileDown
 } from 'lucide-react';
 import { UserProfile, ProjectTask, TaskAttachment } from '../../types';
 import { TASK_ATTACHMENT_RETENTION_HOURS } from '../../config';
@@ -25,6 +26,11 @@ import {
   parseExcelPreviewFromBlobUrl,
   ExcelPreviewSheet
 } from '../../utils/pdfUtils';
+import {
+  generateTabularSectionPdfBlob,
+  triggerPdfDownload,
+  TabularPdfSection
+} from '../../utils/pdfReportExporter';
 
 interface Props {
   currentUser: UserProfile;
@@ -79,6 +85,7 @@ export const MyTasksView: React.FC<Props> = ({ currentUser, tasks }) => {
   const [previewLoadingKey, setPreviewLoadingKey] = useState<string | null>(null);
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
+  const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
 
   // Filter tasks belonging to user's assigned projects (or all for admin / allProjects)
   const myTasks = tasks.filter((t) => canAccessProject(currentUser, t.projectId));
@@ -258,10 +265,115 @@ export const MyTasksView: React.FC<Props> = ({ currentUser, tasks }) => {
   const pendingTasks = myTasks.filter((t) => t.status !== 'done');
   const doneTasks = myTasks.filter((t) => t.status === 'done');
 
+  const handleExportPdf = async () => {
+    if (myTasks.length === 0 || isExportingPdf) return;
+    setAttachmentError(null);
+    setIsExportingPdf(true);
+    try {
+      const overdueCount = pendingTasks.filter((t) => t.deadline < todayStr).length;
+      const sections: TabularPdfSection[] = [];
+
+      if (pendingTasks.length > 0) {
+        sections.push({
+          title: `المهام المطلوب إنجازها (${pendingTasks.length})`,
+          columns: [
+            { header: 'م', width: '5%', align: 'center' },
+            { header: 'المشروع', width: '18%' },
+            { header: 'عنوان وتفاصيل المهمة', width: '43%' },
+            { header: 'الأولوية', width: '10%', align: 'center' },
+            { header: 'الموعد المحدد', width: '12%', align: 'center' },
+            { header: 'الحالة', width: '12%', align: 'center' }
+          ],
+          rows: pendingTasks.map((t, idx) => {
+            const isOverdue = t.deadline < todayStr;
+            return [
+              { text: String(idx + 1), bold: true, tone: 'slate' },
+              { text: t.projectName, bold: true },
+              { text: t.title, subtext: t.description, bold: true },
+              {
+                text: '',
+                badge:
+                  t.priority === 'urgent'
+                    ? { label: 'عاجل', tone: 'rose' }
+                    : { label: 'عادي', tone: 'slate' }
+              },
+              {
+                text: t.deadline,
+                ltr: true,
+                mono: true,
+                bold: isOverdue,
+                tone: isOverdue ? 'rose' : undefined
+              },
+              {
+                text: '',
+                badge: isOverdue
+                  ? { label: 'متأخرة', tone: 'rose' }
+                  : t.status === 'in_progress'
+                    ? { label: 'جاري التنفيذ', tone: 'amber' }
+                    : { label: 'معلقة', tone: 'blue' }
+              }
+            ];
+          })
+        });
+      }
+
+      if (doneTasks.length > 0) {
+        sections.push({
+          title: `المهام المكتملة (${doneTasks.length})`,
+          columns: [
+            { header: 'م', width: '5%', align: 'center' },
+            { header: 'المشروع', width: '18%' },
+            { header: 'عنوان المهمة', width: '33%' },
+            { header: 'الموعد المحدد', width: '12%', align: 'center' },
+            { header: 'ملاحظة الإنجاز', width: '32%' }
+          ],
+          rows: doneTasks.map((t, idx) => [
+            { text: String(idx + 1), bold: true, tone: 'slate' },
+            { text: t.projectName, bold: true },
+            { text: t.title, subtext: t.description, bold: true },
+            { text: t.deadline, ltr: true, mono: true },
+            {
+              text: t.proofNote || 'تم التنفيذ',
+              subtext: t.completedBy ? `بواسطة: ${t.completedBy}` : undefined
+            }
+          ])
+        });
+      }
+
+      const result = await generateTabularSectionPdfBlob({
+        title: `تقرير مهامي المطلوبة بالمشاريع — ${currentUser.displayName}`,
+        subtitle: 'قائمة المهام المسندة من إدارة مراقبة الوثائق (DC) ومواعيد تسليمها وإنجازها',
+        meta: [
+          { label: 'المهندس', value: currentUser.displayName },
+          { label: 'تاريخ الاستخراج', value: todayStr },
+          { label: 'إجمالي المهام', value: String(myTasks.length) }
+        ],
+        kpis: [
+          { label: 'إجمالي مهامي', value: myTasks.length, tone: 'blue' },
+          { label: 'قيد التنفيذ', value: pendingTasks.length, tone: 'amber' },
+          {
+            label: 'متأخرة عن الموعد',
+            value: overdueCount,
+            tone: overdueCount > 0 ? 'rose' : 'emerald'
+          },
+          { label: 'مكتملة', value: doneTasks.length, tone: 'emerald' }
+        ],
+        sections,
+        fileName: `مهامي_${currentUser.displayName}_${todayStr}.pdf`
+      });
+
+      triggerPdfDownload(result.blob, result.fileName);
+    } catch (err) {
+      setAttachmentError(err instanceof Error ? err.message : 'تعذر تصدير ملف PDF.');
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
   return (
     <div className="space-y-6 max-w-4xl mx-auto pb-16">
       {/* Header Card */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-xs flex items-center justify-between">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
             مهامي المطلوبة بالمشاريع
@@ -270,10 +382,23 @@ export const MyTasksView: React.FC<Props> = ({ currentUser, tasks }) => {
             المهام الموكلة لمشاريعك من إدارة مراقبة الوثائق (DC) مع المواعيد المحددة والمرفقات المؤقتة
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <span className="text-xs px-3 py-1 bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300 font-bold rounded-full border border-blue-200 dark:border-blue-800">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <span className="text-xs px-3 py-1.5 bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300 font-bold rounded-full border border-blue-200 dark:border-blue-800 whitespace-nowrap">
             {pendingTasks.length} قيد التنفيذ
           </span>
+          <button
+            type="button"
+            disabled={myTasks.length === 0 || isExportingPdf}
+            onClick={() => void handleExportPdf()}
+            className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
+          >
+            {isExportingPdf ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <FileDown className="w-4 h-4" />
+            )}
+            <span>{isExportingPdf ? 'جاري التصدير...' : `تصدير PDF (${myTasks.length})`}</span>
+          </button>
         </div>
       </div>
 

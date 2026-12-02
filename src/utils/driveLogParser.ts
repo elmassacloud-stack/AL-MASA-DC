@@ -69,6 +69,7 @@ export interface SheetCodePrefixSummary {
   uniqueCount: number;
   lastCode: string;
   nextCode: string;
+  latestDate?: string;
 }
 
 export interface SheetDisciplineSummary {
@@ -108,6 +109,7 @@ export interface SheetAnalytics {
     C: number;
     D: number;
     W: number;
+    H: number;
     OTHER: number;
   };
   approvedCount: number;
@@ -136,6 +138,7 @@ export interface WorkbookTotals {
     C: number;
     D: number;
     W: number;
+    H: number;
     OTHER: number;
   };
   approvedCount: number;
@@ -174,6 +177,7 @@ export interface DateTimelineBucket {
     C: number;
     D: number;
     W: number;
+    H: number;
     OTHER: number;
   };
 }
@@ -707,23 +711,205 @@ function findBestColumnIndex(
   return -1;
 }
 
+const NON_CODE_HEADER_RE =
+  /\b(date|time|reply|return|response|received|status|action|result|grade|remark|comment|note|description|duration|days|delay|aging)\b|تاريخ|موقف|حالة|ملاحظات|وصف|مدة/i;
+
+const DATE_ONLY_HEADER_RE = /\b(date|time)\b|تاريخ/i;
+
+const SUBMITTAL_NUMBER_PATTERNS: RegExp[] = [
+  /\bsubmittal\s*[-_/.]?\s*(no\.?|num\.?|number|#|ref\.?|reference|code|id|serial)\b/i,
+  /\b(ir|wir|mir|rfi|sd|ms|mat|mar|mas|dwg|drawing|doc|document|transmittal|request|inspection|material|shop\s*drawing)\s*[-_/.]?\s*(no\.?|num\.?|number|#|ref\.?|reference|code|id|serial)\b/i,
+  /\b(ref\.?\s*(no\.?|num\.?|number|#)?|reference(\s*no\.?)?|transmittal(\s*no\.?)?|log\s*(no\.?|code)|doc\.?\s*id|document\s*id|item\s*code|tracking\s*(no\.?|code|id))\b/i,
+  /(رقم\s*(التقديم|الطلب|المستند|الفحص|اللوحة|المعاملة|المرجع|التسليم|البند)|كود\s*(التقديم|البند|المستند|اللوحة|الفحص)|المرجع|الكود)/i,
+  /^submittal$/i,
+  /\bcode\b/i
+];
+
 function looksLikeDateValue(val: string): boolean {
   if (!val) return false;
+  const cleaned = normalizeArabicDigits(val).trim();
+  if (!cleaned) return false;
   return (
-    /^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}$/.test(val) ||
-    /^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}$/.test(val) ||
-    /^\d{1,2}[-\s][A-Za-z]{3,9}[-\s]\d{2,4}$/.test(val)
+    /^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}(?:[T\s]\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?Z?)?$/.test(cleaned) ||
+    /^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}(?:\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?)?$/i.test(cleaned) ||
+    /^\d{1,2}[-\s/][A-Za-z]{3,9}[-\s/,]\s*\d{2,4}$/i.test(cleaned) ||
+    /^[A-Za-z]{3,9}[-\s]\d{1,2},?[-\s]\d{2,4}$/i.test(cleaned)
   );
 }
 
 function looksLikeStructuredCode(val: string): boolean {
-  if (!val || val.length < 3 || val.length > 48) return false;
-  if (looksLikeDateValue(val)) return false;
+  if (!val) return false;
+  const trimmed = val.trim();
+  if (trimmed.length < 3 || trimmed.length > 64) return false;
+  if (looksLikeDateValue(trimmed)) return false;
+  if (/^https?:\/\//i.test(trimmed) || trimmed.includes('@')) return false;
+  // Reject prose sentences (4+ space-separated words)
+  if (trimmed.split(/\s+/).length >= 4) return false;
   // Contains letters + digits with a separator (-, _, /, .) OR prefix + digits like IR001
   return (
-    (/[A-Za-z\u0600-\u06FF]/.test(val) && /\d/.test(val) && /[-_/.]/.test(val)) ||
-    /^[A-Za-z]{2,8}[-_/\s]?\d{2,6}([-_/\s]?R\d+)?$/i.test(val)
+    (/[A-Za-z\u0600-\u06FF]/.test(trimmed) && /\d/.test(trimmed) && /[-_/.]/.test(trimmed)) ||
+    /^[A-Za-z]{2,8}[-_/\s]?\d{2,6}([-_/\s]?R\d+)?$/i.test(trimmed)
   );
+}
+
+function scoreStructuredCodeValue(val: string): number {
+  if (!looksLikeStructuredCode(val)) return 0;
+  const trimmed = val.trim();
+  if (looksLikeStatusValue(trimmed)) return 0;
+  const segments = trimmed.split(/[-_/.]+/).filter(Boolean).length;
+  let score = segments >= 4 ? 5 : segments === 3 ? 3 : segments === 2 ? 2 : 1;
+  if (
+    /(?:^|[-_/.])(IR|WIR|MIR|RFI|SD|SHD|MS|MAT|MAR|MAS|DWG|SUB|TR|NCR|SVR|SUR|STR|ARC|MEP|ELE|MEC|CIV)(?:[-_/.]|$)/i.test(
+      trimmed
+    )
+  ) {
+    score += 2;
+  }
+  return score;
+}
+
+interface SubmittalColumnStats {
+  nonEmpty: number;
+  structuredMatches: number;
+  weightedCodeScore: number;
+  dateMatches: number;
+  statusMatches: number;
+  avgLen: number;
+}
+
+function evaluateColumnForSubmittalCode(colIdx: number, samples: string[][]): SubmittalColumnStats {
+  let nonEmpty = 0;
+  let structuredMatches = 0;
+  let weightedCodeScore = 0;
+  let dateMatches = 0;
+  let statusMatches = 0;
+  let totalLen = 0;
+
+  for (const row of samples) {
+    const val = (row[colIdx] || '').trim();
+    if (!val || isPlaceholderValue(val)) continue;
+    nonEmpty += 1;
+    totalLen += val.length;
+    if (looksLikeDateValue(val)) {
+      dateMatches += 1;
+      continue;
+    }
+    const codeScore = scoreStructuredCodeValue(val);
+    if (codeScore > 0) {
+      structuredMatches += 1;
+      weightedCodeScore += codeScore;
+    }
+    if (looksLikeStatusValue(val)) {
+      statusMatches += 1;
+    }
+  }
+
+  return {
+    nonEmpty,
+    structuredMatches,
+    weightedCodeScore,
+    dateMatches,
+    statusMatches,
+    avgLen: nonEmpty > 0 ? totalLen / nonEmpty : 0
+  };
+}
+
+function isColumnInvalidAsSubmittalCode(stats: SubmittalColumnStats): boolean {
+  if (stats.nonEmpty === 0) return false;
+  const dateRatio = stats.dateMatches / stats.nonEmpty;
+  const statusRatio = stats.statusMatches / stats.nonEmpty;
+  const structuredRatio = stats.structuredMatches / stats.nonEmpty;
+  if (dateRatio >= 0.3 && structuredRatio < 0.2) return true;
+  if (statusRatio >= 0.5 && structuredRatio < 0.2) return true;
+  if (stats.avgLen > 55 && structuredRatio < 0.2) return true;
+  return false;
+}
+
+function findBestStructuredCodeColumn(
+  headers: string[],
+  samples: string[][],
+  excludeIndices: Set<number>
+): { colIdx: number; weightedCodeScore: number; structuredMatches: number; structuredRatio: number } {
+  let bestCol = -1;
+  let bestWeightedScore = 0;
+  let bestMatches = 0;
+  let bestRatio = 0;
+
+  for (let c = 0; c < headers.length; c++) {
+    if (excludeIndices.has(c)) continue;
+    const hdr = (headers[c] || '').trim();
+    if (hdr && DATE_ONLY_HEADER_RE.test(hdr)) continue;
+    const stats = evaluateColumnForSubmittalCode(c, samples);
+    if (stats.nonEmpty === 0 || isColumnInvalidAsSubmittalCode(stats)) continue;
+    const ratio = stats.structuredMatches / stats.nonEmpty;
+    if (ratio >= 0.35 && stats.weightedCodeScore > bestWeightedScore) {
+      bestWeightedScore = stats.weightedCodeScore;
+      bestMatches = stats.structuredMatches;
+      bestRatio = ratio;
+      bestCol = c;
+    }
+  }
+
+  return {
+    colIdx: bestCol,
+    weightedCodeScore: bestWeightedScore,
+    structuredMatches: bestMatches,
+    structuredRatio: bestRatio
+  };
+}
+
+function sanitizeSubmittalNumberMapping(
+  sheet: ParsedSheetData,
+  headerRowIndex: number,
+  headers: string[],
+  mapping: LogColumnMapping
+): LogColumnMapping {
+  if (mapping.submittalNumber < 0) return mapping;
+  const samples = sheet.rawRows.slice(headerRowIndex + 1, headerRowIndex + 81);
+  if (samples.length === 0) return mapping;
+
+  const currentStats = evaluateColumnForSubmittalCode(mapping.submittalNumber, samples);
+  const currentIsDateColumn =
+    currentStats.nonEmpty > 0 &&
+    currentStats.dateMatches / currentStats.nonEmpty >= 0.3 &&
+    currentStats.structuredMatches === 0;
+
+  if (!currentIsDateColumn) return mapping;
+
+  // The mapped submittalNumber column unmistakably holds dates (e.g. from a stale saved override or "Submittal Date" header).
+  // Locate the real structured submittal-code column (e.g. MAS_MOSQ_RAV_IR_SUR_002) and repair the mapping.
+  const excluded = new Set<number>(
+    [
+      mapping.submittalNumber,
+      mapping.lastCode,
+      mapping.description,
+      mapping.status,
+      mapping.submissionDate,
+      mapping.replyDate,
+      mapping.remarks
+    ].filter((idx) => idx >= 0)
+  );
+
+  const detected = findBestStructuredCodeColumn(headers, samples, excluded);
+  const nextMapping: LogColumnMapping = { ...mapping };
+  const oldDateCol = mapping.submittalNumber;
+
+  if (nextMapping.submissionDate === -1) {
+    nextMapping.submissionDate = oldDateCol;
+  }
+
+  if (detected.colIdx !== -1) {
+    nextMapping.submittalNumber = detected.colIdx;
+    // Clear any secondary field that might have accidentally pointed to the true code column
+    if (nextMapping.docType === detected.colIdx) nextMapping.docType = -1;
+    if (nextMapping.discipline === detected.colIdx) nextMapping.discipline = -1;
+    if (nextMapping.location === detected.colIdx) nextMapping.location = -1;
+    if (nextMapping.rev === detected.colIdx) nextMapping.rev = -1;
+  } else {
+    nextMapping.submittalNumber = -1;
+  }
+
+  return nextMapping;
 }
 
 function looksLikeStatusValue(val: string): boolean {
@@ -741,6 +927,7 @@ export function autoDetectColumnMapping(
   sampleRows: string[][] = []
 ): LogColumnMapping {
   const used = new Set<number>();
+  const samples = sampleRows.slice(0, 45);
 
   const pick = (patterns: RegExp[]): number => {
     const idx = findBestColumnIndex(headers, patterns, used);
@@ -753,13 +940,67 @@ export function autoDetectColumnMapping(
     /(آخر\s*كود|اخر\s*كود|الكود\s*الأخير|الكود\s*الاخير|آخر\s*موقف|اخر\s*موقف|الموقف\s*النهائي|الموقف\s*الأخير|الموقف\s*الحالي|الحالة\s*النهائية|آخر\s*حالة|اخر\s*حالة)/i
   ]);
 
-  let submittalNumber = pick([
-    /submittal\s*(no|num|#|ref|code)?/i,
-    /\b(ir|wir|mir|rfi|sd|ms|mat|mar|mas|dwg|drawing|doc|document)\s*(no|num|#|ref|code|id)\b/i,
-    /\b(ref\.?\s*(no|num|#)?|reference|transmittal(\s*no)?|log\s*(no|code)|doc\.?\s*id)\b/i,
-    /(رقم\s*التقديم|رقم\s*الطلب|رقم\s*المستند|رقم\s*الفحص|رقم\s*اللوحة|كود\s*التقديم|كود\s*البند|المرجع|الكود)/i,
-    /\bcode\b/i
-  ]);
+  // Select submittalNumber carefully: NEVER match date/status/description headers (like "Submittal Date"),
+  // and validate candidates against actual sample cell values so structured codes (e.g. MAS_MOSQ_RAV_IR_SUR_002) always win.
+  let submittalNumber = -1;
+  const headerCodeCandidates: Array<{
+    colIdx: number;
+    priority: number;
+    stats: SubmittalColumnStats;
+  }> = [];
+
+  for (let i = 0; i < headers.length; i++) {
+    if (used.has(i)) continue;
+    const h = (headers[i] || '').trim();
+    if (!h || NON_CODE_HEADER_RE.test(h)) continue;
+    const priority = SUBMITTAL_NUMBER_PATTERNS.findIndex((p) => p.test(h));
+    if (priority === -1) continue;
+    const stats = samples.length > 0 ? evaluateColumnForSubmittalCode(i, samples) : {
+      nonEmpty: 0,
+      structuredMatches: 0,
+      weightedCodeScore: 0,
+      dateMatches: 0,
+      statusMatches: 0,
+      avgLen: 0
+    };
+    if (samples.length > 0 && isColumnInvalidAsSubmittalCode(stats)) continue;
+    headerCodeCandidates.push({ colIdx: i, priority, stats });
+  }
+
+  if (samples.length > 0) {
+    const bestDataCol = findBestStructuredCodeColumn(headers, samples, used);
+    if (headerCodeCandidates.length > 0) {
+      // Sort candidates: prefer columns containing actual structured codes (highest weighted score), then header pattern priority
+      headerCodeCandidates.sort((a, b) => {
+        if (b.stats.weightedCodeScore !== a.stats.weightedCodeScore) {
+          return b.stats.weightedCodeScore - a.stats.weightedCodeScore;
+        }
+        return a.priority - b.priority;
+      });
+      const topHeaderCandidate = headerCodeCandidates[0];
+      if (topHeaderCandidate.stats.structuredMatches > 0) {
+        submittalNumber = topHeaderCandidate.colIdx;
+      } else if (
+        bestDataCol.colIdx !== -1 &&
+        bestDataCol.structuredRatio >= 0.45 &&
+        bestDataCol.weightedCodeScore >= 4
+      ) {
+        // Header match held no structured codes, whereas another column clearly contains submittal codes (e.g. MAS_MOSQ_RAV_IR_SUR_002)
+        submittalNumber = bestDataCol.colIdx;
+      } else {
+        submittalNumber = topHeaderCandidate.colIdx;
+      }
+    } else if (bestDataCol.colIdx !== -1 && bestDataCol.structuredRatio >= 0.45) {
+      submittalNumber = bestDataCol.colIdx;
+    }
+  } else if (headerCodeCandidates.length > 0) {
+    headerCodeCandidates.sort((a, b) => a.priority - b.priority);
+    submittalNumber = headerCodeCandidates[0].colIdx;
+  }
+
+  if (submittalNumber !== -1) {
+    used.add(submittalNumber);
+  }
 
   let description = pick([
     /\b(description|work\s*description|item\s*description|subject|title|activity|scope|item\s*name|material\s*name|drawing\s*title)\b/i,
@@ -814,7 +1055,7 @@ export function autoDetectColumnMapping(
   ]);
 
   let submissionDate = pick([
-    /\b(submi(t|ssion)\s*date|issue\s*date|sent\s*date|date\s*submitted|in\s*date|request\s*date)\b/i,
+    /\b(submi(t|ssion|ttal)\s*date|date\s*of\s*submittal|issue\s*date|sent\s*date|date\s*submitted|in\s*date|request\s*date)\b/i,
     /(تاريخ\s*التقديم|تاريخ\s*الإرسال|تاريخ\s*الطلب)/i,
     /\bdate\b/i,
     /التاريخ/i
@@ -836,28 +1077,15 @@ export function autoDetectColumnMapping(
   ]);
 
   // Data-driven fallback inference from sample rows when headers are non-standard
-  const samples = sampleRows.slice(0, 35);
   if (samples.length > 0 && headers.length > 0) {
     const colCount = headers.length;
 
     // 1. Infer submittal/code column if still unmapped
     if (submittalNumber === -1) {
-      let bestCol = -1;
-      let bestScore = 0;
-      for (let c = 0; c < colCount; c++) {
-        if (used.has(c)) continue;
-        const vals = samples.map((r) => (r[c] || '').trim()).filter(Boolean);
-        if (vals.length === 0) continue;
-        const structuredMatches = vals.filter(looksLikeStructuredCode).length;
-        const ratio = structuredMatches / vals.length;
-        if (ratio >= 0.45 && structuredMatches > bestScore) {
-          bestScore = structuredMatches;
-          bestCol = c;
-        }
-      }
-      if (bestCol !== -1) {
-        submittalNumber = bestCol;
-        used.add(bestCol);
+      const detected = findBestStructuredCodeColumn(headers, samples, used);
+      if (detected.colIdx !== -1) {
+        submittalNumber = detected.colIdx;
+        used.add(detected.colIdx);
       }
     }
 
@@ -984,6 +1212,7 @@ export function normalizeStatusCode(
   if (/^(CODE\s*)?B(\b|[\s\-:./])/.test(val) || val === 'B' || val === 'AN') return 'B';
   if (/^(CODE\s*)?C(\b|[\s\-:./])/.test(val) || val === 'C' || val === 'R&R') return 'C';
   if (/^(CODE\s*)?D(\b|[\s\-:./])/.test(val) || val === 'D') return 'D';
+  if (/^(CODE\s*)?H(\b|[\s\-:./])/.test(val) || val === 'H') return 'H';
   if (
     /^(CODE\s*)?W(\b|[\s\-:./])/.test(val) ||
     val === 'W' ||
@@ -1023,6 +1252,13 @@ export function normalizeStatusCode(
   }
   if (val.includes('REJECT') || val.includes('CANCEL') || val.includes('مرفوض')) {
     return 'D';
+  }
+  if (
+    val.includes('ON HOLD') ||
+    /\bHOLD\b/.test(val) ||
+    val.includes('معلق')
+  ) {
+    return 'H';
   }
   if (
     val.includes('UNDER REVIEW') ||
@@ -1236,7 +1472,7 @@ function detectHorizontalRevisionBlocks(
   const statusHeaderRe =
     /\b(status|action\s*code|consultant\s*action|approval\s*status|approval\s*code|reply\s*code|action|result|grade|code)\b|الموقف|الحالة|الاعتماد|قرار|النتيجة|كود\s*الرد/i;
   const subDateHeaderRe =
-    /\b(submi(t|ssion)\s*date|issue\s*date|sent\s*date|date\s*submitted|in\s*date|request\s*date|date)\b|تاريخ\s*(التقديم|الإرسال|الطلب)|التاريخ/i;
+    /\b(submi(t|ssion|ttal)\s*date|date\s*of\s*submittal|issue\s*date|sent\s*date|date\s*submitted|in\s*date|request\s*date|date)\b|تاريخ\s*(التقديم|الإرسال|الطلب)|التاريخ/i;
   const replyDateHeaderRe =
     /\b(reply\s*date|return\s*date|response\s*date|approval\s*date|received\s*date|out\s*date|action\s*date)\b|تاريخ\s*(الرد|الاستلام|الاعتماد)/i;
 
@@ -1343,10 +1579,11 @@ function detectHorizontalRevisionBlocks(
 export function extractLogRowsFromSheet(
   sheet: ParsedSheetData,
   headerRowIndex: number,
-  mapping: LogColumnMapping
+  rawMapping: LogColumnMapping
 ): ExtractedLogRow[] {
   const rawHeaderRow = sheet.rawRows[headerRowIndex] || [];
   const headers = getEffectiveSheetHeaders(sheet, headerRowIndex);
+  const mapping = sanitizeSubmittalNumberMapping(sheet, headerRowIndex, headers, rawMapping);
   const headerSubmittalLower =
     mapping.submittalNumber >= 0
       ? (rawHeaderRow[mapping.submittalNumber] || '').trim().toLowerCase()
@@ -1365,6 +1602,17 @@ export function extractLogRowsFromSheet(
   const hasStatusColumn = mapping.status >= 0 || lastCodeIsStatus || hasHorizontalRevisions;
   const results: ExtractedLogRow[] = [];
 
+  const nonCodeRowScanSkip = new Set<number>(
+    [
+      mapping.description,
+      mapping.remarks,
+      mapping.submissionDate,
+      mapping.replyDate,
+      mapping.status,
+      mapping.lastCode
+    ].filter((idx) => idx >= 0)
+  );
+
   // Track last valid coded row so unmerged continuation revision rows (blank Submittal No. below a coded row)
   // inherit the parent serial instead of being dropped.
   let lastCodedContext: {
@@ -1382,7 +1630,9 @@ export function extractLogRowsFromSheet(
 
     const lastCodeRaw = cleanDataCell(getCol(mapping.lastCode));
     const rawSubmittalNumber = cleanDataCell(getCol(mapping.submittalNumber));
-    let submittalNumber = rawSubmittalNumber || (!lastCodeIsStatus ? lastCodeRaw : '');
+    let submittalNumber =
+      rawSubmittalNumber ||
+      (!lastCodeIsStatus && !looksLikeDateValue(lastCodeRaw) ? lastCodeRaw : '');
     let description = cleanDataCell(getCol(mapping.description));
     let docTypeRaw = cleanDataCell(getCol(mapping.docType));
     let discipline = cleanDataCell(getCol(mapping.discipline));
@@ -1393,6 +1643,27 @@ export function extractLogRowsFromSheet(
     let replyDate = cleanDataCell(getCol(mapping.replyDate));
     let location = cleanDataCell(getCol(mapping.location));
     const remarks = cleanDataCell(getCol(mapping.remarks));
+
+    // Runtime safety net: NEVER allow a date string to be treated as a submittal code.
+    // If submittalNumber is a date, move it to submissionDate (if blank) and recover the real structured code from the row.
+    if (submittalNumber && looksLikeDateValue(submittalNumber)) {
+      if (!submissionDate) {
+        submissionDate = submittalNumber;
+      }
+      let recoveredCode = '';
+      let recoveredScore = 0;
+      for (let c = 0; c < row.length; c++) {
+        if (c === mapping.submittalNumber || nonCodeRowScanSkip.has(c)) continue;
+        const candidate = cleanDataCell(row[c] || '');
+        if (!candidate) continue;
+        const score = scoreStructuredCodeValue(candidate);
+        if (score > recoveredScore) {
+          recoveredScore = score;
+          recoveredCode = candidate;
+        }
+      }
+      submittalNumber = recoveredCode;
+    }
 
     // Apply horizontal multi-revision resolution (e.g. REV 0 / REV 1 / REV 2 columns across the same row)
     let horizontalRevNumber: number | null = null;
@@ -1949,6 +2220,7 @@ export interface SerialRevisionSummary {
     C: number;
     D: number;
     W: number;
+    H: number;
     OTHER: number;
   };
   approvedCount: number;
@@ -2005,7 +2277,7 @@ export function resolveLatestRowsPerSerial(
     }
   }
 
-  const statusCounts = { A: 0, B: 0, C: 0, D: 0, W: 0, OTHER: 0 };
+  const statusCounts = { A: 0, B: 0, C: 0, D: 0, W: 0, H: 0, OTHER: 0 };
   let revisionsCount = 0;
   for (const row of latestRows) {
     statusCounts[row.statusCode] += 1;
@@ -2020,7 +2292,7 @@ export function resolveLatestRowsPerSerial(
   const approvedCount = statusCounts.A + statusCounts.B;
   const pendingCount = statusCounts.W;
   const rejectedCount = statusCounts.C + statusCounts.D;
-  const statusBase = approvedCount + pendingCount + rejectedCount;
+  const statusBase = approvedCount + pendingCount + rejectedCount + statusCounts.H;
   const approvalRate = statusBase > 0 ? Math.round((approvedCount / statusBase) * 100) : 0;
 
   return {
@@ -2050,9 +2322,10 @@ export function analyzeSheet(
   const headerRowIndex = override ? override.headerRowIndex : sheet.detectedHeaderRowIndex;
   const headers = getEffectiveSheetHeaders(sheet, headerRowIndex);
   const sampleRows = sheet.rawRows.slice(headerRowIndex + 1, headerRowIndex + 36);
-  const mapping = override
+  const rawMapping = override
     ? override.mapping
     : autoDetectColumnMapping(headers, sampleRows);
+  const mapping = sanitizeSubmittalNumberMapping(sheet, headerRowIndex, headers, rawMapping);
 
   const rawExtractedRowsInitial = extractLogRowsFromSheet(sheet, headerRowIndex, mapping);
 
@@ -2162,7 +2435,7 @@ export function analyzeSheet(
   }
 
   // Step 2: Compute ALL analytics strictly on latestRows (latest revision per code only!)
-  const statusCounts = { A: 0, B: 0, C: 0, D: 0, W: 0, OTHER: 0 };
+  const statusCounts = { A: 0, B: 0, C: 0, D: 0, W: 0, H: 0, OTHER: 0 };
   const customStatusMap = new Map<string, number>();
   const disciplineMap = new Map<string, SheetDisciplineSummary>();
 
@@ -2175,6 +2448,10 @@ export function analyzeSheet(
       uniqueCodes: Set<string>;
       bestParts: ParsedCodeParts;
       lastRowCode: string;
+      latestSubmissionDate: string;
+      latestSubmissionMs: number;
+      latestReplyDate: string;
+      latestReplyMs: number;
     }
   >();
 
@@ -2252,6 +2529,8 @@ export function analyzeSheet(
 
       const prefixDisplay = parts.prefix.trim() || 'تسلسل رقمي';
       const prefixKey = prefixDisplay.toUpperCase();
+      const rowSubMs = row.submissionDate ? parseSortableDateMs(row.submissionDate) : 0;
+      const rowRepMs = row.replyDate ? parseSortableDateMs(row.replyDate) : 0;
       const grp = prefixGroups.get(prefixKey);
       if (!grp) {
         prefixGroups.set(prefixKey, {
@@ -2259,7 +2538,11 @@ export function analyzeSheet(
           count: 1,
           uniqueCodes: new Set([baseKey]),
           bestParts: parts,
-          lastRowCode: codeStr
+          lastRowCode: codeStr,
+          latestSubmissionDate: row.submissionDate || '',
+          latestSubmissionMs: rowSubMs,
+          latestReplyDate: row.replyDate || '',
+          latestReplyMs: rowRepMs
         });
       } else {
         grp.count += 1;
@@ -2270,6 +2553,14 @@ export function analyzeSheet(
           (grp.bestParts.seqNumber === null || parts.seqNumber >= grp.bestParts.seqNumber)
         ) {
           grp.bestParts = parts;
+        }
+        if (row.submissionDate && rowSubMs >= grp.latestSubmissionMs) {
+          grp.latestSubmissionMs = rowSubMs;
+          grp.latestSubmissionDate = row.submissionDate;
+        }
+        if (row.replyDate && rowRepMs >= grp.latestReplyMs) {
+          grp.latestReplyMs = rowRepMs;
+          grp.latestReplyDate = row.replyDate;
         }
       }
     }
@@ -2283,7 +2574,8 @@ export function analyzeSheet(
       count: g.count,
       uniqueCount: g.uniqueCodes.size,
       lastCode: g.bestParts.seqNumber !== null ? g.bestParts.baseCode : g.lastRowCode,
-      nextCode: buildNextCode(g.bestParts)
+      nextCode: buildNextCode(g.bestParts),
+      latestDate: g.latestSubmissionDate || g.latestReplyDate || ''
     }));
 
   // Determine the sheet's primary "Last Code" (آخر كود)
@@ -2315,7 +2607,7 @@ export function analyzeSheet(
   const approvedCount = statusCounts.A + statusCounts.B;
   const pendingCount = statusCounts.W;
   const rejectedCount = statusCounts.C + statusCounts.D;
-  const statusBase = approvedCount + pendingCount + rejectedCount;
+  const statusBase = approvedCount + pendingCount + rejectedCount + statusCounts.H;
   const approvalRate =
     statusBase > 0 ? Math.round((approvedCount / statusBase) * 100) : 0;
 
@@ -2440,6 +2732,7 @@ export async function exportExtractedLogsToExcel(
     C: 'C - يُعاد التقديم',
     D: 'D - مرفوض',
     W: 'W - تحت المراجعة',
+    H: 'H - معلق',
     OTHER: 'أخرى'
   };
 
@@ -2502,6 +2795,7 @@ export async function exportWorkbookSummaryToExcel(
     'تحت المراجعة (W)': s.statusCounts.W,
     'يُعاد التقديم (C)': s.statusCounts.C,
     'مرفوض (D)': s.statusCounts.D,
+    'معلق (H)': s.statusCounts.H,
     'نسبة الاعتماد %': s.hasStatusColumn ? `${s.approvalRate}%` : '—',
     'آخر تاريخ تقديم': s.latestSubmissionDate || '—'
   }));
@@ -2520,6 +2814,7 @@ export async function exportWorkbookSummaryToExcel(
     { wch: 16 },
     { wch: 16 },
     { wch: 15 },
+    { wch: 12 },
     { wch: 12 },
     { wch: 15 },
     { wch: 16 }
@@ -2641,7 +2936,7 @@ export function buildWorkbookDateSummary(
           rejected: 0,
           other: 0,
           approvalRate: 0,
-          statusCounts: { A: 0, B: 0, C: 0, D: 0, W: 0, OTHER: 0 }
+          statusCounts: { A: 0, B: 0, C: 0, D: 0, W: 0, H: 0, OTHER: 0 }
         };
         bucketMap.set(key, bucket);
       }
@@ -2658,7 +2953,7 @@ export function buildWorkbookDateSummary(
   const buckets = Array.from(bucketMap.values())
     .sort((a, b) => a.key.localeCompare(b.key))
     .map((b) => {
-      const base = b.approved + b.pending + b.rejected;
+      const base = b.approved + b.pending + b.rejected + b.statusCounts.H;
       return {
         ...b,
         approvalRate: base > 0 ? Math.round((b.approved / base) * 100) : 0

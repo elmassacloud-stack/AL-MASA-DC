@@ -106,7 +106,7 @@ export const EditDailyReportModal: React.FC<Props> = ({
   const [validationError, setValidationError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState<boolean>(false);
 
-  const statusOptions: SubmittalStatusCode[] = ['W', 'A', 'B', 'C', 'D'];
+  const statusOptions: SubmittalStatusCode[] = ['W', 'A', 'B', 'C', 'D', 'H'];
 
   const addSubmittedRow = () => {
     setSubmittedWorks((prev) => [...prev, createEmptyRow('sub', prev.length + 1, 'W')]);

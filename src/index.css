@@ -57,3 +57,37 @@
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(107, 114, 128, 0.8);
 }
+
+/* Optional Industrial Orange executive style (activates only when user selects #ea580c) */
+[data-brand-style="industrial-orange"] .dc-dashboard-hero {
+  background-color: #161618;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(to left, #c2410c 0%, #8c2f0c 28%, #261b16 64%, #151517 100%);
+  background-size: 28px 28px, 28px 28px, 100% 100%;
+}
+
+[data-brand-style="industrial-orange"] .dc-dashboard-hero-pdf-btn {
+  background-color: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  backdrop-filter: blur(8px);
+}
+
+[data-brand-style="industrial-orange"] .dc-dashboard-hero-pdf-btn:hover {
+  background-color: rgba(255, 255, 255, 0.22);
+}
+
+/* Keep direct view roots flush and balanced inside the sidebar shell without large empty gutters */
+.dc-main-fluid > .max-w-7xl,
+.dc-main-fluid > .max-w-6xl,
+.dc-main-fluid > .max-w-5xl,
+.dc-main-fluid > .max-w-4xl {
+  max-width: 100%;
+  margin-inline: 0;
+}
+
+.dc-main-fluid > .max-w-3xl {
+  max-width: 64rem;
+  margin-inline: 0;
+}

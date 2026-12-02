@@ -573,7 +573,7 @@ export const DailyReportForm: React.FC<Props> = ({
     }, 1800);
   };
 
-  const statusOptions: SubmittalStatusCode[] = ['W', 'A', 'B', 'C', 'D'];
+  const statusOptions: SubmittalStatusCode[] = ['W', 'A', 'B', 'C', 'D', 'H'];
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto pb-16">

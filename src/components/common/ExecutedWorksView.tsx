@@ -21,7 +21,8 @@ import {
   Paperclip,
   Image as ImageIcon,
   Eye,
-  Download
+  Download,
+  FileDown
 } from 'lucide-react';
 import {
   ExecutedWork,
@@ -41,6 +42,10 @@ import { getTodayDateStr } from '../../seedData';
 import { getAccessibleProjects, canAccessProject } from '../../utils/accessControl';
 import { exportExecutedWorksToExcel } from '../../utils/exportUtils';
 import {
+  generateTabularSectionPdfBlob,
+  triggerPdfDownload
+} from '../../utils/pdfReportExporter';
+import {
   prepareReportAttachmentFile,
   PreparedReportAttachment,
   getReportAttachmentKind,
@@ -55,13 +60,17 @@ interface Props {
   projects: Project[];
   executedWorks: ExecutedWork[];
   users?: UserProfile[];
+  selectedProjectId?: string;
+  projectSelectionTick?: number;
 }
 
 export const ExecutedWorksView: React.FC<Props> = ({
   currentUser,
   projects,
   executedWorks,
-  users = []
+  users = [],
+  selectedProjectId,
+  projectSelectionTick
 }) => {
   const isAdmin = currentUser.role === 'admin';
   const accessibleProjects = useMemo(
@@ -71,7 +80,13 @@ export const ExecutedWorksView: React.FC<Props> = ({
 
   // Filters & Daily Progress Date
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [filterProjectId, setFilterProjectId] = useState<string>('all');
+  const [filterProjectId, setFilterProjectId] = useState<string>(selectedProjectId || 'all');
+
+  useEffect(() => {
+    if (selectedProjectId) {
+      setFilterProjectId(selectedProjectId);
+    }
+  }, [selectedProjectId, projectSelectionTick]);
   const [filterDiscipline, setFilterDiscipline] = useState<string>('all');
   const [filterAuthorId, setFilterAuthorId] = useState<string>('all');
   const [filterReviewStatus, setFilterReviewStatus] = useState<string>('all');
@@ -118,6 +133,7 @@ export const ExecutedWorksView: React.FC<Props> = ({
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [isDeletingId, setIsDeletingId] = useState<string | null>(null);
+  const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -492,6 +508,121 @@ export const ExecutedWorksView: React.FC<Props> = ({
     showToast(`تم تصدير ${filteredWorks.length} بند إلى ملف Excel بنجاح.`);
   };
 
+  const handleExportPdf = async () => {
+    if (filteredWorks.length === 0 || isExportingPdf) return;
+    setIsExportingPdf(true);
+    try {
+      const selectedProj = projects.find((p) => p.id === filterProjectId);
+      const approvedCount = filteredWorks.filter((w) => w.reviewStatus === 'approved').length;
+      const pendingCount = filteredWorks.filter((w) => w.reviewStatus === 'pending').length;
+      const avgCompletion = Math.round(
+        filteredWorks.reduce((sum, w) => sum + Math.max(0, Math.min(100, Number(w.completionPercent) || 0)), 0) /
+          Math.max(1, filteredWorks.length)
+      );
+
+      const result = await generateTabularSectionPdfBlob({
+        title: 'تقرير الأعمال المنفذة بالمواقع (Executed Works)',
+        subtitle: 'سجل البنود المنفذة فعلياً بالمواقع ونسب الإنجاز والكميات وموقف الاعتماد',
+        meta: [
+          { label: 'المشروع', value: selectedProj ? selectedProj.name : 'كافة المشاريع المتاحة' },
+          {
+            label: 'التخصص',
+            value:
+              filterDiscipline !== 'all'
+                ? WORK_DISCIPLINE_CONFIG[filterDiscipline as WorkDiscipline]?.labelAr || filterDiscipline
+                : 'كافة التخصصات'
+          },
+          { label: 'عدد البنود', value: String(filteredWorks.length) }
+        ],
+        kpis: [
+          {
+            label: 'إجمالي البنود المنفذة',
+            value: filteredWorks.length,
+            subtext: 'ضمن التصفية الحالية',
+            tone: 'blue'
+          },
+          {
+            label: 'بنود معتمدة',
+            value: approvedCount,
+            subtext: 'تمت مراجعتها واعتمادها',
+            tone: 'emerald'
+          },
+          {
+            label: 'قيد المراجعة',
+            value: pendingCount,
+            subtext: 'بانتظار مراجعة الإدارة',
+            tone: 'amber'
+          },
+          {
+            label: 'متوسط نسبة الإنجاز',
+            value: `${avgCompletion}%`,
+            subtext: 'للبنود المعروضة',
+            tone: 'teal'
+          }
+        ],
+        sections: [
+          {
+            title: `قائمة الأعمال المنفذة (${filteredWorks.length} بند)`,
+            columns: [
+              { header: 'م', width: '4%', align: 'center' },
+              { header: 'التاريخ', width: '9%', align: 'center' },
+              { header: 'المشروع', width: '15%' },
+              { header: 'التخصص', width: '11%', align: 'center' },
+              { header: 'وصف العمل المنفذ', width: '25%' },
+              { header: 'الكمية / الموقع', width: '12%' },
+              { header: 'الإنجاز', width: '7%', align: 'center' },
+              { header: 'التقديم / المهندس', width: '10%' },
+              { header: 'المراجعة', width: '7%', align: 'center' }
+            ],
+            rows: filteredWorks.map((w, idx) => {
+              const qtyText =
+                w.quantity !== undefined && w.quantity !== null
+                  ? `${w.quantity} ${w.unit || ''}`.trim()
+                  : '—';
+              const statusBadge =
+                w.reviewStatus === 'approved'
+                  ? { label: 'معتمد', tone: 'emerald' as const }
+                  : { label: 'قيد المراجعة', tone: 'amber' as const };
+              return [
+                { text: String(idx + 1), bold: true, tone: 'slate' },
+                { text: w.workDate, ltr: true, mono: true },
+                { text: w.projectName, bold: true },
+                { text: WORK_DISCIPLINE_CONFIG[w.discipline]?.labelAr || w.discipline },
+                {
+                  text: w.workDescription,
+                  subtext: [w.notes, w.adminNote ? `ملاحظة الإدارة: ${w.adminNote}` : '']
+                    .filter(Boolean)
+                    .join(' · ') || undefined
+                },
+                { text: qtyText, subtext: w.locationArea },
+                {
+                  text: `${w.completionPercent}%`,
+                  bold: true,
+                  mono: true,
+                  tone: w.completionPercent >= 80 ? 'emerald' : w.completionPercent >= 40 ? 'blue' : 'amber'
+                },
+                {
+                  text: w.relatedSubmittalNumber || '—',
+                  subtext: w.authorName,
+                  mono: Boolean(w.relatedSubmittalNumber)
+                },
+                { text: '', badge: statusBadge }
+              ];
+            })
+          }
+        ],
+        fileName: `الأعمال_المنفذة_${selectedProj ? selectedProj.code : 'الكل'}_${new Date().toISOString().slice(0, 10)}.pdf`
+      });
+
+      triggerPdfDownload(result.blob, result.fileName);
+      showToast(`تم تصدير ${filteredWorks.length} بند إلى ملف PDF بنجاح (${result.pageCount} صفحة).`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'تعذر تصدير ملف PDF.');
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
   return (
     <div className="space-y-5 max-w-7xl mx-auto pb-16">
       {/* Header Banner */}
@@ -515,9 +646,23 @@ export const ExecutedWorksView: React.FC<Props> = ({
         <div className="flex items-center gap-2 shrink-0 flex-wrap">
           <button
             type="button"
+            disabled={filteredWorks.length === 0 || isExportingPdf}
+            onClick={() => void handleExportPdf()}
+            className="px-3.5 py-2.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
+          >
+            {isExportingPdf ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <FileDown className="w-4 h-4" />
+            )}
+            <span>{isExportingPdf ? 'جاري التصدير...' : 'تصدير PDF'}</span>
+          </button>
+
+          <button
+            type="button"
             disabled={filteredWorks.length === 0}
             onClick={handleExportExcel}
-            className="px-3.5 py-2.5 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 disabled:opacity-50 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+            className="px-3.5 py-2.5 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 disabled:opacity-50 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
           >
             <FileSpreadsheet className="w-4 h-4" />
             <span>تصدير Excel</span>

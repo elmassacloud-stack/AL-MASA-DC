@@ -53,6 +53,7 @@ interface ProjectSubmittalChartRow {
   resubmitC: number;
   rejectedD: number;
   underReview: number; // W
+  onHold: number; // H
   total: number;
   decidedTotal: number;
   acceptanceRate: number;
@@ -163,6 +164,14 @@ const SubmittalChartTooltip: React.FC<CustomTooltipProps<ProjectSubmittalChartRo
           {row.underReview}
         </span>
       </div>
+      {row.onHold > 0 && (
+        <div className="flex items-center justify-between gap-4">
+          <span className="text-slate-600 dark:text-slate-300">معلق (H):</span>
+          <span className="font-mono tabular-nums font-bold text-purple-600 dark:text-purple-400">
+            {row.onHold}
+          </span>
+        </div>
+      )}
       <div className="pt-1 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-4">
         <span className="text-slate-600 dark:text-slate-300 font-semibold">نسبة القبول:</span>
         <span className="font-mono tabular-nums font-extrabold text-blue-600 dark:text-blue-400">
@@ -461,6 +470,7 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
       const resubmitC = entries.filter((e) => e.status === 'C').length;
       const rejectedD = entries.filter((e) => e.status === 'D').length;
       const underReview = entries.filter((e) => e.status === 'W').length;
+      const onHold = entries.filter((e) => e.status === 'H').length;
 
       const approved = approvedA + approvedB;
       const rejected = resubmitC + rejectedD;
@@ -480,6 +490,7 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
         resubmitC,
         rejectedD,
         underReview,
+        onHold,
         total,
         decidedTotal,
         acceptanceRate
@@ -491,8 +502,9 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
     const sumApproved = rows.reduce((acc, r) => acc + r.approved, 0);
     const sumRejected = rows.reduce((acc, r) => acc + r.rejected, 0);
     const sumUnderReview = rows.reduce((acc, r) => acc + r.underReview, 0);
+    const sumOnHold = rows.reduce((acc, r) => acc + r.onHold, 0);
     const sumDecided = sumApproved + sumRejected;
-    const sumAll = sumApproved + sumRejected + sumUnderReview;
+    const sumAll = sumApproved + sumRejected + sumUnderReview + sumOnHold;
     const overallAcc = sumDecided > 0 ? Math.round((sumApproved / sumDecided) * 100) : 0;
 
     const slices: DonutSlice[] = [
@@ -513,6 +525,12 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
         value: sumUnderReview,
         color: '#f59e0b',
         percent: sumAll > 0 ? Math.round((sumUnderReview / sumAll) * 100) : 0
+      },
+      {
+        name: 'معلق (H)',
+        value: sumOnHold,
+        color: '#7c3aed',
+        percent: sumAll > 0 ? Math.round((sumOnHold / sumAll) * 100) : 0
       }
     ].filter((s) => s.value > 0);
 

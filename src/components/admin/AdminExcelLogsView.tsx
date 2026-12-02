@@ -24,7 +24,10 @@ import {
   GitBranch,
   RotateCcw,
   Building2,
-  CloudDownload
+  CloudDownload,
+  FileDown,
+  Share2,
+  Printer
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -82,6 +85,15 @@ import {
   clearAllStoredExcelFiles
 } from '../../utils/excelLogsStorage';
 import { getAccessibleProjects, canAccessProject } from '../../utils/accessControl';
+import {
+  generateExcelLogsAllProjectsPdfBlob,
+  generateExcelLogsWorkbookPdfBlob,
+  generateExcelLogsSheetPdfBlob,
+  buildExcelLogsSheetPrintableHtmlChunks,
+  triggerPdfDownload,
+  shareOrDownloadPdf,
+  printHtmlViaHiddenIframe
+} from '../../utils/pdfReportExporter';
 
 interface Props {
   currentUser: UserProfile;
@@ -173,6 +185,7 @@ const STATUS_CHART_META: {
   { key: 'W', label: 'W — تحت المراجعة', shortLabel: 'مراجعة (W)', color: '#d97706' },
   { key: 'C', label: 'C — يُعاد التقديم', shortLabel: 'إعادة تقديم (C)', color: '#ea580c' },
   { key: 'D', label: 'D — مرفوض', shortLabel: 'مرفوض (D)', color: '#dc2626' },
+  { key: 'H', label: 'H — معلق (Hold)', shortLabel: 'معلق (H)', color: '#7c3aed' },
   { key: 'OTHER', label: 'أخرى / غير مصنف', shortLabel: 'أخرى', color: '#64748b' }
 ];
 
@@ -324,10 +337,19 @@ export const AdminExcelLogsView: React.FC<Props> = ({
   const [filterDiscipline, setFilterDiscipline] = useState<string>('all');
   const [visibleCount, setVisibleCount] = useState<number>(ROWS_PER_PAGE);
 
-  // Row inspector & copy feedback
+  // Table Filters for Overview Master Summary Table (mirrors sub-sheet filters across all internal sheets)
+  const [overviewTableSearch, setOverviewTableSearch] = useState<string>('');
+  const [overviewFilterStatus, setOverviewFilterStatus] = useState<string>('all');
+  const [overviewFilterDiscipline, setOverviewFilterDiscipline] = useState<string>('all');
+  const [overviewMatchedVisibleCount, setOverviewMatchedVisibleCount] = useState<number>(ROWS_PER_PAGE);
+
+  // Row inspector, PDF export & copy feedback
   const [inspectRow, setInspectRow] = useState<ExtractedLogRow | null>(null);
   const [copiedCodeKey, setCopiedCodeKey] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
+  const [isSheetPdfModalOpen, setIsSheetPdfModalOpen] = useState<boolean>(false);
+  const [sheetPdfIncludeRows, setSheetPdfIncludeRows] = useState<boolean>(true);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -455,15 +477,37 @@ export const AdminExcelLogsView: React.FC<Props> = ({
     setShowMappingPanel(false);
   };
 
-  const openSheetTab = (sheetIndex: number) => {
+  const resetOverviewFilters = () => {
+    setOverviewTableSearch('');
+    setOverviewFilterStatus('all');
+    setOverviewFilterDiscipline('all');
+    setOverviewMatchedVisibleCount(ROWS_PER_PAGE);
+  };
+
+  const openSheetTab = (
+    sheetIndex: number,
+    presetFilters?: { status?: string; search?: string; discipline?: string }
+  ) => {
     setActiveView(sheetIndex);
     resetSheetFilters();
+    if (presetFilters) {
+      if (presetFilters.status && presetFilters.status !== 'all') {
+        setFilterStatus(presetFilters.status);
+      }
+      if (presetFilters.search && presetFilters.search.trim()) {
+        setTableSearch(presetFilters.search.trim());
+      }
+      if (presetFilters.discipline && presetFilters.discipline !== 'all') {
+        setFilterDiscipline(presetFilters.discipline);
+      }
+    }
   };
 
   const selectWorkbookEntry = (entry: UploadedExcelWorkbook) => {
     setActiveFileId(entry.id);
     setActiveFileByProject((prev) => ({ ...prev, [entry.projectId]: entry.id }));
     resetSheetFilters();
+    resetOverviewFilters();
     setOverviewBarScope('sheets');
     const visibleIndices = entry.workbook.sheets
       .map((_, i) => i)
@@ -477,6 +521,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
     setSelectedProjectTab(projectId);
     setUploadError(null);
     resetSheetFilters();
+    resetOverviewFilters();
     setOverviewBarScope('sheets');
     setInspectRow(null);
 
@@ -1318,7 +1363,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
   const overviewStatusDonutData = useMemo(() => {
     if (!workbookAnalysis) return { items: [], hasStatuses: false, total: 0 };
     const counts = workbookAnalysis.totals.statusCounts;
-    const classifiedTotal = counts.A + counts.B + counts.W + counts.C + counts.D;
+    const classifiedTotal = counts.A + counts.B + counts.W + counts.C + counts.D + counts.H;
     const hasStatuses = classifiedTotal > 0;
     const total = workbookAnalysis.totals.totalRows;
 
@@ -1354,6 +1399,119 @@ export const AdminExcelLogsView: React.FC<Props> = ({
       }));
     return { items, hasStatuses: false, total };
   }, [workbookAnalysis]);
+
+  // Aggregated disciplines across all sheets for the Overview filter bar
+  const overviewDisciplines = useMemo(() => {
+    if (!workbookAnalysis) return [] as Array<{ name: string; count: number }>;
+    const map = new Map<string, number>();
+    for (const s of workbookAnalysis.sheets) {
+      for (const d of s.disciplines) {
+        map.set(d.name, (map.get(d.name) || 0) + d.count);
+      }
+    }
+    return Array.from(map.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count);
+  }, [workbookAnalysis]);
+
+  const overviewHasAnyStatusColumn = useMemo(
+    () => Boolean(workbookAnalysis?.sheets.some((s) => s.hasStatusColumn)),
+    [workbookAnalysis]
+  );
+
+  const overviewFilterActive = Boolean(
+    overviewTableSearch.trim() ||
+      overviewFilterStatus !== 'all' ||
+      overviewFilterDiscipline !== 'all'
+  );
+
+  // Filtered sheets & cross-sheet matching rows for the Overview Master Summary Table
+  const { filteredOverviewSheets, overviewMatchedRows } = useMemo(() => {
+    if (!workbookAnalysis) {
+      return {
+        filteredOverviewSheets: [] as Array<{ sheet: SheetAnalytics; matchedCount: number }>,
+        overviewMatchedRows: [] as Array<{
+          sheetIndex: number;
+          sheetName: string;
+          row: ExtractedLogRow;
+        }>
+      };
+    }
+
+    const q = overviewTableSearch.trim().toLowerCase();
+    const sheetsOut: Array<{ sheet: SheetAnalytics; matchedCount: number }> = [];
+    const matchedRowsOut: Array<{
+      sheetIndex: number;
+      sheetName: string;
+      row: ExtractedLogRow;
+    }> = [];
+
+    for (const s of workbookAnalysis.sheets) {
+      if (!overviewFilterActive) {
+        sheetsOut.push({ sheet: s, matchedCount: s.totalRows });
+        continue;
+      }
+
+      const sheetHeaderMatchesSearch =
+        Boolean(q) &&
+        (s.sheetName.toLowerCase().includes(q) ||
+          (s.lastCode && s.lastCode.toLowerCase().includes(q)) ||
+          (s.nextSuggestedCode && s.nextSuggestedCode.toLowerCase().includes(q)));
+
+      const matched = s.latestRows.filter((row) => {
+        if (overviewFilterStatus !== 'all' && row.statusCode !== overviewFilterStatus) {
+          return false;
+        }
+        if (overviewFilterDiscipline !== 'all' && row.discipline !== overviewFilterDiscipline) {
+          return false;
+        }
+        if (q && !sheetHeaderMatchesSearch) {
+          const inCore =
+            row.submittalNumber.toLowerCase().includes(q) ||
+            row.lastCode.toLowerCase().includes(q) ||
+            row.description.toLowerCase().includes(q) ||
+            row.discipline.toLowerCase().includes(q) ||
+            row.location.toLowerCase().includes(q) ||
+            row.statusRaw.toLowerCase().includes(q) ||
+            row.remarks.toLowerCase().includes(q);
+          if (!inCore) {
+            const inRaw = Object.values(row.rawCells).some((v) =>
+              v.toLowerCase().includes(q)
+            );
+            if (!inRaw) return false;
+          }
+        }
+        return true;
+      });
+
+      const includeByHeaderOnly =
+        sheetHeaderMatchesSearch &&
+        overviewFilterStatus === 'all' &&
+        overviewFilterDiscipline === 'all';
+
+      if (matched.length > 0 || includeByHeaderOnly) {
+        sheetsOut.push({ sheet: s, matchedCount: matched.length });
+        for (const row of matched) {
+          matchedRowsOut.push({
+            sheetIndex: s.sheetIndex,
+            sheetName: s.sheetName,
+            row
+          });
+        }
+      }
+    }
+
+    return {
+      filteredOverviewSheets: sheetsOut,
+      overviewMatchedRows: matchedRowsOut
+    };
+  }, [
+    workbookAnalysis,
+    overviewFilterActive,
+    overviewTableSearch,
+    overviewFilterStatus,
+    overviewFilterDiscipline
+  ]);
 
   // Multi-file comparison chart data (sheet counts & submittals per uploaded file in active project)
   const filesComparisonChartData = useMemo(() => {
@@ -1444,6 +1602,127 @@ export const AdminExcelLogsView: React.FC<Props> = ({
     showToast(
       `تم تصدير تقرير التحليل الشامل لـ ${workbookAnalysis.sheets.length} ورقة داخلية بنجاح.`
     );
+  };
+
+  const handleExportAllProjectsPdf = async () => {
+    if (isExportingPdf || allProjectsOverview.perProject.length === 0) return;
+    setIsExportingPdf(true);
+    setUploadError(null);
+    try {
+      const result = await generateExcelLogsAllProjectsPdfBlob({
+        periodLabel: dateFilterActive ? activeDateFilterLabel : 'كافة الفترات',
+        items: allProjectsOverview.perProject.map((p) => ({
+          projectName: p.project.name,
+          projectCode: p.project.code,
+          filesCount: p.filesCount,
+          sheetsCount: p.sheetsCount,
+          totalRows: p.totalRows,
+          approvedCount: p.approvedCount,
+          pendingCount: p.pendingCount,
+          rejectedCount: p.rejectedCount,
+          otherCount: p.otherCount,
+          approvalRate: p.approvalRate,
+          latestFileName: p.latestFileName
+        })),
+        totals: allProjectsOverview.totals
+      });
+      triggerPdfDownload(result.blob, result.fileName);
+      showToast(`تم تصدير تقرير جميع المشاريع بصيغة PDF بنجاح (${result.pageCount} صفحة).`);
+    } catch (err) {
+      setUploadError(formatFirestoreError(err, 'تعذر إنشاء ملف PDF. يرجى المحاولة مرة أخرى.'));
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
+  const handleExportWorkbookPdf = async () => {
+    if (isExportingPdf || !activeEntry || !workbookAnalysis || workbookAnalysis.sheets.length === 0) {
+      return;
+    }
+    setIsExportingPdf(true);
+    setUploadError(null);
+    try {
+      const result = await generateExcelLogsWorkbookPdfBlob({
+        projectName: activeProject?.name || 'مشروع غير محدد',
+        projectCode: activeProject?.code,
+        fileName: activeEntry.fileName,
+        periodLabel: dateFilterActive ? activeDateFilterLabel : 'كافة الفترات',
+        totals: workbookAnalysis.totals,
+        sheets: workbookAnalysis.sheets,
+        timelineBuckets: activeView === 'dates' ? dateTimelineSummary?.buckets : undefined
+      });
+      triggerPdfDownload(result.blob, result.fileName);
+      showToast(
+        `تم تصدير التحليل الشامل لـ ${workbookAnalysis.sheets.length} ورقة بصيغة PDF (${result.pageCount} صفحة).`
+      );
+    } catch (err) {
+      setUploadError(formatFirestoreError(err, 'تعذر إنشاء ملف PDF. يرجى المحاولة مرة أخرى.'));
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
+  const buildActiveSheetPdfFilterSummary = (): string => {
+    const parts: string[] = [];
+    parts.push(revisionViewMode === 'latest' ? 'أحدث مراجعة (REV) فقط' : 'كافة المراجعات (بما فيها السابقة)');
+    if (dateFilterActive) parts.push(`الفترة: ${activeDateFilterLabel}`);
+    if (filterStatus !== 'all') parts.push(`الموقف: ${filterStatus}`);
+    if (filterDiscipline !== 'all') parts.push(`التخصص: ${filterDiscipline}`);
+    if (tableSearch.trim()) parts.push(`بحث: «${tableSearch.trim()}»`);
+    return parts.join('  ·  ');
+  };
+
+  const handleExportActiveSheetPdf = async (action: 'download' | 'share' | 'print') => {
+    if (isExportingPdf || !activeEntry || !activeSheetAnalytics) return;
+
+    const sheetOptions = {
+      projectName: activeProject?.name || 'مشروع غير محدد',
+      projectCode: activeProject?.code,
+      fileName: activeEntry.fileName,
+      sheet: activeSheetAnalytics,
+      serialSummary: activeSheetSerialSummary,
+      rows: filteredRows,
+      includeRowsTable: sheetPdfIncludeRows,
+      filterSummary: buildActiveSheetPdfFilterSummary()
+    };
+
+    if (action === 'print') {
+      const htmlChunks = buildExcelLogsSheetPrintableHtmlChunks({
+        ...sheetOptions,
+        singleDocument: true
+      });
+      printHtmlViaHiddenIframe(htmlChunks[0]);
+      setIsSheetPdfModalOpen(false);
+      return;
+    }
+
+    setIsExportingPdf(true);
+    setUploadError(null);
+    try {
+      const result = await generateExcelLogsSheetPdfBlob(sheetOptions);
+      if (action === 'share') {
+        const outcome = await shareOrDownloadPdf(
+          result.blob,
+          result.fileName,
+          `تقرير ورقة ${activeSheetAnalytics.sheetName} — ${sheetOptions.projectName}`
+        );
+        showToast(
+          outcome === 'shared'
+            ? `تم تجهيز ومشاركة ملف PDF (${result.pageCount} صفحة).`
+            : `تم تحميل ملف PDF لورقة «${activeSheetAnalytics.sheetName}» (${result.pageCount} صفحة).`
+        );
+      } else {
+        triggerPdfDownload(result.blob, result.fileName);
+        showToast(
+          `تم تصدير تقرير ورقة «${activeSheetAnalytics.sheetName}» إلى PDF بنجاح (${result.pageCount} صفحة).`
+        );
+      }
+      setIsSheetPdfModalOpen(false);
+    } catch (err) {
+      setUploadError(formatFirestoreError(err, 'تعذر إنشاء ملف PDF للورقة. يرجى المحاولة مرة أخرى.'));
+    } finally {
+      setIsExportingPdf(false);
+    }
   };
 
   const renderStatusText = (code: SubmittalStatusCode | 'OTHER', raw: string) => {
@@ -1745,6 +2024,21 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                     <span>إلغاء الفلتر</span>
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  disabled={isExportingPdf || allProjectsOverview.totals.filesCount === 0}
+                  onClick={() => void handleExportAllProjectsPdf()}
+                  className="min-h-[36px] px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shadow-xs"
+                  title="تصدير ملخص جميع المشاريع كملف PDF"
+                >
+                  {isExportingPdf ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <FileDown className="w-3.5 h-3.5" />
+                  )}
+                  <span>تصدير تقرير PDF</span>
+                </button>
               </div>
             </div>
 
@@ -2555,25 +2849,58 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 )}
 
                 {typeof activeView !== 'number' ? (
-                  <button
-                    type="button"
-                    disabled={workbookAnalysis.sheets.length === 0}
-                    onClick={handleExportWorkbookSummary}
-                    className="min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>تصدير التحليل الشامل (Excel)</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      disabled={isExportingPdf || workbookAnalysis.sheets.length === 0}
+                      onClick={() => void handleExportWorkbookPdf()}
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shadow-xs"
+                    >
+                      {isExportingPdf ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <FileDown className="w-3.5 h-3.5" />
+                      )}
+                      <span>تصدير PDF</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={workbookAnalysis.sheets.length === 0}
+                      onClick={handleExportWorkbookSummary}
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>تصدير التحليل الشامل (Excel)</span>
+                    </button>
+                  </>
                 ) : (
-                  <button
-                    type="button"
-                    disabled={filteredRows.length === 0}
-                    onClick={handleExportActiveSheet}
-                    className="min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>تصدير الورقة ({filteredRows.length})</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      disabled={isExportingPdf || !activeSheetAnalytics}
+                      onClick={() => {
+                        setSheetPdfIncludeRows(filteredRows.length > 0);
+                        setIsSheetPdfModalOpen(true);
+                      }}
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shadow-xs"
+                    >
+                      {isExportingPdf ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <FileDown className="w-3.5 h-3.5" />
+                      )}
+                      <span>تصدير PDF</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={filteredRows.length === 0}
+                      onClick={handleExportActiveSheet}
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>تصدير Excel ({filteredRows.length})</span>
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -3183,6 +3510,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                             <th className="px-3 py-2.5 whitespace-nowrap text-center">B</th>
                             <th className="px-3 py-2.5 whitespace-nowrap text-center">W</th>
                             <th className="px-3 py-2.5 whitespace-nowrap text-center">C / D</th>
+                            <th className="px-3 py-2.5 whitespace-nowrap text-center">H</th>
                             <th className="px-3 py-2.5 whitespace-nowrap text-center">الاعتماد</th>
                             <th className="px-3 py-2.5 whitespace-nowrap text-center">فلترة</th>
                           </tr>
@@ -3210,6 +3538,9 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                               </td>
                               <td className="px-3 py-2.5 font-mono tabular-nums text-center text-rose-700 dark:text-rose-400 font-semibold">
                                 {b.rejected}
+                              </td>
+                              <td className="px-3 py-2.5 font-mono tabular-nums text-center text-purple-700 dark:text-purple-400 font-semibold">
+                                {b.statusCounts.H}
                               </td>
                               <td className="px-3 py-2.5 font-mono tabular-nums text-center font-bold text-slate-800 dark:text-slate-200">
                                 {b.approvalRate}%
@@ -3263,6 +3594,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                             <th className="px-3 py-2.5 whitespace-nowrap text-center">B</th>
                             <th className="px-3 py-2.5 whitespace-nowrap text-center">W</th>
                             <th className="px-3 py-2.5 whitespace-nowrap text-center">C / D</th>
+                            <th className="px-3 py-2.5 whitespace-nowrap text-center">H</th>
                             <th className="px-3 py-2.5 whitespace-nowrap text-center">الاعتماد</th>
                             <th className="px-3 py-2.5 whitespace-nowrap text-center">عرض</th>
                           </tr>
@@ -3296,6 +3628,9 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                               </td>
                               <td className="px-3 py-2.5 font-mono tabular-nums text-center text-rose-700 dark:text-rose-400 font-semibold">
                                 {s.hasStatusColumn ? s.rejectedCount : '—'}
+                              </td>
+                              <td className="px-3 py-2.5 font-mono tabular-nums text-center text-purple-700 dark:text-purple-400 font-semibold">
+                                {s.hasStatusColumn ? s.statusCounts.H : '—'}
                               </td>
                               <td className="px-3 py-2.5 font-mono tabular-nums text-center font-bold text-slate-800 dark:text-slate-200">
                                 {s.hasStatusColumn ? `${s.approvalRate}%` : '—'}
@@ -3945,6 +4280,11 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                                   <span className="text-rose-700 dark:text-rose-400 font-bold">
                                     C/D:{sheet.rejectedCount}
                                   </span>
+                                  {sheet.statusCounts.H > 0 && (
+                                    <span className="text-purple-700 dark:text-purple-400 font-bold">
+                                      H:{sheet.statusCounts.H}
+                                    </span>
+                                  )}
                                 </div>
                                 <span className="font-bold text-slate-800 dark:text-slate-200">
                                   {sheet.approvalRate}%
@@ -3974,15 +4314,127 @@ export const AdminExcelLogsView: React.FC<Props> = ({
 
               {/* Master Summary Table of All Internal Sheets */}
               <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                  جدول الملخص التنفيذي لجميع الأوراق الداخلية
-                </h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      جدول الملخص التنفيذي لجميع الأوراق الداخلية
+                    </h3>
+                    <span className="text-[11px] font-mono tabular-nums font-bold px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                      {filteredOverviewSheets.length} / {workbookAnalysis.sheets.length} ورقة
+                    </span>
+                    {overviewFilterActive && (
+                      <span className="text-[11px] font-mono tabular-nums font-bold px-2 py-0.5 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                        {overviewMatchedRows.length} سجل مطابق
+                      </span>
+                    )}
+                  </div>
+                  {overviewFilterActive && (
+                    <button
+                      type="button"
+                      onClick={resetOverviewFilters}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer transition-colors"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>إعادة ضبط الفلتر</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Overview Filters Toolbar (mirrors sub-sheet filters: search, approval status, discipline) */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                  <div className="relative sm:col-span-1">
+                    <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={overviewTableSearch}
+                      onChange={(e) => {
+                        setOverviewTableSearch(e.target.value);
+                        setOverviewMatchedVisibleCount(ROWS_PER_PAGE);
+                      }}
+                      placeholder="بحث في الأوراق، الأكواد، أو الوصف..."
+                      className="w-full h-10 pr-9 pl-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+
+                  {overviewHasAnyStatusColumn && (
+                    <select
+                      aria-label="تصفية حسب حالة الاعتماد"
+                      value={overviewFilterStatus}
+                      onChange={(e) => {
+                        setOverviewFilterStatus(e.target.value);
+                        setOverviewMatchedVisibleCount(ROWS_PER_PAGE);
+                      }}
+                      className="h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-bold dark:text-white outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+                    >
+                      <option value="all">كل مواقف الاعتماد</option>
+                      <option value="A">
+                        A — معتمد ({workbookAnalysis.totals.statusCounts.A})
+                      </option>
+                      <option value="B">
+                        B — معتمد بملاحظات ({workbookAnalysis.totals.statusCounts.B})
+                      </option>
+                      <option value="W">
+                        W — تحت المراجعة ({workbookAnalysis.totals.statusCounts.W})
+                      </option>
+                      <option value="C">
+                        C — يُعاد التقديم ({workbookAnalysis.totals.statusCounts.C})
+                      </option>
+                      <option value="D">
+                        D — مرفوض ({workbookAnalysis.totals.statusCounts.D})
+                      </option>
+                      <option value="H">
+                        H — معلق ({workbookAnalysis.totals.statusCounts.H})
+                      </option>
+                      {workbookAnalysis.totals.statusCounts.OTHER > 0 && (
+                        <option value="OTHER">
+                          أخرى ({workbookAnalysis.totals.statusCounts.OTHER})
+                        </option>
+                      )}
+                    </select>
+                  )}
+
+                  {overviewDisciplines.length > 0 && (
+                    <select
+                      aria-label="تصفية حسب التخصص"
+                      value={overviewFilterDiscipline}
+                      onChange={(e) => {
+                        setOverviewFilterDiscipline(e.target.value);
+                        setOverviewMatchedVisibleCount(ROWS_PER_PAGE);
+                      }}
+                      className="h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-bold dark:text-white outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+                    >
+                      <option value="all">
+                        كل التخصصات ({overviewDisciplines.length})
+                      </option>
+                      {overviewDisciplines.map((d) => (
+                        <option key={d.name} value={d.name}>
+                          {d.name} ({d.count})
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+
+                {filteredOverviewSheets.length === 0 ? (
+                  <div className="py-10 text-center text-xs font-bold text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 space-y-2.5">
+                    <div>لا توجد أوراق أو بنود مطابقة لمعايير التصفية الحالية.</div>
+                    <button
+                      type="button"
+                      onClick={resetOverviewFilters}
+                      className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold cursor-pointer transition-colors"
+                    >
+                      عرض جميع الأوراق
+                    </button>
+                  </div>
+                ) : (
                 <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
                   <table className="w-full text-xs text-right border-collapse">
                     <thead>
                       <tr className="bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 font-bold border-b border-slate-200 dark:border-slate-700">
                         <th className="px-3 py-2.5 whitespace-nowrap">اسم الورقة الداخلية</th>
-                        <th className="px-3 py-2.5 whitespace-nowrap text-center">العدد (آخر REV)</th>
+                        <th className="px-3 py-2.5 whitespace-nowrap text-center">
+                          {overviewFilterActive ? 'المطابق / الإجمالي' : 'العدد (آخر REV)'}
+                        </th>
                         <th className="px-3 py-2.5 whitespace-nowrap text-center">صفوف الشيت</th>
                         <th className="px-3 py-2.5 whitespace-nowrap">آخر كود</th>
                         <th className="px-3 py-2.5 whitespace-nowrap">الكود التالي</th>
@@ -3990,13 +4442,14 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                         <th className="px-3 py-2.5 whitespace-nowrap text-center">B</th>
                         <th className="px-3 py-2.5 whitespace-nowrap text-center">W</th>
                         <th className="px-3 py-2.5 whitespace-nowrap text-center">C / D</th>
+                        <th className="px-3 py-2.5 whitespace-nowrap text-center">H</th>
                         <th className="px-3 py-2.5 whitespace-nowrap text-center">الاعتماد</th>
                         <th className="px-3 py-2.5 whitespace-nowrap">آخر تاريخ</th>
                         <th className="px-3 py-2.5 whitespace-nowrap text-center">عرض</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                      {workbookAnalysis.sheets.map((s) => (
+                      {filteredOverviewSheets.map(({ sheet: s, matchedCount }) => (
                         <tr
                           key={`row-${s.sheetIndex}-${s.sheetName}`}
                           className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
@@ -4004,8 +4457,15 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                           <td className="px-3 py-2.5 font-bold text-slate-900 dark:text-white whitespace-nowrap">
                             {s.sheetName}
                           </td>
-                          <td className="px-3 py-2.5 font-mono tabular-nums font-bold text-center text-slate-900 dark:text-white">
-                            {s.totalRows}
+                          <td className="px-3 py-2.5 font-mono tabular-nums font-bold text-center text-slate-900 dark:text-white whitespace-nowrap">
+                            {overviewFilterActive ? (
+                              <span>
+                                <span className="text-blue-600 dark:text-blue-400">{matchedCount}</span>
+                                <span className="text-slate-400 font-normal"> / {s.totalRows}</span>
+                              </span>
+                            ) : (
+                              s.totalRows
+                            )}
                           </td>
                           <td
                             className="px-3 py-2.5 font-mono tabular-nums text-center text-slate-600 dark:text-slate-400 whitespace-nowrap"
@@ -4088,6 +4548,9 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                           <td className="px-3 py-2.5 font-mono tabular-nums text-center text-rose-700 dark:text-rose-400 font-semibold">
                             {s.hasStatusColumn ? s.rejectedCount : '—'}
                           </td>
+                          <td className="px-3 py-2.5 font-mono tabular-nums text-center text-purple-700 dark:text-purple-400 font-semibold">
+                            {s.hasStatusColumn ? s.statusCounts.H : '—'}
+                          </td>
                           <td className="px-3 py-2.5 font-mono tabular-nums text-center font-bold text-slate-800 dark:text-slate-200">
                             {s.hasStatusColumn ? `${s.approvalRate}%` : '—'}
                           </td>
@@ -4098,7 +4561,18 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                             <div className="inline-flex items-center gap-1.5">
                               <button
                                 type="button"
-                                onClick={() => openSheetTab(s.sheetIndex)}
+                                onClick={() =>
+                                  openSheetTab(
+                                    s.sheetIndex,
+                                    overviewFilterActive
+                                      ? {
+                                          status: overviewFilterStatus,
+                                          search: overviewTableSearch,
+                                          discipline: overviewFilterDiscipline
+                                        }
+                                      : undefined
+                                  )
+                                }
                                 className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 font-bold cursor-pointer transition-colors"
                               >
                                 التفاصيل
@@ -4119,6 +4593,107 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                     </tbody>
                   </table>
                 </div>
+                )}
+
+                {/* Cross-Sheet Matching Records Table (shown automatically when Overview filters are active) */}
+                {overviewFilterActive && overviewMatchedRows.length > 0 && (
+                  <div className="pt-3 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">
+                        السجلات المطابقة عبر جميع الأوراق الداخلية
+                      </h4>
+                      <span className="text-[11px] font-mono tabular-nums font-bold text-slate-500 dark:text-slate-400">
+                        عرض {Math.min(overviewMatchedVisibleCount, overviewMatchedRows.length)} من{' '}
+                        {overviewMatchedRows.length} سجل
+                      </span>
+                    </div>
+                    <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+                      <table className="w-full text-xs text-right border-collapse">
+                        <thead>
+                          <tr className="bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 font-bold border-b border-slate-200 dark:border-slate-700">
+                            <th className="px-3 py-2.5 whitespace-nowrap">الورقة</th>
+                            <th className="px-3 py-2.5 whitespace-nowrap">الكود / رقم التقديم</th>
+                            <th className="px-3 py-2.5 min-w-[200px]">وصف البند</th>
+                            <th className="px-3 py-2.5 whitespace-nowrap text-center">REV</th>
+                            <th className="px-3 py-2.5 whitespace-nowrap">الموقف</th>
+                            <th className="px-3 py-2.5 whitespace-nowrap">تاريخ التقديم</th>
+                            <th className="px-3 py-2.5 whitespace-nowrap">تاريخ الرد</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                          {overviewMatchedRows
+                            .slice(0, overviewMatchedVisibleCount)
+                            .map(({ sheetIndex, sheetName, row }) => (
+                              <tr
+                                key={`ov-match-${sheetIndex}-${row.rowIndex}`}
+                                onClick={() => setInspectRow(row)}
+                                className="hover:bg-blue-50/50 dark:hover:bg-blue-950/20 cursor-pointer transition-colors"
+                              >
+                                <td className="px-3 py-2.5 whitespace-nowrap">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openSheetTab(sheetIndex, {
+                                        status: overviewFilterStatus,
+                                        search: overviewTableSearch,
+                                        discipline: overviewFilterDiscipline
+                                      });
+                                    }}
+                                    className="font-bold text-blue-700 dark:text-blue-400 hover:underline cursor-pointer"
+                                  >
+                                    {sheetName}
+                                  </button>
+                                </td>
+                                <td
+                                  dir="ltr"
+                                  className="px-3 py-2.5 font-mono tabular-nums font-bold text-slate-900 dark:text-white whitespace-nowrap text-right"
+                                >
+                                  {row.submittalNumber || '—'}
+                                </td>
+                                <td className="px-3 py-2.5 text-slate-800 dark:text-slate-200">
+                                  <div className="font-medium line-clamp-2">
+                                    {row.description || '—'}
+                                  </div>
+                                  {row.discipline && (
+                                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                      التخصص: {row.discipline}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="px-3 py-2.5 font-mono tabular-nums font-bold text-center text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                                  {row.rev || '—'}
+                                </td>
+                                <td className="px-3 py-2.5 whitespace-nowrap">
+                                  {renderStatusText(row.statusCode, row.statusRaw)}
+                                </td>
+                                <td className="px-3 py-2.5 font-mono tabular-nums text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                                  {row.submissionDate || '—'}
+                                </td>
+                                <td className="px-3 py-2.5 font-mono tabular-nums text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                                  {row.replyDate || '—'}
+                                </td>
+                              </tr>
+                            ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    {overviewMatchedRows.length > overviewMatchedVisibleCount && (
+                      <div className="text-center pt-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOverviewMatchedVisibleCount((prev) => prev + ROWS_PER_PAGE)
+                          }
+                          className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer transition-colors"
+                        >
+                          عرض المزيد ({overviewMatchedRows.length - overviewMatchedVisibleCount}{' '}
+                          سجل متبقي)
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
                 </>
               )}
@@ -4233,6 +4808,22 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   >
                     {activeSheetAnalytics.lastCode || 'غير متوفر'}
                   </div>
+                  {(activeSheetAnalytics.latestSubmissionDate ||
+                    activeSheetAnalytics.latestReplyDate) && (
+                    <div className="text-[11px] text-slate-600 dark:text-slate-400 flex items-center gap-1.5 font-medium tabular-nums">
+                      <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
+                      <span>
+                        آخر تاريخ:{' '}
+                        <span
+                          dir="ltr"
+                          className="font-mono font-bold text-slate-700 dark:text-slate-200"
+                        >
+                          {activeSheetAnalytics.latestSubmissionDate ||
+                            activeSheetAnalytics.latestReplyDate}
+                        </span>
+                      </span>
+                    </div>
+                  )}
                   {activeSheetAnalytics.lastRowCode &&
                     activeSheetAnalytics.lastRowCode !== activeSheetAnalytics.lastCode && (
                       <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
@@ -4286,9 +4877,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   <div className="text-[11px] text-blue-700/75 dark:text-blue-400/80">
                     {activeSheetAnalytics.prefixBreakdown.length > 1
                       ? `يوجد ${activeSheetAnalytics.prefixBreakdown.length} سلاسل أكواد بالورقة`
-                      : activeSheetAnalytics.latestSubmissionDate
-                        ? `آخر تاريخ: ${activeSheetAnalytics.latestSubmissionDate}`
-                        : 'تسلسل تلقائي بناءً على آخر رقم'}
+                      : 'تسلسل تلقائي بناءً على آخر رقم'}
                   </div>
                 </div>
 
@@ -4326,7 +4915,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   </div>
                   {activeSheetAnalytics.hasStatusColumn ? (
                     <>
-                      <div className="flex items-baseline gap-2.5 font-mono tabular-nums text-sm font-extrabold">
+                      <div className="flex flex-wrap items-baseline gap-2.5 font-mono tabular-nums text-sm font-extrabold">
                         <span className="text-emerald-700 dark:text-emerald-300">
                           A:{activeSheetSerialSummary?.statusCounts.A ?? activeSheetAnalytics.statusCounts.A}
                         </span>
@@ -4339,10 +4928,14 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                         <span className="text-rose-700 dark:text-rose-300">
                           C/D:{activeSheetSerialSummary?.rejectedCount ?? activeSheetAnalytics.rejectedCount}
                         </span>
+                        <span className="text-purple-700 dark:text-purple-300">
+                          H:{activeSheetSerialSummary?.statusCounts.H ?? activeSheetAnalytics.statusCounts.H}
+                        </span>
                       </div>
                       <div className="text-[11px] text-slate-600 dark:text-slate-400 font-mono tabular-nums">
                         C: {activeSheetSerialSummary?.statusCounts.C ?? activeSheetAnalytics.statusCounts.C} · D:{' '}
-                        {activeSheetSerialSummary?.statusCounts.D ?? activeSheetAnalytics.statusCounts.D}
+                        {activeSheetSerialSummary?.statusCounts.D ?? activeSheetAnalytics.statusCounts.D} · H:{' '}
+                        {activeSheetSerialSummary?.statusCounts.H ?? activeSheetAnalytics.statusCounts.H}
                         {(activeSheetSerialSummary?.statusCounts.OTHER ?? activeSheetAnalytics.statusCounts.OTHER) > 0
                           ? ` · أخرى: ${activeSheetSerialSummary?.statusCounts.OTHER ?? activeSheetAnalytics.statusCounts.OTHER}`
                           : ''}
@@ -4578,7 +5171,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                           <th className="px-3 py-2 whitespace-nowrap">سلسلة / بادئة الكود</th>
                           <th className="px-3 py-2 whitespace-nowrap text-center">العدد</th>
                           <th className="px-3 py-2 whitespace-nowrap text-center">فريد</th>
-                          <th className="px-3 py-2 whitespace-nowrap">آخر كود</th>
+                          <th className="px-3 py-2 whitespace-nowrap">آخر تاريخ</th>
                           <th className="px-3 py-2 whitespace-nowrap">الكود التالي</th>
                         </tr>
                       </thead>
@@ -4601,26 +5194,19 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                               {p.uniqueCount}
                             </td>
                             <td className="px-3 py-2 whitespace-nowrap">
-                              <div className="inline-flex items-center gap-1.5">
-                                <span
-                                  dir="ltr"
-                                  className="font-mono tabular-nums font-bold text-slate-900 dark:text-white"
-                                >
-                                  {p.lastCode}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => handleCopyCode(p.lastCode, `pfx-last-${idx}`)}
-                                  className="p-1 text-slate-400 hover:text-blue-600 cursor-pointer"
-                                  title="نسخ آخر كود"
-                                >
-                                  {copiedCodeKey === `pfx-last-${idx}` ? (
-                                    <Check className="w-3 h-3 text-emerald-600" />
-                                  ) : (
-                                    <Copy className="w-3 h-3" />
-                                  )}
-                                </button>
-                              </div>
+                              {p.latestDate ? (
+                                <div className="inline-flex items-center gap-1.5">
+                                  <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
+                                  <span
+                                    dir="ltr"
+                                    className="font-mono tabular-nums font-bold text-slate-900 dark:text-white"
+                                  >
+                                    {p.latestDate}
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className="text-slate-400">—</span>
+                              )}
                             </td>
                             <td className="px-3 py-2 whitespace-nowrap">
                               {p.nextCode ? (
@@ -4812,6 +5398,9 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                     </option>
                     <option value="D">
                       D — مرفوض ({activeSheetSerialSummary?.statusCounts.D ?? activeSheetAnalytics.statusCounts.D})
+                    </option>
+                    <option value="H">
+                      H — معلق ({activeSheetSerialSummary?.statusCounts.H ?? activeSheetAnalytics.statusCounts.H})
                     </option>
                     {(activeSheetSerialSummary?.statusCounts.OTHER ?? activeSheetAnalytics.statusCounts.OTHER) > 0 && (
                       <option value="OTHER">
@@ -5244,6 +5833,125 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   <>
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>نعم، حذف الكل نهائياً</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Active Sheet PDF Export Options Modal */}
+      {isSheetPdfModalOpen && activeSheetAnalytics && activeEntry && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => {
+            if (!isExportingPdf) setIsSheetPdfModalOpen(false);
+          }}
+        >
+          <div
+            className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-rose-100 dark:bg-rose-950/70 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                  <FileDown className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
+                    تصدير تقرير الورقة إلى PDF
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    ورقة «{activeSheetAnalytics.sheetName}» — {activeProject?.name || activeEntry.fileName}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isExportingPdf}
+                onClick={() => setIsSheetPdfModalOpen(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
+                aria-label="إغلاق"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                محتوى ملف PDF المطلوب:
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  disabled={filteredRows.length === 0 || isExportingPdf}
+                  onClick={() => setSheetPdfIncludeRows(true)}
+                  className={`p-3 rounded-xl border text-right transition-all cursor-pointer disabled:opacity-50 ${
+                    sheetPdfIncludeRows
+                      ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-500 text-rose-900 dark:text-rose-100'
+                      : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                  }`}
+                >
+                  <div className="text-xs font-bold">تقرير كامل + جدول البنود</div>
+                  <div className="text-[11px] opacity-80 mt-0.5 tabular-nums">
+                    المؤشرات + التوزيع + {filteredRows.length} بند مطابق للفلتر
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  disabled={isExportingPdf}
+                  onClick={() => setSheetPdfIncludeRows(false)}
+                  className={`p-3 rounded-xl border text-right transition-all cursor-pointer disabled:opacity-50 ${
+                    !sheetPdfIncludeRows
+                      ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-500 text-rose-900 dark:text-rose-100'
+                      : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                  }`}
+                >
+                  <div className="text-xs font-bold">ملخص تنفيذي سريع</div>
+                  <div className="text-[11px] opacity-80 mt-0.5">
+                    صفحة واحدة بالمؤشرات ونسب الاعتماد والتخصصات
+                  </div>
+                </button>
+              </div>
+              <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300">
+                <strong>النطاق المطبق:</strong> {buildActiveSheetPdfFilterSummary()}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <button
+                type="button"
+                disabled={isExportingPdf}
+                onClick={() => void handleExportActiveSheetPdf('print')}
+                className="px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>طباعة</span>
+              </button>
+              <button
+                type="button"
+                disabled={isExportingPdf}
+                onClick={() => void handleExportActiveSheetPdf('share')}
+                className="px-3.5 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span>مشاركة PDF</span>
+              </button>
+              <button
+                type="button"
+                disabled={isExportingPdf}
+                onClick={() => void handleExportActiveSheetPdf('download')}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-xs"
+              >
+                {isExportingPdf ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>جاري تجهيز PDF...</span>
+                  </>
+                ) : (
+                  <>
+                    <FileDown className="w-3.5 h-3.5" />
+                    <span>تحميل ملف PDF</span>
                   </>
                 )}
               </button>

@@ -1,4 +1,4 @@
-import React, { lazy, Suspense } from 'react';
+import React, { lazy, Suspense, useState } from 'react';
 import {
   TrendingUp,
   AlertTriangle,
@@ -12,7 +12,9 @@ import {
   Calendar,
   Layers,
   Search,
-  Plus
+  Plus,
+  FileDown,
+  Loader2
 } from 'lucide-react';
 import {
   Project,
@@ -21,7 +23,12 @@ import {
   ProjectTask
 } from '../../types';
 import { getTodayDateStr } from '../../seedData';
-import { WORK_DISCIPLINE_CONFIG } from '../../config';
+import { WORK_DISCIPLINE_CONFIG, ISSUE_TYPES_CONFIG } from '../../config';
+import {
+  generateTabularSectionPdfBlob,
+  triggerPdfDownload,
+  TabularPdfSection
+} from '../../utils/pdfReportExporter';
 
 const AdminAnalyticsCharts = lazy(() =>
   import('./AdminAnalyticsCharts').then((m) => ({ default: m.AdminAnalyticsCharts }))
@@ -76,10 +83,197 @@ export const AdminDashboard: React.FC<Props> = ({
     avgResolutionDays = parseFloat((totalDays / resolvedIssues.length).toFixed(1));
   }
 
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+
+  const handleExportDashboardPdf = async () => {
+    if (isExportingPdf) return;
+    setIsExportingPdf(true);
+    try {
+      const complianceRate = Math.round(
+        (reportsReceivedCount / Math.max(1, reportsExpectedCount)) * 100
+      );
+
+      const sections: TabularPdfSection[] = [
+        {
+          title: `موقف المشاريع اليومي (${activeProjects.length} مشروع نشط)`,
+          columns: [
+            { header: 'م', width: '5%', align: 'center' },
+            { header: 'المشروع / الموقع', width: '32%' },
+            { header: 'الكود', width: '13%', align: 'center' },
+            { header: `تقرير اليوم (${todayStr})`, width: '18%', align: 'center' },
+            { header: 'العوائق المفتوحة', width: '16%', align: 'center' },
+            { header: 'المهام المتأخرة', width: '16%', align: 'center' }
+          ],
+          rows: activeProjects.map((project, idx) => {
+            const hasSubmittedToday = projectsWithTodayReport.has(project.id);
+            const projOpenIssues = issues.filter(
+              (i) => i.projectId === project.id && i.status !== 'resolved'
+            );
+            const projUrgentIssues = projOpenIssues.filter((i) => i.priority === 'urgent');
+            const projOverdueTasks = tasks.filter(
+              (t) => t.projectId === project.id && t.status !== 'done' && t.deadline < todayStr
+            );
+            const scopeText =
+              project.scopeDisciplines && project.scopeDisciplines.length > 0
+                ? project.scopeDisciplines
+                    .slice(0, 3)
+                    .map((d) => WORK_DISCIPLINE_CONFIG[d]?.labelAr || d)
+                    .join(' · ')
+                : project.workScope;
+
+            return [
+              { text: String(idx + 1), bold: true, tone: 'slate' },
+              { text: project.name, subtext: scopeText, bold: true },
+              { text: project.code, ltr: true, mono: true },
+              {
+                text: '',
+                badge: hasSubmittedToday
+                  ? { label: 'تم التقديم اليوم', tone: 'emerald' }
+                  : { label: 'لم يُقدّم (متأخر)', tone: 'rose' }
+              },
+              projOpenIssues.length === 0
+                ? { text: 'لا توجد', tone: 'slate' }
+                : {
+                    text:
+                      projUrgentIssues.length > 0 ? `منها ${projUrgentIssues.length} عاجل` : '',
+                    badge: {
+                      label: `${projOpenIssues.length} عائق مفتوح`,
+                      tone: projUrgentIssues.length > 0 ? 'rose' : 'amber'
+                    }
+                  },
+              projOverdueTasks.length === 0
+                ? { text: 'بالوقت المحدد', tone: 'emerald' }
+                : {
+                    text: '',
+                    badge: { label: `${projOverdueTasks.length} مهمة متأخرة`, tone: 'rose' }
+                  }
+            ];
+          }),
+          emptyMessage: 'لا توجد مشاريع نشطة حالياً.'
+        }
+      ];
+
+      if (openIssues.length > 0) {
+        sections.push({
+          title: `العوائق والبلاغات المفتوحة (${openIssues.length})`,
+          columns: [
+            { header: 'الرقم', width: '11%', align: 'center' },
+            { header: 'المشروع', width: '20%' },
+            { header: 'التصنيف', width: '14%', align: 'center' },
+            { header: 'الأهمية', width: '10%', align: 'center' },
+            { header: 'الوصف', width: '30%' },
+            { header: 'الحالة', width: '15%', align: 'center' }
+          ],
+          rows: openIssues.map((iss) => [
+            { text: iss.issueNumber, ltr: true, mono: true, bold: true },
+            { text: iss.projectName, subtext: `المرسل: ${iss.authorName}`, bold: true },
+            { text: ISSUE_TYPES_CONFIG[iss.type]?.labelAr || iss.type },
+            {
+              text: '',
+              badge:
+                iss.priority === 'urgent'
+                  ? { label: 'عاجل', tone: 'rose' }
+                  : { label: 'عادي', tone: 'slate' }
+            },
+            { text: iss.description, subtext: iss.adminComment ? `توجيه DC: ${iss.adminComment}` : undefined },
+            {
+              text: '',
+              badge:
+                iss.status === 'in_progress'
+                  ? { label: 'جاري المعالجة', tone: 'amber' }
+                  : { label: 'جديد', tone: 'blue' }
+            }
+          ])
+        });
+      }
+
+      if (overdueTasks.length > 0) {
+        sections.push({
+          title: `المهام المتأخرة عن الموعد (${overdueTasks.length})`,
+          columns: [
+            { header: 'المشروع', width: '22%' },
+            { header: 'عنوان المهمة', width: '36%' },
+            { header: 'الأولوية', width: '12%', align: 'center' },
+            { header: 'الموعد المحدد', width: '15%', align: 'center' },
+            { header: 'الحالة', width: '15%', align: 'center' }
+          ],
+          rows: overdueTasks.map((t) => [
+            { text: t.projectName, bold: true },
+            { text: t.title, subtext: t.description },
+            {
+              text: '',
+              badge:
+                t.priority === 'urgent'
+                  ? { label: 'عاجل', tone: 'rose' }
+                  : { label: 'عادي', tone: 'slate' }
+            },
+            { text: t.deadline, ltr: true, mono: true, tone: 'rose', bold: true },
+            {
+              text: '',
+              badge:
+                t.status === 'in_progress'
+                  ? { label: 'جاري التنفيذ', tone: 'amber' }
+                  : { label: 'معلقة', tone: 'rose' }
+            }
+          ])
+        });
+      }
+
+      const result = await generateTabularSectionPdfBlob({
+        title: 'الملخص التنفيذي — لوحة المؤشرات والرقابة المركزية DC',
+        subtitle:
+          'متابعة التزام المواقع بالتقارير اليومية، العوائق المفتوحة، والمهام المتأخرة عبر المشاريع',
+        meta: [
+          { label: 'تاريخ التقرير', value: todayStr },
+          { label: 'إجمالي المشاريع', value: `${projects.length} (${activeProjects.length} نشط)` },
+          { label: 'إجمالي التقارير المسجلة', value: String(reports.length) }
+        ],
+        kpis: [
+          {
+            label: 'تقارير اليوم',
+            value: `${reportsReceivedCount} / ${reportsExpectedCount}`,
+            subtext: `نسبة الالتزام ${complianceRate}%`,
+            tone: 'blue'
+          },
+          {
+            label: 'مشكلات عاجلة',
+            value: urgentIssues.length,
+            subtext: urgentIssues.length > 0 ? 'تتطلب تدخلاً فورياً' : 'الوضع مستقر',
+            tone: urgentIssues.length > 0 ? 'rose' : 'emerald'
+          },
+          {
+            label: 'العوائق المفتوحة',
+            value: openIssues.length,
+            subtext: `من أصل ${issues.length} بلاغ مسجل`,
+            tone: 'amber'
+          },
+          {
+            label: 'مهام متأخرة',
+            value: overdueTasks.length,
+            subtext: overdueTasks.length > 0 ? 'تجاوزت الموعد المحدد' : 'جميع المهام بالموعد',
+            tone: overdueTasks.length > 0 ? 'rose' : 'emerald'
+          },
+          {
+            label: 'متوسط سرعة الحل',
+            value: `${avgResolutionDays} يوم`,
+            subtext: 'متوسط معالجة العائق',
+            tone: 'teal'
+          }
+        ],
+        sections,
+        fileName: `ملخص_لوحة_المؤشرات_DC_${todayStr}.pdf`
+      });
+
+      triggerPdfDownload(result.blob, result.fileName);
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-16">
       {/* Top Banner / Welcome */}
-      <div className="bg-gradient-to-l from-blue-700 via-blue-600 to-indigo-800 rounded-3xl p-5 sm:p-7 text-white shadow-lg relative overflow-hidden">
+      <div className="dc-dashboard-hero bg-gradient-to-l from-blue-700 via-blue-600 to-indigo-800 rounded-3xl p-5 sm:p-7 text-white shadow-lg relative overflow-hidden">
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="max-w-2xl">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 backdrop-blur-md text-xs font-semibold mb-3">
@@ -97,8 +291,21 @@ export const AdminDashboard: React.FC<Props> = ({
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
+              disabled={isExportingPdf}
+              onClick={() => void handleExportDashboardPdf()}
+              className="dc-dashboard-hero-pdf-btn min-h-[42px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold flex items-center gap-2 cursor-pointer shadow-sm transition-colors whitespace-nowrap"
+            >
+              {isExportingPdf ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <FileDown className="w-4 h-4" />
+              )}
+              <span>{isExportingPdf ? 'جاري التصدير...' : 'تصدير الملخص PDF'}</span>
+            </button>
+            <button
+              type="button"
               onClick={() => onNavigateTab('projects')}
-              className="min-h-[42px] px-4 py-2 rounded-xl bg-white text-blue-700 hover:bg-blue-50 text-xs sm:text-sm font-extrabold flex items-center gap-2 cursor-pointer shadow-sm transition-colors"
+              className="min-h-[42px] px-4 py-2 rounded-xl bg-white text-blue-700 hover:bg-blue-50 text-xs sm:text-sm font-extrabold flex items-center gap-2 cursor-pointer shadow-sm transition-colors whitespace-nowrap"
             >
               <Building className="w-4 h-4" />
               <span>إدارة المشاريع ({projects.length})</span>

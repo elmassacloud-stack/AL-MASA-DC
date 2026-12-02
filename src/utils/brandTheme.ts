@@ -1,4 +1,5 @@
 export const DEFAULT_BRAND_COLOR = '#2563eb';
+export const INDUSTRIAL_ORANGE_COLOR = '#ea580c';
 
 export interface BrandColorPreset {
   id: string;
@@ -8,13 +9,24 @@ export interface BrandColorPreset {
 
 export const BRAND_COLOR_PRESETS: BrandColorPreset[] = [
   { id: 'royal-blue', nameAr: 'الأزرق الملكي (الافتراضي)', hex: '#2563eb' },
+  { id: 'industrial-orange', nameAr: 'البرتقالي الهندسي (ستايل إضافي)', hex: '#ea580c' },
+  { id: 'vivid-violet', nameAr: 'البنفسجي العصري', hex: '#6366f1' },
+  { id: 'warm-copper', nameAr: 'النحاسي الدافئ', hex: '#c27849' },
+  { id: 'teal', nameAr: 'التركوازي العميق', hex: '#0d9488' },
   { id: 'navy-blue', nameAr: 'الأزرق الهندسي الداكن', hex: '#1d4ed8' },
   { id: 'emerald', nameAr: 'الأخضر الزمردي', hex: '#059669' },
-  { id: 'teal', nameAr: 'التركوازي العميق', hex: '#0d9488' },
   { id: 'indigo', nameAr: 'النيلي التنفيذي', hex: '#4f46e5' },
   { id: 'crimson', nameAr: 'العنابي الرسمي', hex: '#be123c' },
   { id: 'amber-bronze', nameAr: 'البرونزي الهندسي', hex: '#b45309' },
   { id: 'slate-pro', nameAr: 'الرمادي الفحمي', hex: '#334155' }
+];
+
+export const QUICK_HEADER_BRAND_SWATCHES: BrandColorPreset[] = [
+  { id: 'royal-blue', nameAr: 'الأزرق الملكي (الحالي)', hex: '#2563eb' },
+  { id: 'industrial-orange', nameAr: 'البرتقالي الهندسي (ستايل إضافي)', hex: '#ea580c' },
+  { id: 'vivid-violet', nameAr: 'البنفسجي العصري', hex: '#6366f1' },
+  { id: 'warm-copper', nameAr: 'النحاسي الدافئ', hex: '#c27849' },
+  { id: 'teal', nameAr: 'التركوازي العميق', hex: '#0d9488' }
 ];
 
 const HEX_COLOR_REGEX = /^#[0-9a-fA-F]{6}$/;
@@ -89,6 +101,21 @@ const DEEP_INK_RGB: RgbTuple = { r: 10, g: 15, b: 28 };
  */
 export function generateBrandPalette(hex: string): BrandPalette {
   const normalized = normalizeHexColor(hex);
+  if (normalized === INDUSTRIAL_ORANGE_COLOR) {
+    return {
+      '50': '#fff7ed',
+      '100': '#ffedd5',
+      '200': '#fed7aa',
+      '300': '#fdba74',
+      '400': '#fb923c',
+      '500': '#f97316',
+      '600': '#ea580c',
+      '700': '#c2410c',
+      '800': '#9a3412',
+      '900': '#7c2d12',
+      '950': '#431407'
+    };
+  }
   const base = hexToRgb(normalized);
 
   return {
@@ -152,6 +179,12 @@ export function applyBrandColorToDocument(hex: string): void {
   root.style.setProperty('--brand-primary-hover', palette['700']);
   root.style.setProperty('--brand-primary-dark', palette['800']);
   root.style.setProperty('--brand-primary-soft', palette['50']);
+
+  if (normalized === INDUSTRIAL_ORANGE_COLOR) {
+    root.setAttribute('data-brand-style', 'industrial-orange');
+  } else {
+    root.removeAttribute('data-brand-style');
+  }
 
   if (normalized === DEFAULT_BRAND_COLOR) {
     for (const shade of SHADE_KEYS) {
