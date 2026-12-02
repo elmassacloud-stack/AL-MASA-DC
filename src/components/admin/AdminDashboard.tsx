@@ -312,11 +312,6 @@ export const AdminDashboard: React.FC<Props> = ({
             </button>
           </div>
         </div>
-
-        {/* Decorative badge in background */}
-        <div className="absolute left-[-20px] bottom-[-30px] opacity-10 text-white pointer-events-none">
-          <Building className="w-64 h-64" />
-        </div>
       </div>
 
       {/* =========================================================================

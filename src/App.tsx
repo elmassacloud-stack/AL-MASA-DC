@@ -14,6 +14,7 @@ import { Header } from './components/common/Header';
 import {
   AppSidebar,
   PROJECT_SUB_TABS,
+  SITE_PROJECT_SUB_TABS,
   ProjectScopedTabId
 } from './components/layout/AppSidebar';
 import { LoginScreen } from './components/common/LoginScreen';
@@ -159,6 +160,7 @@ export default function App() {
   const [isShareOpen, setIsShareOpen] = useState<boolean>(false);
   const [liveToast, setLiveToast] = useState<AppNotification | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const autoInitSiteProjectUidRef = useRef<string | null>(null);
 
   // Sync dark mode class with HTML element
   useEffect(() => {
@@ -330,14 +332,32 @@ export default function App() {
     if (!currentUser) return;
     if (activeTab === 'activity-log' || activeTab === 'announcements') {
       setActiveTab(currentUser.role === 'admin' ? 'dashboard' : 'daily-report');
-    } else if (currentUser.role !== 'admin' && activeTab === 'excel-logs') {
-      setActiveTab('daily-report');
     } else if (!canAccessExecutedWorksTab(currentUser) && activeTab === 'executed-works') {
       setActiveTab('daily-report');
     } else if (!canAccessSiteDeliverablesTab(currentUser) && activeTab === 'site-deliverables') {
       setActiveTab('daily-report');
     }
   }, [currentUser, activeTab]);
+
+  // Auto-select the first assigned project on initial login for site engineers so the sidebar highlights their project sub-tab cleanly
+  useEffect(() => {
+    if (!currentUser || currentUser.role !== 'site') {
+      if (!currentUser) {
+        autoInitSiteProjectUidRef.current = null;
+      }
+      return;
+    }
+    if (autoInitSiteProjectUidRef.current === currentUser.id) return;
+    const accessible = projects
+      .filter((p) => canAccessProject(currentUser, p.id))
+      .sort((a, b) => {
+        if (a.status !== b.status) return a.status === 'active' ? -1 : 1;
+        return a.name.localeCompare(b.name, 'ar');
+      });
+    if (accessible.length === 0) return;
+    autoInitSiteProjectUidRef.current = currentUser.id;
+    setSelectedProjectId((prev) => prev || accessible[0].id);
+  }, [currentUser, projects]);
 
   // Real-time live notifications (in-app toast + chime + Web Notification)
   useEffect(() => {
@@ -532,6 +552,9 @@ export default function App() {
   const scopedExecutedWorks = effectiveProjectId
     ? executedWorks.filter((w) => w.projectId === effectiveProjectId)
     : executedWorks;
+  const scopedIssues = effectiveProjectId
+    ? issues.filter((i) => i.projectId === effectiveProjectId)
+    : issues;
 
   const pendingDeliverablesByProject: Record<string, number> = {};
   siteDeliverables.forEach((d) => {
@@ -558,13 +581,15 @@ export default function App() {
     'export-center': 'مركز التصدير',
     'personal-notes': 'مهامي الشخصية',
     profile: 'ملفي الشخصي',
-    'daily-report': 'إدخال تقرير يومي',
+    'daily-report': 'التقرير اليومي',
     'report-issue': 'إبلاغ عن عائق',
     'my-submissions': 'تقديماتي',
     'my-tasks': 'المهام'
   };
 
-  const activeSubTabInfo = PROJECT_SUB_TABS.find((t) => t.id === activeTab);
+  const activeSubTabInfo = (
+    currentUser.role === 'admin' ? PROJECT_SUB_TABS : SITE_PROJECT_SUB_TABS
+  ).find((t) => t.id === activeTab);
 
   return (
     <div className="min-h-[100dvh] flex flex-col overflow-x-clip bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 transition-colors font-sans antialiased">
@@ -680,10 +705,17 @@ export default function App() {
             <>
               {activeTab === 'daily-report' && (
                 <DailyReportForm
+                  key={`site-daily-report-${effectiveProjectId || 'all'}`}
                   currentUser={currentUser}
-                  projects={projects}
-                  reports={reports}
-                  onReportSubmitted={() => handleNavigateGlobalTab('my-submissions')}
+                  projects={scopedProjects}
+                  reports={scopedReports}
+                  onReportSubmitted={() => {
+                    if (effectiveProjectId) {
+                      handleSelectProjectTab(effectiveProjectId, 'my-submissions');
+                    } else {
+                      handleNavigateGlobalTab('my-submissions');
+                    }
+                  }}
                 />
               )}
 
@@ -705,20 +737,31 @@ export default function App() {
                 />
               )}
 
+              {activeTab === 'my-submissions' && (
+                <MySubmissionsView
+                  key={`site-submissions-${effectiveProjectId || 'all'}`}
+                  currentUser={currentUser}
+                  projects={scopedProjects}
+                  reports={scopedReports}
+                  issues={scopedIssues}
+                />
+              )}
+
+              {activeTab === 'excel-logs' && (
+                <AdminExcelLogsView
+                  key={`site-excel-logs-${effectiveProjectId || 'all'}`}
+                  currentUser={currentUser}
+                  projects={scopedProjects}
+                  siteDeliverables={scopedDeliverables}
+                  reports={scopedReports}
+                />
+              )}
+
               {activeTab === 'report-issue' && (
                 <IssueReportForm
                   currentUser={currentUser}
                   projects={projects}
                   onIssueReported={() => handleNavigateGlobalTab('my-submissions')}
-                />
-              )}
-
-              {activeTab === 'my-submissions' && (
-                <MySubmissionsView
-                  currentUser={currentUser}
-                  projects={projects}
-                  reports={reports}
-                  issues={issues}
                 />
               )}
 
