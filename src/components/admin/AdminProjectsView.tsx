@@ -51,6 +51,7 @@ import {
   generateTabularSectionPdfBlob,
   triggerPdfDownload
 } from '../../utils/pdfReportExporter';
+import { canUserEdit } from '../../utils/accessControl';
 
 interface Props {
   projects: Project[];
@@ -60,6 +61,7 @@ interface Props {
   users: UserProfile[];
   siteDeliverables?: SiteDeliverable[];
   executedWorks?: ExecutedWork[];
+  currentUser?: UserProfile;
   onNavigateTab?: (tabId: string) => void;
 }
 
@@ -73,8 +75,10 @@ export const AdminProjectsView: React.FC<Props> = ({
   users,
   siteDeliverables = [],
   executedWorks = [],
+  currentUser,
   onNavigateTab
 }) => {
+  const canEdit = currentUser ? canUserEdit(currentUser) : true;
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'completed'>('all');
   const [disciplineFilter, setDisciplineFilter] = useState<string>('all');
@@ -129,11 +133,13 @@ export const AdminProjectsView: React.FC<Props> = ({
   };
 
   const handleOpenCreateModal = () => {
+    if (!canEdit) return;
     resetCreateForm();
     setIsCreating(true);
   };
 
   const handleOpenEditModal = (project: Project) => {
+    if (!canEdit) return;
     setEditError(null);
     setEditingProject({
       ...project,
@@ -315,6 +321,7 @@ export const AdminProjectsView: React.FC<Props> = ({
   };
 
   const handleToggleProjectStatus = async (project: Project) => {
+    if (!canEdit) return;
     const nextStatus = project.status === 'active' ? 'completed' : 'active';
     try {
       await dataService.updateProject(project.id, { status: nextStatus });
@@ -329,6 +336,7 @@ export const AdminProjectsView: React.FC<Props> = ({
   };
 
   const handleDeleteProject = async (project: Project) => {
+    if (!canEdit) return;
     setIsDeletingId(project.id);
     try {
       await dataService.deleteProject(project.id);
@@ -657,14 +665,16 @@ export const AdminProjectsView: React.FC<Props> = ({
             <span>{isExportingPdf ? 'جاري التصدير...' : `تصدير PDF (${filteredProjects.length})`}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={handleOpenCreateModal}
-            className="min-h-[42px] px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4" />
-            <span>إضافة مشروع جديد</span>
-          </button>
+          {canEdit && (
+            <button
+              type="button"
+              onClick={handleOpenCreateModal}
+              className="min-h-[42px] px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4" />
+              <span>إضافة مشروع جديد</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -1200,42 +1210,44 @@ export const AdminProjectsView: React.FC<Props> = ({
                     </div>
 
                     {/* Quick Actions */}
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEditModal(project)}
-                        title="تعديل بيانات المشروع ونطاق العمل"
-                        className="p-2 text-slate-500 hover:text-blue-600 dark:hover:text-blue-400 bg-slate-50 dark:bg-slate-800 rounded-lg cursor-pointer transition-colors"
-                      >
-                        <Edit2 className="w-4 h-4" />
-                      </button>
+                    {canEdit && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditModal(project)}
+                          title="تعديل بيانات المشروع ونطاق العمل"
+                          className="p-2 text-slate-500 hover:text-blue-600 dark:hover:text-blue-400 bg-slate-50 dark:bg-slate-800 rounded-lg cursor-pointer transition-colors"
+                        >
+                          <Edit2 className="w-4 h-4" />
+                        </button>
 
-                      <button
-                        type="button"
-                        onClick={() => handleToggleProjectStatus(project)}
-                        title={isActive ? 'تحديد كمكتمل / أرشفة' : 'إعادة تفعيل المشروع'}
-                        className={`p-2 rounded-lg cursor-pointer transition-colors ${
-                          isActive
-                            ? 'text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/50 bg-slate-50 dark:bg-slate-800'
-                            : 'text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 bg-slate-50 dark:bg-slate-800'
-                        }`}
-                      >
-                        {isActive ? (
-                          <Archive className="w-4 h-4" />
-                        ) : (
-                          <CheckCircle2 className="w-4 h-4" />
-                        )}
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleProjectStatus(project)}
+                          title={isActive ? 'تحديد كمكتمل / أرشفة' : 'إعادة تفعيل المشروع'}
+                          className={`p-2 rounded-lg cursor-pointer transition-colors ${
+                            isActive
+                              ? 'text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/50 bg-slate-50 dark:bg-slate-800'
+                              : 'text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 bg-slate-50 dark:bg-slate-800'
+                          }`}
+                        >
+                          {isActive ? (
+                            <Archive className="w-4 h-4" />
+                          ) : (
+                            <CheckCircle2 className="w-4 h-4" />
+                          )}
+                        </button>
 
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteId(isConfirmingDelete ? null : project.id)}
-                        title="حذف المشروع"
-                        className="p-2 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 bg-slate-50 dark:bg-slate-800 rounded-lg cursor-pointer transition-colors"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(isConfirmingDelete ? null : project.id)}
+                          title="حذف المشروع"
+                          className="p-2 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 bg-slate-50 dark:bg-slate-800 rounded-lg cursor-pointer transition-colors"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {/* Inline 2-step Delete Confirmation */}
@@ -1278,7 +1290,7 @@ export const AdminProjectsView: React.FC<Props> = ({
                         <Briefcase className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                         <span>نطاق العمل (Scope of Work)</span>
                       </span>
-                      {!hasScope && (
+                      {canEdit && !hasScope && (
                         <button
                           type="button"
                           onClick={() => handleOpenEditModal(project)}
@@ -1329,7 +1341,7 @@ export const AdminProjectsView: React.FC<Props> = ({
                             <span className="font-mono font-extrabold text-slate-900 dark:text-white">
                               {prog.completionPercent}%
                             </span>
-                            {!prog.hasExplicitPlan && (
+                            {canEdit && !prog.hasExplicitPlan && (
                               <button
                                 type="button"
                                 onClick={() => handleOpenEditModal(project)}

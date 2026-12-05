@@ -1,4 +1,4 @@
-import { DailyReport, IssueReport, ExecutedWork } from '../types';
+import { DailyReport, IssueReport, ExecutedWork, BoqWorkItem, WorkDiscipline } from '../types';
 import { SUBMITTAL_STATUS_CONFIG, WORK_DISCIPLINE_CONFIG } from '../config';
 
 /**
@@ -234,3 +234,358 @@ export async function exportExecutedWorksToExcel(works: ExecutedWork[]): Promise
   const filename = `الأعمال_المنفذة_بالموقع_${new Date().toISOString().split('T')[0]}.xlsx`;
   XLSX.writeFile(wb, filename);
 }
+
+export interface BoqProgressExportRow {
+  item: BoqWorkItem;
+  executedQuantity: number;
+  remainingQuantity: number;
+  completionPercent: number;
+  thisWeekExecuted: number;
+  linkedEntriesCount: number;
+  periodAddedQuantity?: number;
+  periodProgressPercent?: number;
+  periodChangesCount?: number;
+  periodContributors?: string[];
+}
+
+export interface BoqExportPeriodInfo {
+  from?: string;
+  to?: string;
+  label: string;
+}
+
+/**
+ * Export BOQ & Weekly Progress Table to an Excel (.xlsx) workbook
+ */
+export async function exportBoqProgressToExcel(
+  rowsData: BoqProgressExportRow[],
+  projectTitle?: string,
+  periodInfo?: BoqExportPeriodInfo | null
+): Promise<void> {
+  const XLSX = await import('xlsx');
+  const wb = XLSX.utils.book_new();
+  const todayStr = new Date().toISOString().split('T')[0];
+  const hasPeriod = Boolean(periodInfo && (periodInfo.from || periodInfo.to));
+
+  const headerRow: string[] = [
+    'م',
+    'المشروع',
+    'البند',
+    'التخصص',
+    'الوحدة',
+    'الحصر الكلي للبند',
+    'كمية المنفذ',
+    'المتبقي',
+    'نسبة الإنجاز %'
+  ];
+
+  if (hasPeriod) {
+    headerRow.push('التقدم خلال الفترة', 'نسبة تقدم الفترة %', 'عدد التعديلات في الفترة', 'المهندسون خلال الفترة');
+  }
+
+  headerRow.push(
+    'المستهدف خلال أسبوع التقرير',
+    hasPeriod ? 'المنفذ الفعلي خلال الفترة' : 'المنفذ خلال آخر 7 أيام',
+    'المعوقات'
+  );
+
+  const metaLine = hasPeriod
+    ? `تاريخ التقرير: ${todayStr}  |  فترة التقدم: ${periodInfo?.label}`
+    : `تاريخ التقرير: ${todayStr}`;
+
+  const rows: (string | number)[][] = [
+    [
+      projectTitle
+        ? `جدول حصر وإنجاز الأعمال المنفذة — ${projectTitle}`
+        : 'جدول حصر وإنجاز الأعمال المنفذة — جميع المشاريع'
+    ],
+    [metaLine],
+    [''],
+    headerRow
+  ];
+
+  rowsData.forEach((entry, idx) => {
+    const {
+      item,
+      executedQuantity,
+      remainingQuantity,
+      completionPercent,
+      thisWeekExecuted,
+      periodAddedQuantity = 0,
+      periodProgressPercent = 0,
+      periodChangesCount = 0,
+      periodContributors = []
+    } = entry;
+    const discLabel = WORK_DISCIPLINE_CONFIG[item.discipline]?.labelAr || item.discipline;
+    const row: (string | number)[] = [
+      idx + 1,
+      item.projectName,
+      item.itemName,
+      discLabel,
+      item.unit || 'م³',
+      item.totalQuantity,
+      executedQuantity,
+      remainingQuantity,
+      `${completionPercent}%`
+    ];
+
+    if (hasPeriod) {
+      const sign = periodAddedQuantity > 0 ? '+' : '';
+      const pctSign = periodProgressPercent > 0 ? '+' : '';
+      row.push(
+        periodAddedQuantity !== 0 ? `${sign}${periodAddedQuantity}` : 0,
+        periodProgressPercent !== 0 ? `${pctSign}${periodProgressPercent}%` : '0%',
+        periodChangesCount,
+        periodContributors.length > 0 ? periodContributors.join('، ') : '-'
+      );
+    }
+
+    row.push(
+      item.weeklyTarget !== undefined ? item.weeklyTarget : '-',
+      hasPeriod ? (periodAddedQuantity !== 0 ? periodAddedQuantity : '-') : thisWeekExecuted > 0 ? thisWeekExecuted : '-',
+      item.obstacles || '-'
+    );
+    rows.push(row);
+  });
+
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws['!views'] = [{ RTL: true }];
+  const cols = [
+    { wch: 5 },
+    { wch: 24 },
+    { wch: 34 },
+    { wch: 20 },
+    { wch: 10 },
+    { wch: 18 },
+    { wch: 16 },
+    { wch: 15 },
+    { wch: 14 }
+  ];
+  if (hasPeriod) {
+    cols.push({ wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 24 });
+  }
+  cols.push({ wch: 24 }, { wch: 20 }, { wch: 36 });
+  ws['!cols'] = cols;
+
+  XLSX.utils.book_append_sheet(wb, ws, 'حصر وإنجاز البنود');
+  const safeProj = projectTitle ? projectTitle.replace(/[\\/:*?"<>|\s]+/g, '_') + '_' : '';
+  const periodSuffix =
+    hasPeriod && periodInfo?.from && periodInfo?.to ? `${periodInfo.from}_الى_${periodInfo.to}_` : '';
+  XLSX.writeFile(wb, `جدول_الحصر_والإنجاز_${safeProj}${periodSuffix}${todayStr}.xlsx`);
+}
+
+/**
+ * Download a ready-to-fill Arabic BOQ Excel template matching the progress sheet columns
+ */
+export async function downloadBoqTemplateExcel(): Promise<void> {
+  const XLSX = await import('xlsx');
+  const wb = XLSX.utils.book_new();
+  const rows: (string | number)[][] = [
+    [
+      'البند',
+      'الحصر الكلي للبند',
+      'كمية المنفذ',
+      'الوحدة',
+      'المستهدف خلال أسبوع التقرير',
+      'المعوقات'
+    ],
+    ['أعمال حفر', 6183, 6183, 'م³', 0, ''],
+    ['خرسانة عادية للأساسات', 450, 320, 'م³', 80, 'بانتظار اعتماد اختبار الخرسانة'],
+    ['خرسانة مسلحة للأعمدة', 820, 410, 'م³', 120, '']
+  ];
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws['!views'] = [{ RTL: true }];
+  ws['!cols'] = [
+    { wch: 32 },
+    { wch: 18 },
+    { wch: 15 },
+    { wch: 10 },
+    { wch: 26 },
+    { wch: 36 }
+  ];
+  XLSX.utils.book_append_sheet(wb, ws, 'نموذج الحصر');
+  XLSX.writeFile(wb, 'نموذج_استيراد_الحصر_والإنجاز.xlsx');
+}
+
+export interface ParsedBoqImportRow {
+  itemName: string;
+  totalQuantity: number;
+  openingExecutedQuantity: number;
+  unit: string;
+  weeklyTarget?: number;
+  obstacles?: string;
+  discipline: WorkDiscipline;
+}
+
+const ARABIC_DIGITS_MAP: Record<string, string> = {
+  '٠': '0',
+  '١': '1',
+  '٢': '2',
+  '٣': '3',
+  '٤': '4',
+  '٥': '5',
+  '٦': '6',
+  '٧': '7',
+  '٨': '8',
+  '٩': '9',
+  '٫': '.',
+  '٬': ''
+};
+
+function parseFlexNumber(raw: unknown): number | null {
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) ? raw : null;
+  }
+  if (raw === null || raw === undefined) return null;
+  const str = String(raw)
+    .replace(/[٠-٩٫٬]/g, (ch) => ARABIC_DIGITS_MAP[ch] ?? ch)
+    .replace(/,/g, '')
+    .replace(/[^\d.\-]/g, '')
+    .trim();
+  if (!str || str === '.' || str === '-') return null;
+  const num = Number(str);
+  return Number.isFinite(num) ? num : null;
+}
+
+function normalizeHeaderText(val: unknown): string {
+  return String(val ?? '')
+    .toLowerCase()
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function inferDisciplineFromText(text: string, fallback: WorkDiscipline): WorkDiscipline {
+  const t = normalizeHeaderText(text);
+  if (/كهرب|كابل|لوح|انار|electric|cable|panel/.test(t)) return 'electrical';
+  if (/ميكانيك|تكييف|صح|سباك|حريق|مواسير|hvac|plumb|fire|mech/.test(t)) return 'mechanical';
+  if (/تشطيب|محار|دهان|سيراميك|رخام|جبس|ارضيات|paint|tile|plaster|finish/.test(t)) return 'finishing';
+  if (/مبان|طوب|معمار|عزل|باب|شباك|واجهة|arch|masonry|block/.test(t)) return 'architectural';
+  if (/بنيه|طرق|اسفلت|صرف|مياه|انترلوك|infra|road|network/.test(t)) return 'infrastructure';
+  if (/حفر|ردم|خرسان|حديد|اساس|قواعد|اعمد|سقف|صب|مدن|انشائ|excav|concrete|steel|civil/.test(t)) {
+    return 'civil_structural';
+  }
+  return fallback;
+}
+
+/**
+ * Parse BOQ work items from an uploaded Excel (.xlsx/.xls/.csv) file with automatic Arabic/English header detection
+ */
+export async function parseBoqItemsFromExcelFile(
+  file: File,
+  defaultDiscipline: WorkDiscipline = 'civil_structural',
+  defaultUnit = 'م³'
+): Promise<ParsedBoqImportRow[]> {
+  const XLSX = await import('xlsx');
+  const buffer = await file.arrayBuffer();
+  const wb = XLSX.read(buffer, { type: 'array' });
+  const firstSheetName = wb.SheetNames[0];
+  if (!firstSheetName) return [];
+  const ws = wb.Sheets[firstSheetName];
+  const matrix = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: '' });
+  if (matrix.length < 2) return [];
+
+  // Locate header row in the first 12 rows
+  let headerRowIdx = -1;
+  let colItem = -1;
+  let colTotal = -1;
+  let colExecuted = -1;
+  let colUnit = -1;
+  let colTarget = -1;
+  let colObstacles = -1;
+
+  for (let r = 0; r < Math.min(12, matrix.length); r++) {
+    const row = matrix[r];
+    if (!Array.isArray(row)) continue;
+    let foundItem = -1;
+    let foundTotal = -1;
+    let foundExec = -1;
+    let foundUnit = -1;
+    let foundTarget = -1;
+    let foundObs = -1;
+
+    row.forEach((cell, cIdx) => {
+      const h = normalizeHeaderText(cell);
+      if (!h) return;
+      if (foundItem === -1 && /(البند|بيان الاعمال|اسم البند|وصف البند|item|description|activity)/.test(h)) {
+        foundItem = cIdx;
+      } else if (
+        foundTotal === -1 &&
+        /(الحصر الكلي|الكميه الكليه|اجمالي الكميه|الكميه التعاقديه|المقايسه|total qty|total quantity|boq qty|contract qty)/.test(h)
+      ) {
+        foundTotal = cIdx;
+      } else if (
+        foundExec === -1 &&
+        /(كميه المنفذ|المنفذ|الكميه المنفذه|executed|actual qty|done qty)/.test(h) &&
+        !/(مستهدف|المتبقي|نسبه)/.test(h)
+      ) {
+        foundExec = cIdx;
+      } else if (foundUnit === -1 && /(الوحده|وحده|unit|uom)/.test(h)) {
+        foundUnit = cIdx;
+      } else if (foundTarget === -1 && /(المستهدف|مستهدف|target|planned)/.test(h)) {
+        foundTarget = cIdx;
+      } else if (foundObs === -1 && /(المعوقات|معوقات|عوائق|ملاحظات|obstacle|blocker|issue|remark)/.test(h)) {
+        foundObs = cIdx;
+      }
+    });
+
+    if (foundItem !== -1 && foundTotal !== -1) {
+      headerRowIdx = r;
+      colItem = foundItem;
+      colTotal = foundTotal;
+      colExecuted = foundExec;
+      colUnit = foundUnit;
+      colTarget = foundTarget;
+      colObstacles = foundObs;
+      break;
+    }
+  }
+
+  if (headerRowIdx === -1) {
+    throw new Error(
+      'لم يتم العثور على عمودي «البند» و«الحصر الكلي للبند» في الملف. يمكنك تحميل النموذج الجاهز كمثال.'
+    );
+  }
+
+  // Extract unit hint from weekly target header (e.g., "المستهدف صبه خلال أسبوع التقرير م٣")
+  let detectedDefaultUnit = defaultUnit;
+  const headerRow = matrix[headerRowIdx];
+  if (colTarget !== -1 && Array.isArray(headerRow)) {
+    const targetHeader = String(headerRow[colTarget] ?? '');
+    if (/م3|م٣|م³|m3/i.test(targetHeader)) detectedDefaultUnit = 'م³';
+    else if (/م2|م٢|م²|m2/i.test(targetHeader)) detectedDefaultUnit = 'م²';
+    else if (/م\.ط|متر طولي|ml/i.test(targetHeader)) detectedDefaultUnit = 'م.ط';
+    else if (/طن|ton/i.test(targetHeader)) detectedDefaultUnit = 'طن';
+  }
+
+  const parsed: ParsedBoqImportRow[] = [];
+  for (let r = headerRowIdx + 1; r < matrix.length; r++) {
+    const row = matrix[r];
+    if (!Array.isArray(row)) continue;
+    const rawName = String(row[colItem] ?? '').trim();
+    if (!rawName || /^(الاجمالي|الإجمالي|المجموع|total)$/i.test(rawName)) continue;
+
+    const totalVal = parseFlexNumber(row[colTotal]);
+    if (totalVal === null || totalVal <= 0) continue;
+
+    const execVal = colExecuted !== -1 ? parseFlexNumber(row[colExecuted]) : null;
+    const targetVal = colTarget !== -1 ? parseFlexNumber(row[colTarget]) : null;
+    const rawUnit = colUnit !== -1 ? String(row[colUnit] ?? '').trim() : '';
+    const rawObs = colObstacles !== -1 ? String(row[colObstacles] ?? '').trim() : '';
+
+    parsed.push({
+      itemName: rawName.slice(0, 300),
+      totalQuantity: Math.round(totalVal * 1000) / 1000,
+      openingExecutedQuantity: execVal !== null && execVal > 0 ? Math.round(execVal * 1000) / 1000 : 0,
+      unit: rawUnit.slice(0, 40) || detectedDefaultUnit,
+      weeklyTarget: targetVal !== null && targetVal > 0 ? Math.round(targetVal * 1000) / 1000 : undefined,
+      obstacles: rawObs ? rawObs.slice(0, 2000) : undefined,
+      discipline: inferDisciplineFromText(rawName, defaultDiscipline)
+    });
+  }
+
+  return parsed;
+}
+

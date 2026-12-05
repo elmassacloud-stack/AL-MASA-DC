@@ -31,7 +31,11 @@ import {
   normalizeNotificationPreferences,
   areNotificationPreferencesEqual
 } from '../../utils/notificationPreferences';
-import { canAccessExecutedWorksTab, canAccessSiteDeliverablesTab } from '../../utils/accessControl';
+import {
+  canAccessExecutedWorksTab,
+  canAccessSiteDeliverablesTab,
+  canUserEdit
+} from '../../utils/accessControl';
 import {
   BRAND_COLOR_PRESETS,
   DEFAULT_BRAND_COLOR,
@@ -117,6 +121,7 @@ export const SettingsModal: React.FC<Props> = ({
   if (!isOpen) return null;
 
   const isAdmin = currentUser.role === 'admin';
+  const canEditSystem = isAdmin && canUserEdit(currentUser);
   const showExecutedWorksPref = isAdmin || canAccessExecutedWorksTab(currentUser);
   const showDeliverablesPref = isAdmin || canAccessSiteDeliverablesTab(currentUser);
   const appUrl = getAppUrl() || SHARED_APP_URL;
@@ -381,7 +386,7 @@ export const SettingsModal: React.FC<Props> = ({
           )}
 
           {/* ADMIN-ONLY TOP SECTION: Custom Brand Color */}
-          {isAdmin && (
+          {canEditSystem && (
             <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/30 p-4 space-y-4">
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-2.5">
@@ -826,7 +831,7 @@ export const SettingsModal: React.FC<Props> = ({
           </section>
 
           {/* ADMIN-ONLY SYSTEM SETTINGS */}
-          {isAdmin && (
+          {canEditSystem && (
             <>
               {/* Setting 0: Firebase Auth & Firestore Status */}
               <div className="p-3.5 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs space-y-1.5">

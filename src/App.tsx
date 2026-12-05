@@ -8,7 +8,8 @@ import {
   AlertTriangle,
   Menu,
   ChevronLeft,
-  Building2
+  Building2,
+  Eye
 } from 'lucide-react';
 import { Header } from './components/common/Header';
 import {
@@ -71,7 +72,8 @@ import {
 import {
   canAccessProject,
   canAccessExecutedWorksTab,
-  canAccessSiteDeliverablesTab
+  canAccessSiteDeliverablesTab,
+  isViewOnlyUser
 } from './utils/accessControl';
 import {
   showBrowserNotification,
@@ -87,6 +89,7 @@ import {
   ProjectTask,
   AppNotification,
   ExecutedWork,
+  BoqWorkItem,
   SiteDeliverable,
   PersonalNote
 } from './types';
@@ -115,6 +118,7 @@ export default function App() {
   // Active navigation tab & selected project scope (for 3-level sidebar accordion)
   const [activeTab, setActiveTab] = useState<string>('daily-report');
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [projectSelectionTick, setProjectSelectionTick] = useState<number>(0);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem('dc_sidebar_collapsed') === '1';
@@ -131,6 +135,9 @@ export default function App() {
   const [tasks, setTasks] = useState<ProjectTask[]>(() => dataService.getTasks());
   const [executedWorks, setExecutedWorks] = useState<ExecutedWork[]>(() =>
     dataService.getExecutedWorks()
+  );
+  const [boqItems, setBoqItems] = useState<BoqWorkItem[]>(() =>
+    dataService.getBoqItems()
   );
   const [siteDeliverables, setSiteDeliverables] = useState<SiteDeliverable[]>(() =>
     dataService.getSiteDeliverables()
@@ -236,7 +243,13 @@ export default function App() {
         setAuthError(null);
         setAuthTimedOut(false);
         setCurrentUser(resolvedProfile);
-        setActiveTab(resolvedProfile.role === 'admin' ? 'dashboard' : 'daily-report');
+        if (resolvedProfile.role === 'admin') {
+          setActiveTab('dashboard');
+        } else if (isViewOnlyUser(resolvedProfile)) {
+          setActiveTab('reports');
+        } else {
+          setActiveTab('daily-report');
+        }
       } catch (err) {
         if (!active) return;
         const code = err instanceof Error ? err.message : '';
@@ -299,6 +312,7 @@ export default function App() {
       setIssues(dataService.getIssues());
       setTasks(dataService.getTasks());
       setExecutedWorks(dataService.getExecutedWorks());
+      setBoqItems(dataService.getBoqItems());
       setSiteDeliverables(dataService.getSiteDeliverables());
       setUsers(dataService.getUsers());
       setNotifications(dataService.getNotifications(activeUser));
@@ -330,12 +344,20 @@ export default function App() {
   // Redirect away from removed or restricted tabs immediately if needed
   useEffect(() => {
     if (!currentUser) return;
+    const siteFallbackTab = isViewOnlyUser(currentUser) ? 'reports' : 'daily-report';
+
     if (activeTab === 'activity-log' || activeTab === 'announcements') {
-      setActiveTab(currentUser.role === 'admin' ? 'dashboard' : 'daily-report');
+      setActiveTab(currentUser.role === 'admin' ? 'dashboard' : siteFallbackTab);
+    } else if (
+      currentUser.role === 'site' &&
+      isViewOnlyUser(currentUser) &&
+      (activeTab === 'daily-report' || activeTab === 'report-issue')
+    ) {
+      setActiveTab(siteFallbackTab);
     } else if (!canAccessExecutedWorksTab(currentUser) && activeTab === 'executed-works') {
-      setActiveTab('daily-report');
+      setActiveTab(currentUser.role === 'admin' ? 'dashboard' : siteFallbackTab);
     } else if (!canAccessSiteDeliverablesTab(currentUser) && activeTab === 'site-deliverables') {
-      setActiveTab('daily-report');
+      setActiveTab(currentUser.role === 'admin' ? 'dashboard' : siteFallbackTab);
     }
   }, [currentUser, activeTab]);
 
@@ -419,11 +441,13 @@ export default function App() {
 
   const handleNavigateGlobalTab = (tabId: string) => {
     setSelectedProjectId(null);
+    setProjectSelectionTick((prev) => prev + 1);
     setActiveTab(tabId);
   };
 
   const handleSelectProjectTab = (projectId: string, tabId: ProjectScopedTabId) => {
     setSelectedProjectId(projectId);
+    setProjectSelectionTick((prev) => prev + 1);
     setActiveTab(tabId);
   };
 
@@ -521,6 +545,7 @@ export default function App() {
 
   const canAccessExecutedWorks = canAccessExecutedWorksTab(currentUser);
   const canAccessSiteDeliverables = canAccessSiteDeliverablesTab(currentUser);
+  const isViewOnly = isViewOnlyUser(currentUser);
 
   const todayDateStr = getTodayDateStr();
   const personalNotesPendingCount = personalNotes.filter(
@@ -538,23 +563,6 @@ export default function App() {
     ? projects.find((p) => p.id === selectedProjectId) || null
     : null;
   const effectiveProjectId = activeSelectedProject ? activeSelectedProject.id : null;
-
-  // Scoped datasets passed cleanly to existing project views when a project is chosen in the sidebar
-  const scopedProjects = effectiveProjectId
-    ? projects.filter((p) => p.id === effectiveProjectId)
-    : projects;
-  const scopedReports = effectiveProjectId
-    ? reports.filter((r) => r.projectId === effectiveProjectId)
-    : reports;
-  const scopedDeliverables = effectiveProjectId
-    ? siteDeliverables.filter((d) => d.projectId === effectiveProjectId)
-    : siteDeliverables;
-  const scopedExecutedWorks = effectiveProjectId
-    ? executedWorks.filter((w) => w.projectId === effectiveProjectId)
-    : executedWorks;
-  const scopedIssues = effectiveProjectId
-    ? issues.filter((i) => i.projectId === effectiveProjectId)
-    : issues;
 
   const pendingDeliverablesByProject: Record<string, number> = {};
   siteDeliverables.forEach((d) => {
@@ -612,6 +620,7 @@ export default function App() {
         personalNotesPendingCount={personalNotesPendingCount}
         canAccessExecutedWorks={canAccessExecutedWorks}
         canAccessSiteDeliverables={canAccessSiteDeliverables}
+        isViewOnly={isViewOnly}
       />
 
       {/* Main Content Shell (offset on right in RTL to clear fixed sidebar) */}
@@ -680,7 +689,10 @@ export default function App() {
             {activeSelectedProject && activeSubTabInfo && (
               <button
                 type="button"
-                onClick={() => setSelectedProjectId(null)}
+                onClick={() => {
+                  setSelectedProjectId(null);
+                  setProjectSelectionTick((prev) => prev + 1);
+                }}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer transition-colors whitespace-nowrap"
               >
                 <X className="w-3.5 h-3.5" />
@@ -689,6 +701,21 @@ export default function App() {
             )}
           </div>
         </div>
+
+        {/* Read-Only (VIEW) Mode Banner */}
+        {isViewOnly && (
+          <div
+            role="status"
+            className="bg-amber-50/90 dark:bg-amber-950/50 border-b border-amber-200 dark:border-amber-800/80 px-3 sm:px-5 lg:px-6 py-2"
+          >
+            <div className="w-full flex items-center gap-2 text-xs font-bold text-amber-900 dark:text-amber-200">
+              <Eye className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span>
+                وضع القراءة فقط (VIEW) — يمكنك استعراض وتصفية وتصدير كافة التقارير والبيانات المصرح بها دون إمكانية الإضافة أو التعديل أو الحذف.
+              </span>
+            </div>
+          </div>
+        )}
 
         {/* Main Content Area */}
         <main className="flex-1 w-full px-3 py-4 sm:px-5 sm:py-5 lg:px-6 lg:py-6 transition-all pb-12 dc-main-fluid">
@@ -705,10 +732,11 @@ export default function App() {
             <>
               {activeTab === 'daily-report' && (
                 <DailyReportForm
-                  key={`site-daily-report-${effectiveProjectId || 'all'}`}
                   currentUser={currentUser}
-                  projects={scopedProjects}
-                  reports={scopedReports}
+                  projects={projects}
+                  reports={reports}
+                  initialProjectId={effectiveProjectId || undefined}
+                  projectSelectionTick={projectSelectionTick}
                   onReportSubmitted={() => {
                     if (effectiveProjectId) {
                       handleSelectProjectTab(effectiveProjectId, 'my-submissions');
@@ -719,41 +747,57 @@ export default function App() {
                 />
               )}
 
+              {activeTab === 'reports' && (
+                <AdminReportsView
+                  reports={reports.filter((r) => canAccessProject(currentUser, r.projectId))}
+                  projects={sidebarProjects}
+                  users={users}
+                  currentUser={currentUser}
+                  selectedProjectId={effectiveProjectId || undefined}
+                  projectSelectionTick={projectSelectionTick}
+                />
+              )}
+
               {activeTab === 'site-deliverables' && canAccessSiteDeliverables && (
                 <SiteDeliverablesView
-                  key={`site-deliverables-${effectiveProjectId || 'all'}`}
                   currentUser={currentUser}
-                  projects={scopedProjects}
-                  deliverables={scopedDeliverables}
+                  projects={projects}
+                  deliverables={siteDeliverables}
+                  selectedProjectId={effectiveProjectId || undefined}
+                  projectSelectionTick={projectSelectionTick}
                 />
               )}
 
               {activeTab === 'executed-works' && canAccessExecutedWorks && (
                 <ExecutedWorksView
-                  key={`site-executed-${effectiveProjectId || 'all'}`}
                   currentUser={currentUser}
-                  projects={scopedProjects}
-                  executedWorks={scopedExecutedWorks}
+                  projects={projects}
+                  executedWorks={executedWorks}
+                  boqItems={boqItems}
+                  selectedProjectId={effectiveProjectId || undefined}
+                  projectSelectionTick={projectSelectionTick}
                 />
               )}
 
               {activeTab === 'my-submissions' && (
                 <MySubmissionsView
-                  key={`site-submissions-${effectiveProjectId || 'all'}`}
                   currentUser={currentUser}
-                  projects={scopedProjects}
-                  reports={scopedReports}
-                  issues={scopedIssues}
+                  projects={projects}
+                  reports={reports}
+                  issues={issues}
+                  selectedProjectId={effectiveProjectId || undefined}
+                  projectSelectionTick={projectSelectionTick}
                 />
               )}
 
               {activeTab === 'excel-logs' && (
                 <AdminExcelLogsView
-                  key={`site-excel-logs-${effectiveProjectId || 'all'}`}
                   currentUser={currentUser}
-                  projects={scopedProjects}
-                  siteDeliverables={scopedDeliverables}
-                  reports={scopedReports}
+                  projects={projects}
+                  siteDeliverables={siteDeliverables}
+                  reports={reports}
+                  selectedProjectId={effectiveProjectId || undefined}
+                  projectSelectionTick={projectSelectionTick}
                 />
               )}
 
@@ -786,51 +830,57 @@ export default function App() {
 
               {activeTab === 'reports' && (
                 <AdminReportsView
-                  key={`admin-reports-${effectiveProjectId || 'all'}`}
-                  reports={scopedReports}
-                  projects={scopedProjects}
+                  reports={reports}
+                  projects={projects}
                   users={users}
                   currentUser={currentUser}
+                  selectedProjectId={effectiveProjectId || undefined}
+                  projectSelectionTick={projectSelectionTick}
                 />
               )}
 
               {activeTab === 'site-deliverables' && (
                 <SiteDeliverablesView
-                  key={`admin-deliverables-${effectiveProjectId || 'all'}`}
                   currentUser={currentUser}
-                  projects={scopedProjects}
-                  deliverables={scopedDeliverables}
+                  projects={projects}
+                  deliverables={siteDeliverables}
                   users={users}
+                  selectedProjectId={effectiveProjectId || undefined}
+                  projectSelectionTick={projectSelectionTick}
                 />
               )}
 
               {activeTab === 'executed-works' && (
                 <ExecutedWorksView
-                  key={`admin-executed-${effectiveProjectId || 'all'}`}
                   currentUser={currentUser}
-                  projects={scopedProjects}
-                  executedWorks={scopedExecutedWorks}
+                  projects={projects}
+                  executedWorks={executedWorks}
+                  boqItems={boqItems}
                   users={users}
+                  selectedProjectId={effectiveProjectId || undefined}
+                  projectSelectionTick={projectSelectionTick}
                 />
               )}
 
               {activeTab === 'submittal-tracker' && (
                 <SubmittalTrackerView
-                  key={`admin-submittals-${effectiveProjectId || 'all'}`}
-                  reports={scopedReports}
-                  projects={scopedProjects}
+                  reports={reports}
+                  projects={projects}
                   stalledDaysThreshold={stalledDays}
-                  onUpdateStalledDays={handleUpdateStalledDays}
+                  onUpdateStalledDays={isViewOnly ? undefined : handleUpdateStalledDays}
+                  selectedProjectId={effectiveProjectId || undefined}
+                  projectSelectionTick={projectSelectionTick}
                 />
               )}
 
               {activeTab === 'excel-logs' && (
                 <AdminExcelLogsView
-                  key={`admin-excel-logs-${effectiveProjectId || 'all'}`}
                   currentUser={currentUser}
-                  projects={scopedProjects}
-                  siteDeliverables={scopedDeliverables}
-                  reports={scopedReports}
+                  projects={projects}
+                  siteDeliverables={siteDeliverables}
+                  reports={reports}
+                  selectedProjectId={effectiveProjectId || undefined}
+                  projectSelectionTick={projectSelectionTick}
                 />
               )}
 
@@ -839,6 +889,7 @@ export default function App() {
                   issues={issues}
                   projects={projects}
                   users={users}
+                  currentUser={currentUser}
                 />
               )}
 
@@ -859,6 +910,7 @@ export default function App() {
                   users={users}
                   siteDeliverables={siteDeliverables}
                   executedWorks={executedWorks}
+                  currentUser={currentUser}
                   onNavigateTab={handleNavigateGlobalTab}
                 />
               )}

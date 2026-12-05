@@ -43,6 +43,7 @@ import {
   generateTabularSectionPdfBlob,
   triggerPdfDownload
 } from '../../utils/pdfReportExporter';
+import { canUserEdit } from '../../utils/accessControl';
 
 interface Props {
   tasks: ProjectTask[];
@@ -51,7 +52,7 @@ interface Props {
 }
 
 export const AdminTasksView: React.FC<Props> = ({ tasks, projects, currentUser }) => {
-  const isAdmin = currentUser.role === 'admin';
+  const isAdmin = currentUser.role === 'admin' && canUserEdit(currentUser);
   const [filterProject, setFilterProject] = useState<string>('all');
   const [filterStatus, setFilterStatus] = useState<string>('all');
 

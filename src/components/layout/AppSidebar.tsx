@@ -53,6 +53,7 @@ export const SITE_PROJECT_SUB_TABS: Array<{
   icon: React.ComponentType<{ className?: string }>;
 }> = [
   { id: 'daily-report', label: 'التقرير اليومي', icon: ClipboardPlus },
+  { id: 'reports', label: 'التقارير', icon: FileText },
   { id: 'executed-works', label: 'الأعمال المنفذة', icon: Hammer },
   { id: 'site-deliverables', label: 'استلامات الموقع', icon: FileUp },
   { id: 'my-submissions', label: 'تقديماتي', icon: History },
@@ -77,6 +78,7 @@ interface AppSidebarProps {
   personalNotesPendingCount: number;
   canAccessExecutedWorks: boolean;
   canAccessSiteDeliverables: boolean;
+  isViewOnly?: boolean;
 }
 
 export const AppSidebar: React.FC<AppSidebarProps> = ({
@@ -96,7 +98,8 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
   pendingDeliverablesByProject = {},
   personalNotesPendingCount,
   canAccessExecutedWorks,
-  canAccessSiteDeliverables
+  canAccessSiteDeliverables,
+  isViewOnly = false
 }) => {
   const [isProjectsGroupOpen, setIsProjectsGroupOpen] = useState<boolean>(true);
   const [expandedProjects, setExpandedProjects] = useState<Set<string>>(() => {
@@ -138,11 +141,12 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
   const visibleSubTabs = useMemo(() => {
     if (role === 'admin') return PROJECT_SUB_TABS;
     return SITE_PROJECT_SUB_TABS.filter((sub) => {
+      if (sub.id === 'daily-report' && isViewOnly) return false;
       if (sub.id === 'site-deliverables') return canAccessSiteDeliverables;
       if (sub.id === 'executed-works') return canAccessExecutedWorks;
       return true;
     });
-  }, [role, canAccessSiteDeliverables, canAccessExecutedWorks]);
+  }, [role, isViewOnly, canAccessSiteDeliverables, canAccessExecutedWorks]);
 
   const isAnyProjectSubTabActive = useMemo(() => {
     const activeSet = role === 'admin' ? PROJECT_SUB_TABS : SITE_PROJECT_SUB_TABS;
@@ -260,8 +264,15 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
               <div className="text-sm font-extrabold text-slate-900 dark:text-white truncate leading-tight">
                 DC DEPARTMENT
               </div>
-              <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 truncate">
-                {role === 'admin' ? 'لوحة الإدارة المركزية' : 'بوابة مهندس الموقع'}
+              <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 truncate flex items-center gap-1.5">
+                <span className="truncate">
+                  {role === 'admin' ? 'لوحة الإدارة المركزية' : 'بوابة مهندس الموقع'}
+                </span>
+                {isViewOnly && (
+                  <span className="px-1.5 py-0.2 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 font-mono text-[9px] font-extrabold shrink-0">
+                    VIEW
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -691,11 +702,12 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
               )}
             </div>
 
-            {renderMainNavButton({
-              id: 'report-issue',
-              label: 'إبلاغ عن عائق',
-              icon: AlertTriangle
-            })}
+            {!isViewOnly &&
+              renderMainNavButton({
+                id: 'report-issue',
+                label: 'إبلاغ عن عائق',
+                icon: AlertTriangle
+              })}
 
             {renderMainNavButton({
               id: 'my-tasks',

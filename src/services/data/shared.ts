@@ -1,4 +1,4 @@
-import { UserProfile, UserRole } from '../../types';
+import { UserProfile, UserRole, UserAccessMode } from '../../types';
 import { isSuperAdminEmail } from '../../config';
 import { stripUndefined } from '../firebase';
 import { normalizeNotificationPreferences } from '../../utils/notificationPreferences';
@@ -159,6 +159,7 @@ export const STORAGE_KEYS = {
   TASKS: 'dc_tasks_v2',
   ANNOUNCEMENTS: 'dc_announcements_v2',
   EXECUTED_WORKS: 'dc_executed_works_v2',
+  BOQ_ITEMS: 'dc_boq_items_v1',
   SITE_DELIVERABLES: 'dc_site_deliverables_v2',
   USERS: 'dc_users_v2',
   NOTIFICATIONS: 'dc_notifications_v2',
@@ -199,6 +200,11 @@ export function normalizeUserProfile(
 ): UserProfile {
   const email = normalizeEmail(raw.email || fallbackEmail);
   const role: UserRole = raw.role === 'admin' || isSuperAdminEmail(email) ? 'admin' : 'site';
+  const accessMode: UserAccessMode = isSuperAdminEmail(email)
+    ? 'edit'
+    : raw.accessMode === 'view'
+      ? 'view'
+      : 'edit';
   const now = new Date().toISOString();
   return stripUndefined({
     id: docId,
@@ -206,6 +212,7 @@ export function normalizeUserProfile(
     displayName: (raw.displayName || email || 'مستخدم').trim().slice(0, 150),
     jobTitle: raw.jobTitle !== undefined ? String(raw.jobTitle).trim().slice(0, 150) : undefined,
     role,
+    accessMode,
     allProjects: role === 'admin' ? true : raw.allProjects === true,
     canAccessExecutedWorks: role === 'admin' ? true : raw.canAccessExecutedWorks !== false,
     canAccessSiteDeliverables: true,
@@ -238,6 +245,7 @@ export interface CreateUserPayload {
   email: string;
   password: string;
   role: UserRole;
+  accessMode?: UserAccessMode;
   allProjects: boolean;
   canAccessExecutedWorks: boolean;
   canAccessSiteDeliverables: boolean;

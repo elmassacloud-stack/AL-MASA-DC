@@ -84,7 +84,7 @@ import {
   deleteStoredExcelFile,
   clearAllStoredExcelFiles
 } from '../../utils/excelLogsStorage';
-import { getAccessibleProjects, canAccessProject } from '../../utils/accessControl';
+import { getAccessibleProjects, canAccessProject, canUserEdit } from '../../utils/accessControl';
 import {
   generateExcelLogsAllProjectsPdfBlob,
   generateExcelLogsWorkbookPdfBlob,
@@ -100,6 +100,8 @@ interface Props {
   projects: Project[];
   siteDeliverables?: SiteDeliverable[];
   reports?: DailyReport[];
+  selectedProjectId?: string;
+  projectSelectionTick?: number;
 }
 
 interface UploadedExcelWorkbook {
@@ -279,13 +281,16 @@ export const AdminExcelLogsView: React.FC<Props> = ({
   currentUser,
   projects,
   siteDeliverables = [],
-  reports = []
+  reports = [],
+  selectedProjectId,
+  projectSelectionTick
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const uploadTargetProjectIdRef = useRef<string | null>(null);
   const uploadedFilesRef = useRef<UploadedExcelWorkbook[]>([]);
 
   const isAdmin = currentUser.role === 'admin';
+  const canEdit = canUserEdit(currentUser);
 
   // Projects strictly scoped to the user's authorized projects (active first, then completed)
   const sortedProjects = useMemo(() => {
@@ -297,9 +302,12 @@ export const AdminExcelLogsView: React.FC<Props> = ({
   }, [currentUser, projects]);
 
   // Selected project tab: 'all' (accessible sites overview) or a specific authorized Project ID
-  const [selectedProjectTab, setSelectedProjectTab] = useState<string>(() =>
-    sortedProjects.length > 0 ? sortedProjects[0].id : 'all'
-  );
+  const [selectedProjectTab, setSelectedProjectTab] = useState<string>(() => {
+    if (selectedProjectId && sortedProjects.some((p) => p.id === selectedProjectId)) {
+      return selectedProjectId;
+    }
+    return sortedProjects.length > 0 ? sortedProjects[0].id : 'all';
+  });
   const [projectTabSearch, setProjectTabSearch] = useState<string>('');
   const [activeFileByProject, setActiveFileByProject] = useState<Record<string, string>>({});
 
@@ -543,7 +551,23 @@ export const AdminExcelLogsView: React.FC<Props> = ({
     selectWorkbookEntry(targetEntry);
   };
 
+  // Sync active project tab immediately when user selects a project from the right sidebar
+  const didMountProjectSyncRef = useRef<boolean>(false);
+  useEffect(() => {
+    if (!didMountProjectSyncRef.current) {
+      didMountProjectSyncRef.current = true;
+      return;
+    }
+    const targetTab =
+      selectedProjectId && sortedProjects.some((p) => p.id === selectedProjectId)
+        ? selectedProjectId
+        : 'all';
+    selectProjectTab(targetTab);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedProjectId, projectSelectionTick]);
+
   const triggerUploadForProject = (projectId?: string) => {
+    if (!canEdit) return;
     if (sortedProjects.length === 0) {
       setUploadError('لا توجد مشاريع مصرح لك بالوصول إليها حالياً لرفع شيتات اللوج.');
       return;
@@ -972,7 +996,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
   };
 
   const handleDeleteAllExcelLogs = async () => {
-    if (!isAdmin || isClearingAllLogs) return;
+    if (!isAdmin || !canEdit || isClearingAllLogs) return;
     setIsClearingAllLogs(true);
     setUploadError(null);
     try {
@@ -1118,6 +1142,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
   }, [activeEntry]);
 
   const handleDeleteInternalSheet = (sheetIndex: number, sheetName: string) => {
+    if (!canEdit) return;
     if (!activeEntry) return;
     setUploadedFiles((prev) =>
       prev.map((entry) => {
@@ -1746,10 +1771,6 @@ export const AdminExcelLogsView: React.FC<Props> = ({
     );
   };
 
-  if (!isAdmin) {
-    return null;
-  }
-
   const activeProjectRemoteSources = activeProject
     ? remoteExcelSourcesByProject[activeProject.id] || []
     : [];
@@ -1757,18 +1778,20 @@ export const AdminExcelLogsView: React.FC<Props> = ({
   return (
     <div className="space-y-5 max-w-7xl mx-auto pb-16">
       {/* Hidden File Input */}
-      <input
-        ref={fileInputRef}
-        type="file"
-        multiple
-        accept=".xlsx,.xls,.xlsm,.xlsb,.xltx,.xltm,.ods,.csv,.tsv"
-        onChange={(e) => {
-          if (e.target.files) {
-            handleLocalFilesSelected(e.target.files);
-          }
-        }}
-        className="hidden"
-      />
+      {canEdit && (
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          accept=".xlsx,.xls,.xlsm,.xlsb,.xltx,.xltm,.ods,.csv,.tsv"
+          onChange={(e) => {
+            if (e.target.files) {
+              handleLocalFilesSelected(e.target.files);
+            }
+          }}
+          className="hidden"
+        />
+      )}
 
       {/* Page Header */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
@@ -1781,46 +1804,48 @@ export const AdminExcelLogsView: React.FC<Props> = ({
               <span>شيتات اللوج حسب المواقع والمشاريع (Excel Logs)</span>
             </h2>
             <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
-              تبويب خاص للأدمن محفوظ محلياً على جهازك (IndexedDB) لقراءة أوراق اللوج وتحليل آخر كود وحالات التقديمات على آخر Revision فقط بدون استهلاك قاعدة البيانات
+              تحليل واستعراض أوراق اللوج وحالات التقديمات على آخر Revision لكل مشروع
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
-          {uploadedFiles.length > 0 && (
+        {canEdit && (
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
+            {isAdmin && uploadedFiles.length > 0 && (
+              <button
+                type="button"
+                disabled={isClearingAllLogs || isParsing}
+                onClick={() => setConfirmClearAllLogs(true)}
+                className="w-full sm:w-auto min-h-[44px] px-3.5 py-2.5 bg-red-50 hover:bg-red-100 dark:bg-red-950/50 dark:hover:bg-red-900/60 border border-red-200 dark:border-red-800 disabled:opacity-50 text-red-700 dark:text-red-300 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation"
+              >
+                {isClearingAllLogs ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Trash2 className="w-4 h-4" />
+                )}
+                <span>حذف كل شيتات اللوج</span>
+              </button>
+            )}
+
             <button
               type="button"
-              disabled={isClearingAllLogs || isParsing}
-              onClick={() => setConfirmClearAllLogs(true)}
-              className="w-full sm:w-auto min-h-[44px] px-3.5 py-2.5 bg-red-50 hover:bg-red-100 dark:bg-red-950/50 dark:hover:bg-red-900/60 border border-red-200 dark:border-red-800 disabled:opacity-50 text-red-700 dark:text-red-300 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation"
+              disabled={isParsing || sortedProjects.length === 0}
+              onClick={() => triggerUploadForProject()}
+              className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation"
             >
-              {isClearingAllLogs ? (
+              {isParsing ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
-                <Trash2 className="w-4 h-4" />
+                <Plus className="w-4 h-4" />
               )}
-              <span>حذف كل شيتات اللوج</span>
+              <span>
+                {activeProject
+                  ? `رفع Excel لـ «${activeProject.name.length > 22 ? activeProject.name.slice(0, 21) + '…' : activeProject.name}»`
+                  : 'رفع ملف Excel من الجهاز'}
+              </span>
             </button>
-          )}
-
-          <button
-            type="button"
-            disabled={isParsing || sortedProjects.length === 0}
-            onClick={() => triggerUploadForProject()}
-            className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation"
-          >
-            {isParsing ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <Plus className="w-4 h-4" />
-            )}
-            <span>
-              {activeProject
-                ? `رفع Excel لـ «${activeProject.name.length > 22 ? activeProject.name.slice(0, 21) + '…' : activeProject.name}»`
-                : 'رفع ملف Excel من الجهاز'}
-            </span>
-          </button>
-        </div>
+          </div>
+        )}
       </div>
 
       {/* =====================================================================
@@ -2542,17 +2567,19 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                         <span>فتح التبويب</span>
                         <ArrowLeft className="w-3.5 h-3.5" />
                       </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          triggerUploadForProject(item.project.id);
-                        }}
-                        className="min-h-[36px] px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors shrink-0 whitespace-nowrap"
-                      >
-                        <Upload className="w-3.5 h-3.5" />
-                        <span>رفع Excel</span>
-                      </button>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            triggerUploadForProject(item.project.id);
+                          }}
+                          className="min-h-[36px] px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors shrink-0 whitespace-nowrap"
+                        >
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>رفع Excel</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                   );
@@ -2632,6 +2659,19 @@ export const AdminExcelLogsView: React.FC<Props> = ({
             </div>
           ) : projectUploadedFiles.length === 0 ? (
             <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 sm:p-6 border border-slate-200 dark:border-slate-800">
+              {!canEdit ? (
+                <div className="rounded-xl p-8 sm:p-10 text-center bg-slate-50/60 dark:bg-slate-800/30 border border-slate-200 dark:border-slate-700 space-y-2 max-w-lg mx-auto">
+                  <div className="w-12 h-12 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto">
+                    <FileSpreadsheet className="w-6 h-6" />
+                  </div>
+                  <div className="font-bold text-sm sm:text-base text-slate-900 dark:text-white">
+                    لا توجد شيتات لوج مرفوعة لهذا المشروع حالياً
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                    حسابك في وضع القراءة فقط (VIEW). عند توفر ملفات Excel للمشروع ستظهر هنا للاستعراض والتصفية والتصدير.
+                  </p>
+                </div>
+              ) : (
               <div
                 onDragOver={(e) => {
                   e.preventDefault();
@@ -2682,16 +2722,19 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   </div>
                 )}
               </div>
+              )}
             </div>
           ) : (
             /* Compact Uploaded Files Bar + Drag-and-Drop Support (Scoped to Active Project) */
             <div
               onDragOver={(e) => {
+                if (!canEdit) return;
                 e.preventDefault();
                 setIsDragging(true);
               }}
               onDragLeave={() => setIsDragging(false)}
               onDrop={(e) => {
+                if (!canEdit) return;
                 e.preventDefault();
                 setIsDragging(false);
                 if (e.dataTransfer.files?.length) {
@@ -2699,7 +2742,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 }
               }}
               className={`bg-white dark:bg-slate-900 rounded-2xl p-3.5 sm:p-4 border transition-colors ${
-                isDragging
+                isDragging && canEdit
                   ? 'border-blue-500 bg-blue-50/40 dark:bg-blue-950/30'
                   : 'border-slate-200 dark:border-slate-800'
               }`}
@@ -2708,15 +2751,17 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
                   ملفات لوج «{activeProject?.name || 'الموقع'}» ({projectUploadedFiles.length})
                 </span>
-                <span className="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:inline">
-                  اسحب وأفلت ملفات إضافية هنا لإضافتها لهذا الموقع
-                </span>
+                {canEdit && (
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:inline">
+                    اسحب وأفلت ملفات إضافية هنا لإضافتها لهذا الموقع
+                  </span>
+                )}
               </div>
 
               <div className="flex items-center gap-2 overflow-x-auto pb-1">
                 {projectUploadedFiles.map((item) => {
                   const isSelected = activeEntry?.id === item.id;
-                  const canDeleteItem = true;
+                  const canDeleteItem = canEdit;
                   return (
                     <div
                       key={item.id}
@@ -2831,20 +2876,22 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       <span>ضبط أعمدة الورقة</span>
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleDeleteInternalSheet(
-                          activeSheetAnalytics.sheetIndex,
-                          activeSheetAnalytics.sheetName
-                        )
-                      }
-                      className="min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer border border-rose-200 dark:border-rose-900/70 bg-rose-50/70 hover:bg-rose-100 dark:bg-rose-950/30 dark:hover:bg-rose-950/60 text-rose-700 dark:text-rose-300 transition-colors whitespace-nowrap"
-                      title="حذف هذه الورقة الداخلية من التحليل"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>حذف الورقة</span>
-                    </button>
+                    {canEdit && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleDeleteInternalSheet(
+                            activeSheetAnalytics.sheetIndex,
+                            activeSheetAnalytics.sheetName
+                          )
+                        }
+                        className="min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer border border-rose-200 dark:border-rose-900/70 bg-rose-50/70 hover:bg-rose-100 dark:bg-rose-950/30 dark:hover:bg-rose-950/60 text-rose-700 dark:text-rose-300 transition-colors whitespace-nowrap"
+                        title="حذف هذه الورقة الداخلية من التحليل"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>حذف الورقة</span>
+                      </button>
+                    )}
                   </>
                 )}
 
@@ -2976,22 +3023,24 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                         ({s.totalRows})
                       </span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleDeleteInternalSheet(s.sheetIndex, s.sheetName);
-                      }}
-                      title={`حذف الورقة «${s.sheetName}»`}
-                      aria-label={`حذف الورقة ${s.sheetName}`}
-                      className={`p-1.5 ml-1 rounded-md cursor-pointer transition-colors ${
-                        isActive
-                          ? 'text-blue-100 hover:text-white hover:bg-blue-700'
-                          : 'text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50'
-                      }`}
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
+                    {canEdit && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteInternalSheet(s.sheetIndex, s.sheetName);
+                        }}
+                        title={`حذف الورقة «${s.sheetName}»`}
+                        aria-label={`حذف الورقة ${s.sheetName}`}
+                        className={`p-1.5 ml-1 rounded-md cursor-pointer transition-colors ${
+                          isActive
+                            ? 'text-blue-100 hover:text-white hover:bg-blue-700'
+                            : 'text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50'
+                        }`}
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 );
               })}
@@ -4142,18 +4191,20 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                           </div>
 
                           <div className="flex items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleDeleteInternalSheet(sheet.sheetIndex, sheet.sheetName);
-                              }}
-                              title={`حذف الورقة «${sheet.sheetName}»`}
-                              aria-label={`حذف الورقة ${sheet.sheetName}`}
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:text-rose-400 dark:hover:bg-rose-950/50 cursor-pointer transition-colors"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            {canEdit && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleDeleteInternalSheet(sheet.sheetIndex, sheet.sheetName);
+                                }}
+                                title={`حذف الورقة «${sheet.sheetName}»`}
+                                aria-label={`حذف الورقة ${sheet.sheetName}`}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:text-rose-400 dark:hover:bg-rose-950/50 cursor-pointer transition-colors"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                             <span className="text-xs font-bold text-blue-600 dark:text-blue-400 inline-flex items-center gap-1">
                               <span>فتح</span>
                               <ArrowLeft className="w-3.5 h-3.5" />
@@ -4577,15 +4628,17 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                               >
                                 التفاصيل
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteInternalSheet(s.sheetIndex, s.sheetName)}
-                                title={`حذف الورقة «${s.sheetName}»`}
-                                aria-label={`حذف الورقة ${s.sheetName}`}
-                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:text-rose-400 dark:hover:bg-rose-950/50 cursor-pointer transition-colors"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                              {canEdit && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteInternalSheet(s.sheetIndex, s.sheetName)}
+                                  title={`حذف الورقة «${s.sheetName}»`}
+                                  aria-label={`حذف الورقة ${s.sheetName}`}
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:text-rose-400 dark:hover:bg-rose-950/50 cursor-pointer transition-colors"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>

@@ -19,7 +19,7 @@ import {
 import { UserProfile, ProjectTask, TaskAttachment } from '../../types';
 import { TASK_ATTACHMENT_RETENTION_HOURS } from '../../config';
 import { dataService, formatFirestoreError } from '../../services/dataService';
-import { canAccessProject } from '../../utils/accessControl';
+import { canAccessProject, canUserEdit } from '../../utils/accessControl';
 import {
   formatFileSize,
   getRemainingRetentionInfo,
@@ -38,6 +38,7 @@ interface Props {
 }
 
 export const MyTasksView: React.FC<Props> = ({ currentUser, tasks }) => {
+  const canEdit = canUserEdit(currentUser);
   const [completingTask, setCompletingTask] = useState<ProjectTask | null>(null);
   const [proofNote, setProofNote] = useState<string>('');
   const [proofAttachment, setProofAttachment] = useState<string>('');
@@ -94,7 +95,7 @@ export const MyTasksView: React.FC<Props> = ({ currentUser, tasks }) => {
 
   const handleCompleteSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!completingTask || isCompleting) return;
+    if (!canEdit || !completingTask || isCompleting) return;
 
     setCompleteError(null);
     setIsCompleting(true);
@@ -483,15 +484,17 @@ export const MyTasksView: React.FC<Props> = ({ currentUser, tasks }) => {
 
                 {renderTaskAttachmentsBlock(task)}
 
-                <div className="flex justify-end pt-2 border-t border-slate-100 dark:border-slate-800">
-                  <button
-                    onClick={() => setCompletingTask(task)}
-                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold rounded-xl shadow-xs transition-colors flex items-center gap-2 cursor-pointer"
-                  >
-                    <CheckSquare className="w-4 h-4" />
-                    <span>إنجاز المهمة وإرفاق الإثبات</span>
-                  </button>
-                </div>
+                {canEdit && (
+                  <div className="flex justify-end pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <button
+                      onClick={() => setCompletingTask(task)}
+                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold rounded-xl shadow-xs transition-colors flex items-center gap-2 cursor-pointer"
+                    >
+                      <CheckSquare className="w-4 h-4" />
+                      <span>إنجاز المهمة وإرفاق الإثبات</span>
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })

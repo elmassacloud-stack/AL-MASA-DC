@@ -22,10 +22,11 @@ import {
   Hammer,
   FileUp
 } from 'lucide-react';
-import { UserProfile, Project, UserRole } from '../../types';
+import { UserProfile, Project, UserRole, UserAccessMode } from '../../types';
 import { dataService, formatFirestoreError } from '../../services/dataService';
 import { translateFirebaseAuthError } from '../../services/firebase';
 import { isSuperAdminEmail } from '../../config';
+import { canUserEdit, getUserAccessMode } from '../../utils/accessControl';
 
 interface Props {
   users: UserProfile[];
@@ -44,6 +45,8 @@ export const AdminUsersView: React.FC<Props> = ({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
 
+  const canEditUsers = canUserEdit(currentUser);
+
   // New user form state
   const [displayName, setDisplayName] = useState<string>('');
   const [jobTitle, setJobTitle] = useState<string>('');
@@ -51,6 +54,7 @@ export const AdminUsersView: React.FC<Props> = ({
   const [password, setPassword] = useState<string>('');
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [role, setRole] = useState<UserRole>('site');
+  const [accessMode, setAccessMode] = useState<UserAccessMode>('edit');
   const [allProjects, setAllProjects] = useState<boolean>(false);
   const [canAccessExecutedWorks, setCanAccessExecutedWorks] = useState<boolean>(true);
   const [assignedProjects, setAssignedProjects] = useState<string[]>(
@@ -76,6 +80,7 @@ export const AdminUsersView: React.FC<Props> = ({
     setPassword('');
     setShowPassword(false);
     setRole('site');
+    setAccessMode('edit');
     setAllProjects(false);
     setCanAccessExecutedWorks(true);
     setAssignedProjects(projects[0]?.id ? [projects[0].id] : []);
@@ -84,12 +89,14 @@ export const AdminUsersView: React.FC<Props> = ({
   };
 
   const handleOpenCreateModal = () => {
+    if (!canEditUsers) return;
     resetCreateForm();
     setIsCreating(true);
   };
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canEditUsers) return;
     setCreateError(null);
 
     if (!displayName.trim() || !jobTitle.trim() || !email.trim() || !password) {
@@ -115,6 +122,7 @@ export const AdminUsersView: React.FC<Props> = ({
         email: email.trim().toLowerCase(),
         password,
         role,
+        accessMode,
         allProjects: role === 'admin' ? true : allProjects,
         canAccessExecutedWorks: role === 'admin' ? true : canAccessExecutedWorks,
         canAccessSiteDeliverables: true,
@@ -142,7 +150,7 @@ export const AdminUsersView: React.FC<Props> = ({
 
   const handleSaveEditUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingUser) return;
+    if (!editingUser || !canEditUsers) return;
     setEditError(null);
 
     if (!editingUser.displayName.trim()) {
@@ -156,12 +164,18 @@ export const AdminUsersView: React.FC<Props> = ({
       return;
     }
 
+    const resolvedAccessMode: UserAccessMode =
+      isSuperAdminEmail(editingUser.email) || editingUser.id === currentUser.id
+        ? 'edit'
+        : getUserAccessMode(editingUser);
+
     setIsSubmittingEdit(true);
     try {
       await dataService.updateUser(editingUser.id, {
         displayName: editingUser.displayName.trim(),
         jobTitle: (editingUser.jobTitle || '').trim(),
         role: editingUser.role,
+        accessMode: resolvedAccessMode,
         allProjects: isAll,
         canAccessExecutedWorks:
           editingUser.role === 'admin' ? true : editingUser.canAccessExecutedWorks !== false,
@@ -170,7 +184,7 @@ export const AdminUsersView: React.FC<Props> = ({
         phone: (editingUser.phone || '').trim() || undefined
       });
       setEditingUser(null);
-      showToast('تم تحديث بيانات المستخدم والمشاريع المسندة بنجاح.');
+      showToast('تم تحديث بيانات المستخدم وصلاحياته بنجاح.');
     } catch (err) {
       setEditError(formatFirestoreError(err));
     } finally {
@@ -178,8 +192,23 @@ export const AdminUsersView: React.FC<Props> = ({
     }
   };
 
+  const toggleAccessMode = async (user: UserProfile) => {
+    if (!canEditUsers || isSuperAdminEmail(user.email) || user.id === currentUser.id) return;
+    const nextMode: UserAccessMode = getUserAccessMode(user) === 'edit' ? 'view' : 'edit';
+    try {
+      await dataService.updateUser(user.id, { accessMode: nextMode });
+      showToast(
+        nextMode === 'edit'
+          ? `تم تحويل صلاحية ${user.displayName} إلى معدل (EDIT).`
+          : `تم تحويل صلاحية ${user.displayName} إلى قارئ فقط (VIEW).`
+      );
+    } catch (err) {
+      showToast(formatFirestoreError(err));
+    }
+  };
+
   const toggleStatus = async (user: UserProfile) => {
-    if (isSuperAdminEmail(user.email) || user.id === currentUser.id) return;
+    if (!canEditUsers || isSuperAdminEmail(user.email) || user.id === currentUser.id) return;
     const nextStatus = user.status === 'active' ? 'disabled' : 'active';
     try {
       await dataService.updateUser(user.id, { status: nextStatus });
@@ -194,7 +223,7 @@ export const AdminUsersView: React.FC<Props> = ({
   };
 
   const handleDeleteUser = async (user: UserProfile) => {
-    if (isSuperAdminEmail(user.email) || user.id === currentUser.id) return;
+    if (!canEditUsers || isSuperAdminEmail(user.email) || user.id === currentUser.id) return;
     try {
       const ok = await dataService.deleteUser(user.id);
       setConfirmDeleteId(null);
@@ -234,6 +263,8 @@ export const AdminUsersView: React.FC<Props> = ({
 
   const activeCount = users.filter((u) => u.status === 'active').length;
   const disabledCount = users.filter((u) => u.status === 'disabled').length;
+  const editModeCount = users.filter((u) => getUserAccessMode(u) === 'edit').length;
+  const viewModeCount = users.filter((u) => getUserAccessMode(u) === 'view').length;
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-16">
@@ -245,18 +276,20 @@ export const AdminUsersView: React.FC<Props> = ({
             <span>إدارة المستخدمين والصلاحيات</span>
           </h2>
           <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 font-medium mt-0.5">
-            إضافة المستخدمين، تحديد المسمى الوظيفي وكلمة المرور، وتخصيص المواقع والمشاريع المصرح بها
+            إضافة المستخدمين، تحديد وضع الصلاحية (معدل EDIT / قارئ فقط VIEW)، وتخصيص المواقع والمشاريع المصرح بها
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleOpenCreateModal}
-          className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer shadow-xs self-start sm:self-auto transition-colors whitespace-nowrap"
-        >
-          <UserPlus className="w-4 h-4" />
-          <span>إضافة مستخدم جديد</span>
-        </button>
+        {canEditUsers && (
+          <button
+            type="button"
+            onClick={handleOpenCreateModal}
+            className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer shadow-xs self-start sm:self-auto transition-colors whitespace-nowrap"
+          >
+            <UserPlus className="w-4 h-4" />
+            <span>إضافة مستخدم جديد</span>
+          </button>
+        )}
       </div>
 
       {actionFeedback && (
@@ -267,7 +300,7 @@ export const AdminUsersView: React.FC<Props> = ({
       )}
 
       {/* Search & Summary Bar */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="relative flex-1 max-w-md">
           <input
             type="text"
@@ -279,7 +312,7 @@ export const AdminUsersView: React.FC<Props> = ({
           <Search className="w-4 h-4 text-slate-400 absolute right-3 top-3 pointer-events-none" />
         </div>
 
-        <div className="flex items-center gap-2 text-xs font-bold tabular-nums">
+        <div className="flex flex-wrap items-center gap-2 text-xs font-bold tabular-nums">
           <span className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
             الإجمالي: {users.length}
           </span>
@@ -289,6 +322,12 @@ export const AdminUsersView: React.FC<Props> = ({
           <span className="px-3 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
             معطل: {disabledCount}
           </span>
+          <span className="px-3 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+            معدل (EDIT): {editModeCount}
+          </span>
+          <span className="px-3 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+            قارئ فقط (VIEW): {viewModeCount}
+          </span>
         </div>
       </div>
 
@@ -297,6 +336,7 @@ export const AdminUsersView: React.FC<Props> = ({
         {filteredUsers.map((user, index) => {
           const isMe = user.id === currentUser.id;
           const isSuper = isSuperAdminEmail(user.email);
+          const userAccessMode = getUserAccessMode(user);
           const hasAll = user.role === 'admin' || user.allProjects === true || isSuper;
           const userProjs = projects.filter((p) => (user.assignedProjects || []).includes(p.id));
           const isConfirmingDelete = confirmDeleteId === user.id;
@@ -372,20 +412,37 @@ export const AdminUsersView: React.FC<Props> = ({
                   </span>
                 </div>
 
-                {/* Status Indicator */}
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-600 dark:text-slate-400 font-medium">حالة الحساب:</span>
-                  {user.status === 'active' ? (
-                    <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-bold">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>نشط ومفعل</span>
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400 font-bold">
-                      <XCircle className="w-3.5 h-3.5" />
-                      <span>معطل</span>
-                    </span>
-                  )}
+                {/* Status & Access Mode Indicators */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-slate-600 dark:text-slate-400 font-medium">حالة الحساب:</span>
+                    {user.status === 'active' ? (
+                      <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-bold">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>نشط ومفعل</span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400 font-bold">
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>معطل</span>
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-slate-600 dark:text-slate-400 font-medium">مستوى التحكم:</span>
+                    {userAccessMode === 'edit' ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                        <Edit2 className="w-3 h-3" />
+                        <span>معدل (EDIT)</span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold bg-amber-50 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                        <Eye className="w-3 h-3" />
+                        <span>قارئ فقط (VIEW)</span>
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 {/* Assigned Projects */}
@@ -438,82 +495,117 @@ export const AdminUsersView: React.FC<Props> = ({
                       <FileUp className="w-3.5 h-3.5 text-blue-600" />
                       <span>تبويب تسليمات الموقع:</span>
                     </span>
-                    <span className="text-[11px] px-2 py-0.5 rounded-md font-bold bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                      مصرح بالرفع والوصول
-                    </span>
+                    {userAccessMode === 'view' ? (
+                      <span className="text-[11px] px-2 py-0.5 rounded-md font-bold bg-amber-50 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                        عرض وتحميل فقط (VIEW)
+                      </span>
+                    ) : (
+                      <span className="text-[11px] px-2 py-0.5 rounded-md font-bold bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                        مصرح بالرفع والوصول
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
 
               {/* Action Buttons */}
-              <div className="pt-3 mt-4 border-t border-slate-100 dark:border-slate-800 text-xs">
-                {isConfirmingDelete ? (
-                  <div className="flex items-center justify-between gap-2 bg-rose-50 dark:bg-rose-950/50 p-2 rounded-xl border border-rose-200 dark:border-rose-800">
-                    <span className="font-bold text-rose-800 dark:text-rose-200">تأكيد حذف المستخدم؟</span>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteUser(user)}
-                        className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer"
-                      >
-                        حذف نهائي
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteId(null)}
-                        className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 cursor-pointer"
-                      >
-                        إلغاء
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditError(null);
-                        setEditingUser({ ...user });
-                      }}
-                      className="px-3 py-1.5 rounded-lg font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-blue-50 hover:text-blue-700 dark:hover:bg-blue-950 dark:hover:text-blue-300 transition-colors flex items-center gap-1.5 cursor-pointer"
-                      title="تعديل بيانات ومشاريع المستخدم"
-                    >
-                      <Edit2 className="w-3.5 h-3.5" />
-                      <span>تعديل المشاريع والبيانات</span>
-                    </button>
-
-                    {!isSuper && !isMe && (
-                      <div className="flex items-center gap-1">
+              {canEditUsers && (
+                <div className="pt-3 mt-4 border-t border-slate-100 dark:border-slate-800 text-xs">
+                  {isConfirmingDelete ? (
+                    <div className="flex items-center justify-between gap-2 bg-rose-50 dark:bg-rose-950/50 p-2 rounded-xl border border-rose-200 dark:border-rose-800">
+                      <span className="font-bold text-rose-800 dark:text-rose-200">تأكيد حذف المستخدم؟</span>
+                      <div className="flex items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => toggleStatus(user)}
-                          className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
-                            user.status === 'active'
-                              ? 'border-slate-200 dark:border-slate-700 text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950'
-                              : 'border-emerald-200 dark:border-emerald-800 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950'
-                          }`}
-                          title={user.status === 'active' ? 'تعطيل الحساب' : 'تفعيل الحساب'}
+                          onClick={() => handleDeleteUser(user)}
+                          className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer"
                         >
-                          {user.status === 'active' ? (
-                            <Lock className="w-4 h-4" />
-                          ) : (
-                            <Unlock className="w-4 h-4" />
-                          )}
+                          حذف نهائي
                         </button>
-
                         <button
                           type="button"
-                          onClick={() => setConfirmDeleteId(user.id)}
-                          className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950 transition-colors cursor-pointer"
-                          title="حذف المستخدم"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 cursor-pointer"
                         >
-                          <Trash2 className="w-4 h-4" />
+                          إلغاء
                         </button>
                       </div>
-                    )}
-                  </div>
-                )}
-              </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditError(null);
+                          setEditingUser({ ...user, accessMode: userAccessMode });
+                        }}
+                        className="px-3 py-1.5 rounded-lg font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-blue-50 hover:text-blue-700 dark:hover:bg-blue-950 dark:hover:text-blue-300 transition-colors flex items-center gap-1.5 cursor-pointer"
+                        title="تعديل بيانات ومشاريع وصلاحية المستخدم"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                        <span>تعديل الصلاحيات</span>
+                      </button>
+
+                      {!isSuper && !isMe && (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => toggleAccessMode(user)}
+                            className={`px-2 py-1.5 rounded-lg border font-bold text-[11px] flex items-center gap-1 transition-colors cursor-pointer ${
+                              userAccessMode === 'edit'
+                                ? 'border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950'
+                                : 'border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950'
+                            }`}
+                            title={
+                              userAccessMode === 'edit'
+                                ? 'تحويل إلى قارئ فقط (VIEW)'
+                                : 'تحويل إلى معدل (EDIT)'
+                            }
+                          >
+                            {userAccessMode === 'edit' ? (
+                              <>
+                                <Eye className="w-3.5 h-3.5" />
+                                <span>VIEW</span>
+                              </>
+                            ) : (
+                              <>
+                                <Edit2 className="w-3.5 h-3.5" />
+                                <span>EDIT</span>
+                              </>
+                            )}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => toggleStatus(user)}
+                            className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
+                              user.status === 'active'
+                                ? 'border-slate-200 dark:border-slate-700 text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950'
+                                : 'border-emerald-200 dark:border-emerald-800 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950'
+                            }`}
+                            title={user.status === 'active' ? 'تعطيل الحساب' : 'تفعيل الحساب'}
+                          >
+                            {user.status === 'active' ? (
+                              <Lock className="w-4 h-4" />
+                            ) : (
+                              <Unlock className="w-4 h-4" />
+                            )}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(user.id)}
+                            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950 transition-colors cursor-pointer"
+                            title="حذف المستخدم"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           );
         })}
@@ -582,42 +674,104 @@ export const AdminUsersView: React.FC<Props> = ({
               </div>
 
               {!isSuperAdminEmail(editingUser.email) && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      الدور والصلاحية
-                    </label>
-                    <select
-                      value={editingUser.role}
-                      onChange={(e) =>
-                        setEditingUser({
-                          ...editingUser,
-                          role: e.target.value as UserRole,
-                          allProjects: e.target.value === 'admin' ? true : editingUser.allProjects
-                        })
-                      }
-                      className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white font-bold"
-                    >
-                      <option value="site">مهندس / مراقب موقع (Site)</option>
-                      <option value="admin">مسؤول النظام / مدير DC (Admin)</option>
-                    </select>
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        الدور والصلاحية
+                      </label>
+                      <select
+                        value={editingUser.role}
+                        onChange={(e) =>
+                          setEditingUser({
+                            ...editingUser,
+                            role: e.target.value as UserRole,
+                            allProjects: e.target.value === 'admin' ? true : editingUser.allProjects
+                          })
+                        }
+                        className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white font-bold"
+                      >
+                        <option value="site">مهندس / مراقب موقع (Site)</option>
+                        <option value="admin">مسؤول النظام / مدير DC (Admin)</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        رقم الجوال (اختياري)
+                      </label>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={editingUser.phone || ''}
+                        onChange={(e) =>
+                          setEditingUser({ ...editingUser, phone: e.target.value })
+                        }
+                        className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white font-mono text-left"
+                      />
+                    </div>
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      رقم الجوال (اختياري)
-                    </label>
-                    <input
-                      type="text"
-                      dir="ltr"
-                      value={editingUser.phone || ''}
-                      onChange={(e) =>
-                        setEditingUser({ ...editingUser, phone: e.target.value })
-                      }
-                      className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white font-mono text-left"
-                    />
-                  </div>
-                </div>
+                  {/* Access Mode Selector (EDIT / VIEW) */}
+                  {editingUser.id !== currentUser.id && (
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                        مستوى التحكم في النظام (EDIT / VIEW)
+                      </label>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingUser({ ...editingUser, accessMode: 'edit' })
+                          }
+                          className={`p-3 rounded-xl border text-right transition-all cursor-pointer ${
+                            getUserAccessMode(editingUser) === 'edit'
+                              ? 'bg-blue-50 dark:bg-blue-950/60 border-blue-500 ring-2 ring-blue-500/20'
+                              : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 hover:border-slate-300'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-xs text-slate-900 dark:text-white flex items-center gap-1.5">
+                              <Edit2 className="w-3.5 h-3.5 text-blue-600" />
+                              <span>معدل</span>
+                            </span>
+                            <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-900 text-blue-700 dark:text-blue-200">
+                              EDIT
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1">
+                            صلاحية الإضافة والتعديل والرفع والحذف
+                          </p>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingUser({ ...editingUser, accessMode: 'view' })
+                          }
+                          className={`p-3 rounded-xl border text-right transition-all cursor-pointer ${
+                            getUserAccessMode(editingUser) === 'view'
+                              ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-500 ring-2 ring-amber-500/20'
+                              : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 hover:border-slate-300'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-xs text-slate-900 dark:text-white flex items-center gap-1.5">
+                              <Eye className="w-3.5 h-3.5 text-amber-600" />
+                              <span>قارئ فقط</span>
+                            </span>
+                            <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900 text-amber-800 dark:text-amber-200">
+                              VIEW
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1">
+                            عرض وتصفية وتصدير فقط بدون تعديل
+                          </p>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
 
               {/* Tab & Projects Access Permissions */}
@@ -871,6 +1025,60 @@ export const AdminUsersView: React.FC<Props> = ({
                     onChange={(e) => setPhone(e.target.value)}
                     className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white font-mono text-left"
                   />
+                </div>
+              </div>
+
+              {/* Access Mode Selector (EDIT / VIEW) */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                  مستوى التحكم في النظام (EDIT / VIEW)
+                </label>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setAccessMode('edit')}
+                    className={`p-3 rounded-xl border text-right transition-all cursor-pointer ${
+                      accessMode === 'edit'
+                        ? 'bg-blue-50 dark:bg-blue-950/60 border-blue-500 ring-2 ring-blue-500/20'
+                        : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-xs text-slate-900 dark:text-white flex items-center gap-1.5">
+                        <Edit2 className="w-3.5 h-3.5 text-blue-600" />
+                        <span>معدل</span>
+                      </span>
+                      <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-900 text-blue-700 dark:text-blue-200">
+                        EDIT
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1">
+                      صلاحية الإضافة والتعديل والرفع والحذف
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setAccessMode('view')}
+                    className={`p-3 rounded-xl border text-right transition-all cursor-pointer ${
+                      accessMode === 'view'
+                        ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-500 ring-2 ring-amber-500/20'
+                        : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-xs text-slate-900 dark:text-white flex items-center gap-1.5">
+                        <Eye className="w-3.5 h-3.5 text-amber-600" />
+                        <span>قارئ فقط</span>
+                      </span>
+                      <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900 text-amber-800 dark:text-amber-200">
+                        VIEW
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1">
+                      عرض وتصفية وتصدير فقط بدون تعديل
+                    </p>
+                  </button>
                 </div>
               </div>
 

@@ -22,16 +22,20 @@ import {
   Image as ImageIcon,
   Eye,
   Download,
-  FileDown
+  FileDown,
+  ClipboardList,
+  Link2
 } from 'lucide-react';
 import {
   ExecutedWork,
+  BoqWorkItem,
   Project,
   UserProfile,
   WorkDiscipline,
   ExecutedWorkReviewStatus,
   ReportAttachment
 } from '../../types';
+import { BoqProgressSection } from './BoqProgressSection';
 import { WORK_DISCIPLINE_CONFIG, MAX_REPORT_ATTACHMENTS } from '../../config';
 import {
   dataService,
@@ -39,7 +43,7 @@ import {
   ReportUploadProgress
 } from '../../services/dataService';
 import { getTodayDateStr } from '../../seedData';
-import { getAccessibleProjects, canAccessProject } from '../../utils/accessControl';
+import { getAccessibleProjects, canAccessProject, canUserEdit } from '../../utils/accessControl';
 import { exportExecutedWorksToExcel } from '../../utils/exportUtils';
 import {
   generateTabularSectionPdfBlob,
@@ -59,6 +63,7 @@ interface Props {
   currentUser: UserProfile;
   projects: Project[];
   executedWorks: ExecutedWork[];
+  boqItems?: BoqWorkItem[];
   users?: UserProfile[];
   selectedProjectId?: string;
   projectSelectionTick?: number;
@@ -68,34 +73,47 @@ export const ExecutedWorksView: React.FC<Props> = ({
   currentUser,
   projects,
   executedWorks,
+  boqItems = [],
   users = [],
   selectedProjectId,
   projectSelectionTick
 }) => {
   const isAdmin = currentUser.role === 'admin';
+  const canEdit = canUserEdit(currentUser);
   const accessibleProjects = useMemo(
     () => getAccessibleProjects(currentUser, projects),
     [currentUser, projects]
   );
 
+  // Active internal section: BOQ Progress Table vs Daily Execution Log
+  const [activeSection, setActiveSection] = useState<'boq' | 'daily'>('boq');
+  const [filterBoqItemId, setFilterBoqItemId] = useState<string>('all');
+
   // Filters & Daily Progress Date
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [filterProjectId, setFilterProjectId] = useState<string>(selectedProjectId || 'all');
 
-  useEffect(() => {
-    if (selectedProjectId) {
-      setFilterProjectId(selectedProjectId);
-    }
-  }, [selectedProjectId, projectSelectionTick]);
   const [filterDiscipline, setFilterDiscipline] = useState<string>('all');
   const [filterAuthorId, setFilterAuthorId] = useState<string>('all');
   const [filterReviewStatus, setFilterReviewStatus] = useState<string>('all');
+  const [filterDateFrom, setFilterDateFrom] = useState<string>('');
+  const [filterDateTo, setFilterDateTo] = useState<string>('');
   const [progressDate, setProgressDate] = useState<string>(() => getTodayDateStr());
 
   // Create / Edit Modal state
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [editingWork, setEditingWork] = useState<ExecutedWork | null>(null);
-  const [projectId, setProjectId] = useState<string>(accessibleProjects[0]?.id || '');
+  const [projectId, setProjectId] = useState<string>(
+    selectedProjectId || accessibleProjects[0]?.id || ''
+  );
+  const [selectedBoqItemId, setSelectedBoqItemId] = useState<string>('');
+
+  useEffect(() => {
+    setFilterProjectId(selectedProjectId || 'all');
+    if (selectedProjectId) {
+      setProjectId(selectedProjectId);
+    }
+  }, [selectedProjectId, projectSelectionTick]);
   const [workDate, setWorkDate] = useState<string>(getTodayDateStr());
   const [discipline, setDiscipline] = useState<WorkDiscipline>('civil_structural');
   const [workDescription, setWorkDescription] = useState<string>('');
@@ -147,11 +165,46 @@ export const ExecutedWorksView: React.FC<Props> = ({
     setTimeout(() => setToastMsg(null), 3500);
   };
 
-  // Scope executedWorks by project access
+  // Scope executedWorks & boqItems by project access
   const scopedWorks = useMemo(
     () => executedWorks.filter((w) => canAccessProject(currentUser, w.projectId)),
     [executedWorks, currentUser]
   );
+
+  const scopedBoqItems = useMemo(
+    () => boqItems.filter((b) => canAccessProject(currentUser, b.projectId)),
+    [boqItems, currentUser]
+  );
+
+  const projectBoqOptions = useMemo(
+    () => scopedBoqItems.filter((b) => b.projectId === projectId),
+    [scopedBoqItems, projectId]
+  );
+
+  // Compute live cumulative preview for the currently selected BOQ item inside the Create/Edit modal
+  const selectedBoqPreview = useMemo(() => {
+    if (!selectedBoqItemId) return null;
+    const item = scopedBoqItems.find((b) => b.id === selectedBoqItemId);
+    if (!item) return null;
+    const otherLogged = scopedWorks
+      .filter((w) => w.boqItemId === item.id && w.id !== editingWork?.id)
+      .reduce((sum, w) => sum + (typeof w.quantity === 'number' && Number.isFinite(w.quantity) ? w.quantity : 0), 0);
+    const currentExecuted = (item.openingExecutedQuantity || 0) + otherLogged;
+    const inputQty = quantity.trim() !== '' && Number.isFinite(Number(quantity)) ? Math.max(0, Number(quantity)) : 0;
+    const projectedExecuted = Math.round((currentExecuted + inputQty) * 1000) / 1000;
+    const projectedRemaining = Math.max(0, Math.round((item.totalQuantity - projectedExecuted) * 1000) / 1000);
+    const projectedPercent =
+      item.totalQuantity > 0
+        ? Math.min(100, Math.round((projectedExecuted / item.totalQuantity) * 100))
+        : 0;
+    return {
+      item,
+      currentExecuted: Math.round(currentExecuted * 1000) / 1000,
+      projectedExecuted,
+      projectedRemaining,
+      projectedPercent
+    };
+  }, [selectedBoqItemId, scopedBoqItems, scopedWorks, editingWork?.id, quantity]);
 
   // Engineer options for Admin filter
   const engineerOptions = useMemo(() => {
@@ -167,15 +220,24 @@ export const ExecutedWorksView: React.FC<Props> = ({
 
   const filteredWorks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const rawFrom = filterDateFrom.trim();
+    const rawTo = filterDateTo.trim();
+    const rangeFrom = rawFrom && rawTo && rawFrom > rawTo ? rawTo : rawFrom;
+    const rangeTo = rawFrom && rawTo && rawFrom > rawTo ? rawFrom : rawTo;
+
     return scopedWorks.filter((w) => {
       if (filterProjectId !== 'all' && w.projectId !== filterProjectId) return false;
+      if (filterBoqItemId !== 'all' && w.boqItemId !== filterBoqItemId) return false;
       if (filterDiscipline !== 'all' && w.discipline !== filterDiscipline) return false;
       if (isAdmin && filterAuthorId !== 'all' && w.authorId !== filterAuthorId) return false;
       if (filterReviewStatus !== 'all' && w.reviewStatus !== filterReviewStatus) return false;
+      if (rangeFrom && w.workDate < rangeFrom) return false;
+      if (rangeTo && w.workDate > rangeTo) return false;
       if (q) {
         const hay = [
           w.workDescription,
           w.projectName,
+          w.boqItemName || '',
           w.locationArea || '',
           w.relatedSubmittalNumber || '',
           w.notes || '',
@@ -191,10 +253,13 @@ export const ExecutedWorksView: React.FC<Props> = ({
   }, [
     scopedWorks,
     filterProjectId,
+    filterBoqItemId,
     filterDiscipline,
     isAdmin,
     filterAuthorId,
     filterReviewStatus,
+    filterDateFrom,
+    filterDateTo,
     searchQuery
   ]);
 
@@ -237,8 +302,13 @@ export const ExecutedWorksView: React.FC<Props> = ({
 
   const openCreateModal = (prefillDailyReport = false) => {
     const today = getTodayDateStr();
+    const defaultProjId =
+      filterProjectId !== 'all' && accessibleProjects.some((p) => p.id === filterProjectId)
+        ? filterProjectId
+        : accessibleProjects[0]?.id || '';
     setEditingWork(null);
-    setProjectId(accessibleProjects[0]?.id || '');
+    setProjectId(defaultProjId);
+    setSelectedBoqItemId('');
     setWorkDate(today);
     setDiscipline('civil_structural');
     setWorkDescription(prefillDailyReport ? `تقرير الأعمال المنفذة اليومي — ${today}` : '');
@@ -264,9 +334,35 @@ export const ExecutedWorksView: React.FC<Props> = ({
     }
   };
 
+  const openCreateModalForBoq = (item: BoqWorkItem) => {
+    if (!canEdit) return;
+    const today = getTodayDateStr();
+    setEditingWork(null);
+    setProjectId(item.projectId);
+    setSelectedBoqItemId(item.id);
+    setWorkDate(today);
+    setDiscipline(item.discipline);
+    setWorkDescription(`تنفيذ بند: ${item.itemName}`);
+    setLocationArea('');
+    setQuantity('');
+    setUnit(item.unit || 'م³');
+    setCompletionPercent(100);
+    setRelatedSubmittalNumber('');
+    setNotes('');
+    setAdminNote('');
+    setReviewStatus(isAdmin ? 'approved' : 'pending');
+    setExistingAttachments([]);
+    setPendingAttachments([]);
+    setAttachmentError(null);
+    setUploadProgress(null);
+    setFormError(null);
+    setIsModalOpen(true);
+  };
+
   const openEditModal = (work: ExecutedWork) => {
     setEditingWork(work);
     setProjectId(work.projectId);
+    setSelectedBoqItemId(work.boqItemId || '');
     setWorkDate(work.workDate);
     setDiscipline(work.discipline);
     setWorkDescription(work.workDescription);
@@ -406,6 +502,12 @@ export const ExecutedWorksView: React.FC<Props> = ({
       return;
     }
 
+    const linkedBoq = selectedBoqItemId
+      ? scopedBoqItems.find((b) => b.id === selectedBoqItemId) || null
+      : null;
+    const effectiveCompletionPercent =
+      linkedBoq && selectedBoqPreview ? selectedBoqPreview.projectedPercent : completionPercent;
+
     setIsSubmitting(true);
     setUploadProgress(null);
     try {
@@ -417,9 +519,11 @@ export const ExecutedWorksView: React.FC<Props> = ({
             discipline,
             workDescription: workDescription.trim(),
             locationArea: locationArea.trim(),
+            boqItemId: linkedBoq ? linkedBoq.id : '',
+            boqItemName: linkedBoq ? linkedBoq.itemName : '',
             quantity: parsedQty,
             unit: unit.trim(),
-            completionPercent,
+            completionPercent: effectiveCompletionPercent,
             relatedSubmittalNumber: relatedSubmittalNumber.trim(),
             notes: notes.trim(),
             attachments: existingAttachments,
@@ -445,9 +549,11 @@ export const ExecutedWorksView: React.FC<Props> = ({
             workDescription: workDescription.trim(),
             discipline,
             locationArea: locationArea.trim() || undefined,
+            boqItemId: linkedBoq ? linkedBoq.id : undefined,
+            boqItemName: linkedBoq ? linkedBoq.itemName : undefined,
             quantity: parsedQty,
             unit: unit.trim() || undefined,
-            completionPercent,
+            completionPercent: effectiveCompletionPercent,
             relatedSubmittalNumber: relatedSubmittalNumber.trim() || undefined,
             notes: notes.trim() || undefined,
             authorId: currentUser.id,
@@ -460,9 +566,11 @@ export const ExecutedWorksView: React.FC<Props> = ({
         );
         setIsModalOpen(false);
         showToast(
-          pendingAttachments.length > 0
-            ? 'تم حفظ العمل المنفذ ورفع التقرير اليومي المرفق بنجاح.'
-            : 'تم تسجيل العمل المنفذ بالموقع وحفظه بنجاح.'
+          linkedBoq
+            ? `تم تسجيل التنفيذ وتحديث رصيد بند «${linkedBoq.itemName}» تلقائياً.`
+            : pendingAttachments.length > 0
+              ? 'تم حفظ العمل المنفذ ورفع التقرير اليومي المرفق بنجاح.'
+              : 'تم تسجيل العمل المنفذ بالموقع وحفظه بنجاح.'
         );
       }
     } catch (err) {
@@ -644,50 +752,115 @@ export const ExecutedWorksView: React.FC<Props> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0 flex-wrap">
-          <button
-            type="button"
-            disabled={filteredWorks.length === 0 || isExportingPdf}
-            onClick={() => void handleExportPdf()}
-            className="px-3.5 py-2.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
-          >
-            {isExportingPdf ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <FileDown className="w-4 h-4" />
-            )}
-            <span>{isExportingPdf ? 'جاري التصدير...' : 'تصدير PDF'}</span>
-          </button>
+          {activeSection === 'daily' && (
+            <>
+              <button
+                type="button"
+                disabled={filteredWorks.length === 0 || isExportingPdf}
+                onClick={() => void handleExportPdf()}
+                className="px-3.5 py-2.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
+              >
+                {isExportingPdf ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <FileDown className="w-4 h-4" />
+                )}
+                <span>{isExportingPdf ? 'جاري التصدير...' : 'تصدير PDF'}</span>
+              </button>
 
-          <button
-            type="button"
-            disabled={filteredWorks.length === 0}
-            onClick={handleExportExcel}
-            className="px-3.5 py-2.5 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 disabled:opacity-50 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
-          >
-            <FileSpreadsheet className="w-4 h-4" />
-            <span>تصدير Excel</span>
-          </button>
+              <button
+                type="button"
+                disabled={filteredWorks.length === 0}
+                onClick={handleExportExcel}
+                className="px-3.5 py-2.5 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 disabled:opacity-50 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+              >
+                <FileSpreadsheet className="w-4 h-4" />
+                <span>تصدير Excel</span>
+              </button>
+            </>
+          )}
 
-          <button
-            type="button"
-            disabled={accessibleProjects.length === 0}
-            onClick={() => openCreateModal(true)}
-            className="px-3.5 py-2.5 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 disabled:opacity-50 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
-          >
-            <Upload className="w-4 h-4" />
-            <span>رفع تقرير يومي</span>
-          </button>
+          {canEdit && (
+            <>
+              {activeSection === 'daily' && (
+                <button
+                  type="button"
+                  disabled={accessibleProjects.length === 0}
+                  onClick={() => openCreateModal(true)}
+                  className="px-3.5 py-2.5 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 disabled:opacity-50 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Upload className="w-4 h-4" />
+                  <span>رفع تقرير يومي</span>
+                </button>
+              )}
 
-          <button
-            type="button"
-            disabled={accessibleProjects.length === 0}
-            onClick={() => openCreateModal(false)}
-            className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
-          >
-            <Plus className="w-4 h-4" />
-            <span>إضافة عمل منفذ</span>
-          </button>
+              <button
+                type="button"
+                disabled={accessibleProjects.length === 0}
+                onClick={() => openCreateModal(false)}
+                className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+              >
+                <Plus className="w-4 h-4" />
+                <span>تسجيل تنفيذ يومي</span>
+              </button>
+            </>
+          )}
         </div>
+      </div>
+
+      {/* Section Switcher: BOQ Progress Table vs Daily Execution Log */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-1.5 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-1.5 shadow-xs">
+        <button
+          type="button"
+          onClick={() => setActiveSection('boq')}
+          className={`flex-1 min-w-[200px] px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-all ${
+            activeSection === 'boq'
+              ? 'bg-blue-600 text-white shadow-xs'
+              : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+          }`}
+        >
+          <ClipboardList className="w-4 h-4 shrink-0" />
+          <span>جدول الحصر والإنجاز (BOQ)</span>
+          <span
+            className={`px-2 py-0.5 rounded-md font-mono text-[11px] ${
+              activeSection === 'boq'
+                ? 'bg-white/20 text-white'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            {
+              scopedBoqItems.filter(
+                (b) => filterProjectId === 'all' || b.projectId === filterProjectId
+              ).length
+            }
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveSection('daily')}
+          className={`flex-1 min-w-[200px] px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-all ${
+            activeSection === 'daily'
+              ? 'bg-blue-600 text-white shadow-xs'
+              : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+          }`}
+        >
+          <Hammer className="w-4 h-4 shrink-0" />
+          <span>السجل اليومي للأعمال المنفذة</span>
+          <span
+            className={`px-2 py-0.5 rounded-md font-mono text-[11px] ${
+              activeSection === 'daily'
+                ? 'bg-white/20 text-white'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            {
+              scopedWorks.filter(
+                (w) => filterProjectId === 'all' || w.projectId === filterProjectId
+              ).length
+            }
+          </span>
+        </button>
       </div>
 
       {/* No assigned projects warning */}
@@ -706,14 +879,57 @@ export const ExecutedWorksView: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Summary KPIs */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800">
-          <span className="text-xs font-bold text-slate-600 dark:text-slate-400">إجمالي البنود</span>
-          <div className="text-2xl font-extrabold text-slate-900 dark:text-white font-mono mt-1">
-            {totalCount}
-          </div>
-        </div>
+      {/* TAB 1: BOQ & WEEKLY PROGRESS MASTER TABLE */}
+      {activeSection === 'boq' && (
+        <BoqProgressSection
+          currentUser={currentUser}
+          projects={accessibleProjects}
+          boqItems={scopedBoqItems}
+          executedWorks={scopedWorks}
+          canEdit={canEdit}
+          filterProjectId={filterProjectId}
+          onChangeFilterProjectId={setFilterProjectId}
+          onQuickLogWork={openCreateModalForBoq}
+          onViewLinkedEntries={(item, dateRange) => {
+            setFilterProjectId(item.projectId);
+            setFilterBoqItemId(item.id);
+            setFilterDateFrom(dateRange?.from || '');
+            setFilterDateTo(dateRange?.to || '');
+            setActiveSection('daily');
+          }}
+        />
+      )}
+
+      {/* TAB 2: DAILY EXECUTED WORKS LOG */}
+      {activeSection === 'daily' && (
+        <>
+          {filterBoqItemId !== 'all' && (
+            <div className="px-4 py-2.5 rounded-xl bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800 text-blue-900 dark:text-blue-200 text-xs font-bold flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5">
+                <Link2 className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                <span>
+                  عرض الحركات اليومية المرتبطة ببند الحصر:{' '}
+                  «{scopedBoqItems.find((b) => b.id === filterBoqItemId)?.itemName || 'البند المحدد'}»
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setFilterBoqItemId('all')}
+                className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-blue-200 dark:border-blue-700 text-blue-700 dark:text-blue-300 hover:bg-blue-100 cursor-pointer"
+              >
+                عرض الكل
+              </button>
+            </div>
+          )}
+
+          {/* Summary KPIs */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800">
+              <span className="text-xs font-bold text-slate-600 dark:text-slate-400">إجمالي البنود</span>
+              <div className="text-2xl font-extrabold text-slate-900 dark:text-white font-mono mt-1">
+                {totalCount}
+              </div>
+            </div>
         <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800">
           <span className="text-xs font-bold text-blue-600 dark:text-blue-400">مكتملة 100%</span>
           <div className="text-2xl font-extrabold text-blue-700 dark:text-blue-300 font-mono mt-1">
@@ -854,82 +1070,121 @@ export const ExecutedWorksView: React.FC<Props> = ({
       )}
 
       {/* Filters Toolbar */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
-        <div className={isAdmin ? 'lg:col-span-1' : 'lg:col-span-2'}>
-          <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">بحث</label>
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              placeholder="وصف العمل، الموقع، رقم تقديم..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full h-10 pr-9 pl-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
-            />
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs space-y-3 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          <div className={isAdmin ? 'lg:col-span-1' : 'lg:col-span-2'}>
+            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">بحث</label>
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                placeholder="وصف العمل، الموقع، رقم تقديم..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full h-10 pr-9 pl-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
           </div>
-        </div>
 
-        <div>
-          <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">المشروع</label>
-          <select
-            value={filterProjectId}
-            onChange={(e) => setFilterProjectId(e.target.value)}
-            className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
-          >
-            <option value="all">جميع المشاريع المتاحة</option>
-            {accessibleProjects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">التخصص</label>
-          <select
-            value={filterDiscipline}
-            onChange={(e) => setFilterDiscipline(e.target.value)}
-            className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
-          >
-            <option value="all">جميع التخصصات</option>
-            {(Object.keys(WORK_DISCIPLINE_CONFIG) as WorkDiscipline[]).map((key) => (
-              <option key={key} value={key}>
-                {WORK_DISCIPLINE_CONFIG[key].labelAr}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {isAdmin && (
           <div>
-            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">المهندس</label>
+            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">المشروع</label>
             <select
-              value={filterAuthorId}
-              onChange={(e) => setFilterAuthorId(e.target.value)}
+              value={filterProjectId}
+              onChange={(e) => setFilterProjectId(e.target.value)}
               className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
             >
-              <option value="all">جميع المهندسين</option>
-              {engineerOptions.map((eng) => (
-                <option key={eng.id} value={eng.id}>
-                  {eng.name}
+              <option value="all">جميع المشاريع المتاحة</option>
+              {accessibleProjects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
                 </option>
               ))}
             </select>
           </div>
-        )}
 
-        <div>
-          <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">حالة الاعتماد</label>
-          <select
-            value={filterReviewStatus}
-            onChange={(e) => setFilterReviewStatus(e.target.value)}
-            className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
-          >
-            <option value="all">الكل ({scopedWorks.length})</option>
-            <option value="approved">معتمد ({approvedCount})</option>
-            <option value="pending">قيد المراجعة ({pendingCount})</option>
-          </select>
+          <div>
+            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">التخصص</label>
+            <select
+              value={filterDiscipline}
+              onChange={(e) => setFilterDiscipline(e.target.value)}
+              className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              <option value="all">جميع التخصصات</option>
+              {(Object.keys(WORK_DISCIPLINE_CONFIG) as WorkDiscipline[]).map((key) => (
+                <option key={key} value={key}>
+                  {WORK_DISCIPLINE_CONFIG[key].labelAr}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {isAdmin && (
+            <div>
+              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">المهندس</label>
+              <select
+                value={filterAuthorId}
+                onChange={(e) => setFilterAuthorId(e.target.value)}
+                className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="all">جميع المهندسين</option>
+                {engineerOptions.map((eng) => (
+                  <option key={eng.id} value={eng.id}>
+                    {eng.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <div>
+            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">حالة الاعتماد</label>
+            <select
+              value={filterReviewStatus}
+              onChange={(e) => setFilterReviewStatus(e.target.value)}
+              className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              <option value="all">الكل ({scopedWorks.length})</option>
+              <option value="approved">معتمد ({approvedCount})</option>
+              <option value="pending">قيد المراجعة ({pendingCount})</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-end gap-3">
+          <div className="min-w-[150px] flex-1 sm:flex-none">
+            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+              من تاريخ
+            </label>
+            <input
+              type="date"
+              value={filterDateFrom}
+              onChange={(e) => setFilterDateFrom(e.target.value)}
+              className="w-full h-9 px-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+            />
+          </div>
+          <div className="min-w-[150px] flex-1 sm:flex-none">
+            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+              إلى تاريخ
+            </label>
+            <input
+              type="date"
+              value={filterDateTo}
+              onChange={(e) => setFilterDateTo(e.target.value)}
+              className="w-full h-9 px-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+            />
+          </div>
+          {(filterDateFrom || filterDateTo) && (
+            <button
+              type="button"
+              onClick={() => {
+                setFilterDateFrom('');
+                setFilterDateTo('');
+              }}
+              className="h-9 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold cursor-pointer transition-colors"
+            >
+              مسح الفترة ({filteredWorks.length} حركة)
+            </button>
+          )}
         </div>
       </div>
 
@@ -966,7 +1221,7 @@ export const ExecutedWorksView: React.FC<Props> = ({
           {filteredWorks.map((work) => {
             const disciplineMeta = WORK_DISCIPLINE_CONFIG[work.discipline] || WORK_DISCIPLINE_CONFIG.other;
             const isApproved = work.reviewStatus === 'approved';
-            const canModify = isAdmin || (work.authorId === currentUser.id && !isApproved);
+            const canModify = canEdit && (isAdmin || (work.authorId === currentUser.id && !isApproved));
             const isConfirmingDelete = confirmDeleteId === work.id;
             const isDeleting = isDeletingId === work.id;
 
@@ -1016,7 +1271,7 @@ export const ExecutedWorksView: React.FC<Props> = ({
 
                   {/* Actions */}
                   <div className="flex items-center gap-1.5 shrink-0">
-                    {isAdmin && (
+                    {isAdmin && canEdit && (
                       <button
                         type="button"
                         onClick={() => handleToggleApproval(work)}
@@ -1114,6 +1369,13 @@ export const ExecutedWorksView: React.FC<Props> = ({
                       <span className="inline-flex items-center gap-1 font-medium">
                         <MapPin className="w-3.5 h-3.5 text-slate-400" />
                         <span>{work.locationArea}</span>
+                      </span>
+                    )}
+
+                    {work.boqItemName && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-300 border border-teal-200/80 dark:border-teal-800 font-bold">
+                        <Link2 className="w-3 h-3 shrink-0" />
+                        <span>بند الحصر: {work.boqItemName}</span>
                       </span>
                     )}
 
@@ -1264,6 +1526,8 @@ export const ExecutedWorksView: React.FC<Props> = ({
       )}
 
       <LoadOlderButton collectionName="executedWorks" label="تحميل أعمال منفذة أقدم" />
+        </>
+      )}
 
       {/* =====================================================================
           CREATE / EDIT EXECUTED WORK MODAL
@@ -1308,6 +1572,7 @@ export const ExecutedWorksView: React.FC<Props> = ({
                     onChange={(e) => {
                       const nextId = e.target.value;
                       setProjectId(nextId);
+                      setSelectedBoqItemId('');
                       const nextProj = accessibleProjects.find((p) => p.id === nextId);
                       if (
                         nextProj?.scopeDisciplines &&
@@ -1365,6 +1630,67 @@ export const ExecutedWorksView: React.FC<Props> = ({
                   </div>
                 );
               })()}
+
+              {/* Link to BOQ Progress Item (Auto-Rollup) */}
+              {projectBoqOptions.length > 0 && (
+                <div className="p-3 rounded-2xl bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200/80 dark:border-teal-800/80 space-y-2">
+                  <label className="flex items-center gap-1.5 font-bold text-teal-900 dark:text-teal-200">
+                    <Link2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                    <span>ربط ببند من جدول الحصر والإنجاز (يُحدّث التراكمي والنسبة تلقائياً)</span>
+                  </label>
+                  <select
+                    value={selectedBoqItemId}
+                    onChange={(e) => {
+                      const nextBoqId = e.target.value;
+                      setSelectedBoqItemId(nextBoqId);
+                      const picked = projectBoqOptions.find((b) => b.id === nextBoqId);
+                      if (picked) {
+                        setDiscipline(picked.discipline);
+                        setUnit(picked.unit || 'م³');
+                        if (!workDescription.trim()) {
+                          setWorkDescription(`تنفيذ بند: ${picked.itemName}`);
+                        }
+                      }
+                    }}
+                    className="w-full h-10 px-3 bg-white dark:bg-slate-800 border border-teal-300 dark:border-teal-700 rounded-xl font-bold text-slate-900 dark:text-white focus:ring-2 focus:ring-teal-500 focus:outline-none"
+                  >
+                    <option value="">— بدون ربط ببند حصر (تسجيل يومي مستقل) —</option>
+                    {projectBoqOptions.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.itemName} (الحصر: {item.totalQuantity.toLocaleString('en-US')} {item.unit})
+                      </option>
+                    ))}
+                  </select>
+
+                  {selectedBoqPreview && (
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-bold text-teal-900 dark:text-teal-200 pt-0.5">
+                      <span>
+                        الحصر الكلي:{' '}
+                        <span className="font-mono">
+                          {selectedBoqPreview.item.totalQuantity.toLocaleString('en-US')}
+                        </span>{' '}
+                        {selectedBoqPreview.item.unit}
+                      </span>
+                      <span>
+                        المنفذ السابق:{' '}
+                        <span className="font-mono">
+                          {selectedBoqPreview.currentExecuted.toLocaleString('en-US')}
+                        </span>
+                      </span>
+                      <span className="text-emerald-700 dark:text-emerald-300">
+                        بعد الإضافة:{' '}
+                        <span className="font-mono">
+                          {selectedBoqPreview.projectedExecuted.toLocaleString('en-US')}
+                        </span>{' '}
+                        ({selectedBoqPreview.projectedPercent}%) · المتبقي:{' '}
+                        <span className="font-mono">
+                          {selectedBoqPreview.projectedRemaining.toLocaleString('en-US')}
+                        </span>
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>

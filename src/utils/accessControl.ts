@@ -1,5 +1,31 @@
-import { Project, UserProfile } from '../types';
+import { Project, UserProfile, UserAccessMode } from '../types';
 import { isSuperAdminEmail } from '../config';
+
+/**
+ * Resolves the effective access mode ('edit' or 'view') for a user.
+ * Super Admin and legacy profiles without accessMode always default to 'edit'.
+ */
+export function getUserAccessMode(user?: UserProfile | null): UserAccessMode {
+  if (!user) return 'view';
+  if (isSuperAdminEmail(user.email)) return 'edit';
+  return user.accessMode === 'view' ? 'view' : 'edit';
+}
+
+/**
+ * Returns true if the user is allowed to create, modify, upload, or delete records (EDIT mode).
+ */
+export function canUserEdit(user?: UserProfile | null): boolean {
+  if (!user || user.status === 'disabled') return false;
+  return getUserAccessMode(user) === 'edit';
+}
+
+/**
+ * Returns true if the user is strictly in read-only mode (VIEW mode).
+ */
+export function isViewOnlyUser(user?: UserProfile | null): boolean {
+  if (!user) return true;
+  return getUserAccessMode(user) === 'view';
+}
 
 /**
  * Checks if a user has unrestricted access to all projects.

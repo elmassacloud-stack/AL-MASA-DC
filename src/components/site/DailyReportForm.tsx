@@ -34,7 +34,7 @@ import {
   ReportUploadProgress
 } from '../../services/dataService';
 import { getTodayDateStr } from '../../seedData';
-import { getAccessibleProjects } from '../../utils/accessControl';
+import { getAccessibleProjects, canUserEdit } from '../../utils/accessControl';
 import {
   prepareReportAttachmentFile,
   PreparedReportAttachment,
@@ -52,20 +52,34 @@ interface Props {
   projects: Project[];
   reports?: DailyReport[];
   onReportSubmitted?: () => void;
+  initialProjectId?: string;
+  projectSelectionTick?: number;
 }
 
 export const DailyReportForm: React.FC<Props> = ({
   currentUser,
   projects,
   reports,
-  onReportSubmitted
+  onReportSubmitted,
+  initialProjectId,
+  projectSelectionTick
 }) => {
   // Strictly filter projects assigned to this user (or all if admin / allProjects)
   const accessibleProjects = getAccessibleProjects(currentUser, projects);
+  const canEdit = canUserEdit(currentUser);
 
   const [selectedProjectId, setSelectedProjectId] = useState<string>(
-    accessibleProjects[0]?.id || ''
+    (initialProjectId && accessibleProjects.some((p) => p.id === initialProjectId)
+      ? initialProjectId
+      : accessibleProjects[0]?.id) || ''
   );
+
+  // Sync selectedProjectId whenever user clicks a project in the sidebar
+  useEffect(() => {
+    if (initialProjectId && accessibleProjects.some((p) => p.id === initialProjectId)) {
+      setSelectedProjectId(initialProjectId);
+    }
+  }, [initialProjectId, projectSelectionTick]);
 
   // Keep selectedProjectId strictly aligned with accessibleProjects
   useEffect(() => {
@@ -574,6 +588,24 @@ export const DailyReportForm: React.FC<Props> = ({
   };
 
   const statusOptions: SubmittalStatusCode[] = ['W', 'A', 'B', 'C', 'D', 'H'];
+
+  if (!canEdit) {
+    return (
+      <div className="max-w-3xl mx-auto py-10">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 sm:p-8 border border-amber-200 dark:border-amber-800/80 shadow-xs text-center space-y-3">
+          <div className="w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 flex items-center justify-center mx-auto">
+            <AlertCircle className="w-6 h-6" />
+          </div>
+          <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+            حسابك في وضع القراءة فقط (VIEW)
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
+            لا يملك هذا الحساب صلاحية إنشاء أو إرسال التقارير اليومية. يمكنك استعراض وتصدير البيانات والتقارير من التبويبات الأخرى المصرح لك بها.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto pb-16">

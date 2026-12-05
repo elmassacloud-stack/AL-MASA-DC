@@ -1,4 +1,5 @@
 export type UserRole = 'admin' | 'site';
+export type UserAccessMode = 'edit' | 'view';
 
 export type SubmittalStatusCode = 'W' | 'A' | 'B' | 'C' | 'D' | 'H';
 
@@ -168,6 +169,7 @@ export interface UserProfile {
   displayName: string;
   jobTitle?: string;
   role: UserRole;
+  accessMode?: UserAccessMode;
   allProjects?: boolean;
   canAccessExecutedWorks?: boolean;
   canAccessSiteDeliverables?: boolean;
@@ -201,6 +203,8 @@ export interface ExecutedWork {
   workDescription: string;
   discipline: WorkDiscipline;
   locationArea?: string;
+  boqItemId?: string;
+  boqItemName?: string;
   quantity?: number;
   unit?: string;
   completionPercent: number; // 0..100
@@ -211,6 +215,47 @@ export interface ExecutedWork {
   authorName: string;
   reviewStatus: ExecutedWorkReviewStatus;
   adminNote?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type BoqChangeType =
+  | 'executed_adjusted'
+  | 'total_adjusted'
+  | 'target_updated'
+  | 'obstacles_updated'
+  | 'edited';
+
+export interface BoqChangeEntry {
+  id: string;
+  date: string; // YYYY-MM-DD (local date of the change)
+  timestamp: string; // ISO timestamp
+  actorId: string;
+  actorName: string;
+  type: BoqChangeType;
+  quantityDelta: number; // Net change in executed quantity (+ or -), 0 if non-quantity edit
+  previousExecuted?: number;
+  newExecuted?: number;
+  previousTotal?: number;
+  newTotal?: number;
+  summary: string;
+}
+
+export interface BoqWorkItem {
+  id: string;
+  projectId: string;
+  projectName: string;
+  itemName: string; // البند (e.g., أعمال حفر)
+  discipline: WorkDiscipline;
+  unit: string; // الوحدة (م³، م²، طن، م.ط، عدد...)
+  totalQuantity: number; // الحصر الكلي للبند
+  openingExecutedQuantity?: number; // كمية منفذة سابقة قبل بدء التسجيل اليومي
+  weeklyTarget?: number; // المستهدف تنفيذه خلال أسبوع التقرير
+  obstacles?: string; // المعوقات
+  sortOrder?: number;
+  changeHistory?: BoqChangeEntry[]; // سجل التعديلات والزيادات المباشرة على البند (محدود بآخر 100 تعديل)
+  createdBy: string;
+  createdByName: string;
   createdAt: string;
   updatedAt: string;
 }

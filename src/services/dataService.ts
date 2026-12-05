@@ -12,6 +12,7 @@ import {
   orderBy,
   limit,
   arrayUnion,
+  deleteField,
   runTransaction,
   writeBatch,
   Query,
@@ -35,6 +36,9 @@ import {
   NotificationPreferences,
   AppNotification,
   ExecutedWork,
+  BoqWorkItem,
+  BoqChangeEntry,
+  BoqChangeType,
   WorkDiscipline,
   SiteDeliverable,
   SiteDeliverableStatus,
@@ -103,7 +107,8 @@ export {
 import {
   hasAllProjectsAccess,
   canAccessExecutedWorksTab,
-  canAccessSiteDeliverablesTab
+  canAccessSiteDeliverablesTab,
+  canUserEdit
 } from '../utils/accessControl';
 import {
   base64ToBlob,
@@ -327,6 +332,7 @@ class DataService {
     localStorage.removeItem(STORAGE_KEYS.TASKS);
     localStorage.removeItem(STORAGE_KEYS.ANNOUNCEMENTS);
     localStorage.removeItem(STORAGE_KEYS.EXECUTED_WORKS);
+    localStorage.removeItem(STORAGE_KEYS.BOQ_ITEMS);
     localStorage.removeItem(STORAGE_KEYS.SITE_DELIVERABLES);
     localStorage.removeItem(STORAGE_KEYS.USERS);
     localStorage.removeItem(STORAGE_KEYS.NOTIFICATIONS);
@@ -1138,6 +1144,7 @@ class DataService {
 
       if (!canExecWorks) {
         safeStorage.setJson(STORAGE_KEYS.EXECUTED_WORKS, []);
+        safeStorage.setJson(STORAGE_KEYS.BOQ_ITEMS, []);
         this.notify();
       } else {
         this.subscribeToScopedCollection<ExecutedWork>(
@@ -1153,6 +1160,24 @@ class DataService {
           },
           (a, b) => b.createdAt.localeCompare(a.createdAt),
           { cutoffIso: cutoffIso30d, orderByField: 'createdAt', maxDocs: 50, group: 'executedWorks' }
+        );
+        this.subscribeToScopedCollection<BoqWorkItem>(
+          'boqItems',
+          'projectId',
+          allProjAccess,
+          assigned,
+          STORAGE_KEYS.BOQ_ITEMS,
+          (list) => {
+            safeStorage.setJson(STORAGE_KEYS.BOQ_ITEMS, list);
+            this.notify();
+          },
+          (a, b) => {
+            const ordA = typeof a.sortOrder === 'number' ? a.sortOrder : Number.MAX_SAFE_INTEGER;
+            const ordB = typeof b.sortOrder === 'number' ? b.sortOrder : Number.MAX_SAFE_INTEGER;
+            if (ordA !== ordB) return ordA - ordB;
+            return a.createdAt.localeCompare(b.createdAt);
+          },
+          { maxDocs: 200, group: 'executedWorks' }
         );
       }
     }
@@ -1606,6 +1631,373 @@ class DataService {
     }
   }
 
+  // --- BOQ Progress Items (جدول الحصر والإنجاز) ---
+  public getBoqItems(): BoqWorkItem[] {
+    try {
+      const data = localStorage.getItem(STORAGE_KEYS.BOQ_ITEMS);
+      return data ? JSON.parse(data) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  public async addBoqItem(
+    item: Omit<BoqWorkItem, 'id' | 'createdAt' | 'updatedAt'>
+  ): Promise<BoqWorkItem> {
+    assertFirestoreWriteAvailable();
+    const list = this.getBoqItems();
+    const now = new Date().toISOString();
+    const totalQty =
+      typeof item.totalQuantity === 'number' && Number.isFinite(item.totalQuantity) && item.totalQuantity > 0
+        ? Math.min(1000000000, Math.round(item.totalQuantity * 1000) / 1000)
+        : 0;
+    if (totalQty <= 0) {
+      throw new Error('يجب أن تكون كمية الحصر الكلي للبند أكبر من صفر.');
+    }
+
+    const openingQty =
+      typeof item.openingExecutedQuantity === 'number' &&
+      Number.isFinite(item.openingExecutedQuantity) &&
+      item.openingExecutedQuantity >= 0
+        ? Math.min(1000000000, Math.round(item.openingExecutedQuantity * 1000) / 1000)
+        : undefined;
+
+    const weeklyTarget =
+      typeof item.weeklyTarget === 'number' &&
+      Number.isFinite(item.weeklyTarget) &&
+      item.weeklyTarget >= 0
+        ? Math.min(1000000000, Math.round(item.weeklyTarget * 1000) / 1000)
+        : undefined;
+
+    const existingProjectCount = list.filter((b) => b.projectId === item.projectId).length;
+    const newItem: BoqWorkItem = stripUndefined({
+      id: 'boq-' + Date.now().toString(36) + '-' + Math.random().toString(36).substring(2, 6),
+      projectId: item.projectId,
+      projectName: item.projectName.trim().slice(0, 200),
+      itemName: item.itemName.trim().slice(0, 300),
+      discipline: item.discipline,
+      unit: item.unit.trim().slice(0, 40) || 'م³',
+      totalQuantity: totalQty,
+      openingExecutedQuantity: openingQty !== undefined && openingQty > 0 ? openingQty : undefined,
+      weeklyTarget: weeklyTarget !== undefined && weeklyTarget > 0 ? weeklyTarget : undefined,
+      obstacles: item.obstacles?.trim().slice(0, 2000) || undefined,
+      sortOrder: typeof item.sortOrder === 'number' ? item.sortOrder : existingProjectCount + 1,
+      createdBy: auth.currentUser?.uid || item.createdBy,
+      createdByName: item.createdByName.trim().slice(0, 150) || 'مستخدم',
+      createdAt: now,
+      updatedAt: now
+    });
+
+    try {
+      await setDoc(doc(db, 'boqItems', newItem.id), stripUndefined(newItem));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, `boqItems/${newItem.id}`);
+    }
+
+    list.push(newItem);
+    safeStorage.setJson(STORAGE_KEYS.BOQ_ITEMS, list);
+    this.notify();
+    return newItem;
+  }
+
+  public async addBoqItemsBatch(
+    items: Array<Omit<BoqWorkItem, 'id' | 'createdAt' | 'updatedAt'>>
+  ): Promise<BoqWorkItem[]> {
+    assertFirestoreWriteAvailable();
+    if (items.length === 0) return [];
+    const list = this.getBoqItems();
+    const nowBase = Date.now();
+    const created: BoqWorkItem[] = [];
+
+    const existingByProject = new Map<string, number>();
+    list.forEach((b) => {
+      existingByProject.set(b.projectId, (existingByProject.get(b.projectId) || 0) + 1);
+    });
+
+    items.forEach((item, idx) => {
+      const totalQty =
+        typeof item.totalQuantity === 'number' && Number.isFinite(item.totalQuantity) && item.totalQuantity > 0
+          ? Math.min(1000000000, Math.round(item.totalQuantity * 1000) / 1000)
+          : 0;
+      const trimmedName = item.itemName.trim().slice(0, 300);
+      if (!trimmedName || totalQty <= 0) return;
+
+      const openingQty =
+        typeof item.openingExecutedQuantity === 'number' &&
+        Number.isFinite(item.openingExecutedQuantity) &&
+        item.openingExecutedQuantity > 0
+          ? Math.min(1000000000, Math.round(item.openingExecutedQuantity * 1000) / 1000)
+          : undefined;
+      const weeklyTarget =
+        typeof item.weeklyTarget === 'number' &&
+        Number.isFinite(item.weeklyTarget) &&
+        item.weeklyTarget > 0
+          ? Math.min(1000000000, Math.round(item.weeklyTarget * 1000) / 1000)
+          : undefined;
+
+      const nextOrd = (existingByProject.get(item.projectId) || 0) + 1;
+      existingByProject.set(item.projectId, nextOrd);
+      const nowIso = new Date(nowBase + idx).toISOString();
+
+      created.push(
+        stripUndefined({
+          id: `boq-${nowBase.toString(36)}-${idx}-${Math.random().toString(36).substring(2, 5)}`,
+          projectId: item.projectId,
+          projectName: item.projectName.trim().slice(0, 200),
+          itemName: trimmedName,
+          discipline: item.discipline,
+          unit: item.unit.trim().slice(0, 40) || 'م³',
+          totalQuantity: totalQty,
+          openingExecutedQuantity: openingQty,
+          weeklyTarget,
+          obstacles: item.obstacles?.trim().slice(0, 2000) || undefined,
+          sortOrder: nextOrd,
+          createdBy: auth.currentUser?.uid || item.createdBy,
+          createdByName: item.createdByName.trim().slice(0, 150) || 'مستخدم',
+          createdAt: nowIso,
+          updatedAt: nowIso
+        })
+      );
+    });
+
+    if (created.length === 0) return [];
+
+    try {
+      for (let i = 0; i < created.length; i += 400) {
+        const batch = writeBatch(db);
+        created.slice(i, i + 400).forEach((entry) => {
+          batch.set(doc(db, 'boqItems', entry.id), stripUndefined(entry));
+        });
+        await batch.commit();
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, 'boqItems/batch');
+    }
+
+    safeStorage.setJson(STORAGE_KEYS.BOQ_ITEMS, [...list, ...created]);
+    this.notify();
+    return created;
+  }
+
+  public async updateBoqItem(
+    itemId: string,
+    updates: Partial<
+      Pick<
+        BoqWorkItem,
+        | 'itemName'
+        | 'discipline'
+        | 'unit'
+        | 'totalQuantity'
+        | 'openingExecutedQuantity'
+        | 'weeklyTarget'
+        | 'obstacles'
+        | 'sortOrder'
+      >
+    >,
+    changeMeta?: {
+      actorId?: string;
+      actorName?: string;
+      changeDate?: string; // YYYY-MM-DD
+    }
+  ): Promise<boolean> {
+    assertFirestoreWriteAvailable();
+    const list = this.getBoqItems();
+    const idx = list.findIndex((b) => b.id === itemId);
+    if (idx === -1) return false;
+    const existing = list[idx];
+    const updatedAt = new Date().toISOString();
+
+    const nextTotal =
+      updates.totalQuantity !== undefined
+        ? Math.min(1000000000, Math.round(updates.totalQuantity * 1000) / 1000)
+        : existing.totalQuantity;
+    if (!Number.isFinite(nextTotal) || nextTotal <= 0) {
+      throw new Error('يجب أن تكون كمية الحصر الكلي للبند أكبر من صفر.');
+    }
+
+    const patch: Record<string, unknown> = { updatedAt };
+    const nextItem: BoqWorkItem = { ...existing, updatedAt };
+
+    if (updates.itemName !== undefined) {
+      const trimmed = updates.itemName.trim().slice(0, 300);
+      nextItem.itemName = trimmed;
+      patch.itemName = trimmed;
+    }
+    if (updates.discipline !== undefined) {
+      nextItem.discipline = updates.discipline;
+      patch.discipline = updates.discipline;
+    }
+    if (updates.unit !== undefined) {
+      const trimmedUnit = updates.unit.trim().slice(0, 40) || 'م³';
+      nextItem.unit = trimmedUnit;
+      patch.unit = trimmedUnit;
+    }
+    if (updates.totalQuantity !== undefined) {
+      nextItem.totalQuantity = nextTotal;
+      patch.totalQuantity = nextTotal;
+    }
+    if (updates.openingExecutedQuantity !== undefined) {
+      if (
+        typeof updates.openingExecutedQuantity === 'number' &&
+        Number.isFinite(updates.openingExecutedQuantity) &&
+        updates.openingExecutedQuantity > 0
+      ) {
+        const val = Math.min(1000000000, Math.round(updates.openingExecutedQuantity * 1000) / 1000);
+        nextItem.openingExecutedQuantity = val;
+        patch.openingExecutedQuantity = val;
+      } else {
+        delete nextItem.openingExecutedQuantity;
+        patch.openingExecutedQuantity = deleteField();
+      }
+    }
+    if (updates.weeklyTarget !== undefined) {
+      if (
+        typeof updates.weeklyTarget === 'number' &&
+        Number.isFinite(updates.weeklyTarget) &&
+        updates.weeklyTarget > 0
+      ) {
+        const val = Math.min(1000000000, Math.round(updates.weeklyTarget * 1000) / 1000);
+        nextItem.weeklyTarget = val;
+        patch.weeklyTarget = val;
+      } else {
+        delete nextItem.weeklyTarget;
+        patch.weeklyTarget = deleteField();
+      }
+    }
+    if (updates.obstacles !== undefined) {
+      const trimmedObs = updates.obstacles.trim().slice(0, 2000);
+      if (trimmedObs) {
+        nextItem.obstacles = trimmedObs;
+        patch.obstacles = trimmedObs;
+      } else {
+        delete nextItem.obstacles;
+        patch.obstacles = deleteField();
+      }
+    }
+    if (updates.sortOrder !== undefined && Number.isFinite(updates.sortOrder)) {
+      nextItem.sortOrder = Math.max(0, Math.min(1000000, Math.round(updates.sortOrder)));
+      patch.sortOrder = nextItem.sortOrder;
+    }
+
+    // Build automatic change log entry for period progress & modification tracking
+    const prevOpening = existing.openingExecutedQuantity || 0;
+    const nextOpening = nextItem.openingExecutedQuantity || 0;
+    const quantityDelta = Math.round((nextOpening - prevOpening) * 1000) / 1000;
+    const totalChanged = nextItem.totalQuantity !== existing.totalQuantity;
+    const targetChanged = (nextItem.weeklyTarget || 0) !== (existing.weeklyTarget || 0);
+    const obstaclesChanged = (nextItem.obstacles || '') !== (existing.obstacles || '');
+    const metaChanged =
+      nextItem.itemName !== existing.itemName ||
+      nextItem.unit !== existing.unit ||
+      nextItem.discipline !== existing.discipline;
+
+    if (quantityDelta !== 0 || totalChanged || targetChanged || obstaclesChanged || metaChanged) {
+      const summaryParts: string[] = [];
+      const unitLabel = nextItem.unit || existing.unit || '';
+      if (quantityDelta !== 0) {
+        const sign = quantityDelta > 0 ? '+' : '';
+        const actionWord = quantityDelta > 0 ? 'زيادة المنفذ اليدوي' : 'تخفيض المنفذ اليدوي';
+        summaryParts.push(
+          `${actionWord} (${sign}${quantityDelta} ${unitLabel}): من ${prevOpening} إلى ${nextOpening}`
+        );
+      }
+      if (totalChanged) {
+        summaryParts.push(
+          `تعديل الحصر الكلي: من ${existing.totalQuantity} إلى ${nextItem.totalQuantity} ${unitLabel}`
+        );
+      }
+      if (targetChanged) {
+        summaryParts.push(
+          `تحديث المستهدف الأسبوعي: من ${existing.weeklyTarget || 0} إلى ${nextItem.weeklyTarget || 0} ${unitLabel}`
+        );
+      }
+      if (obstaclesChanged) {
+        summaryParts.push(
+          nextItem.obstacles
+            ? `تحديث المعوقات: ${nextItem.obstacles.slice(0, 120)}`
+            : 'إزالة المعوقات'
+        );
+      }
+      if (metaChanged && summaryParts.length === 0) {
+        summaryParts.push('تحديث بيانات البند');
+      }
+
+      const changeType: BoqChangeType =
+        quantityDelta !== 0
+          ? 'executed_adjusted'
+          : totalChanged
+            ? 'total_adjusted'
+            : targetChanged
+              ? 'target_updated'
+              : obstaclesChanged
+                ? 'obstacles_updated'
+                : 'edited';
+
+      const activeUser = this.getCurrentUser();
+      const actorId = (changeMeta?.actorId || activeUser?.id || existing.createdBy || 'system').slice(0, 128);
+      const actorName = (
+        changeMeta?.actorName ||
+        activeUser?.displayName ||
+        existing.createdByName ||
+        'مهندس الموقع'
+      ).slice(0, 150);
+      const rawDate = changeMeta?.changeDate?.trim();
+      const changeDate =
+        rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : getTodayDateStr();
+
+      const changeEntry: BoqChangeEntry = stripUndefined({
+        id: 'boqchg-' + Date.now().toString(36) + '-' + Math.random().toString(36).substring(2, 6),
+        date: changeDate,
+        timestamp: updatedAt,
+        actorId,
+        actorName,
+        type: changeType,
+        quantityDelta,
+        previousExecuted: quantityDelta !== 0 ? prevOpening : undefined,
+        newExecuted: quantityDelta !== 0 ? nextOpening : undefined,
+        previousTotal: totalChanged ? existing.totalQuantity : undefined,
+        newTotal: totalChanged ? nextItem.totalQuantity : undefined,
+        summary: summaryParts.join(' • ').slice(0, 500)
+      });
+
+      const prevHistory = Array.isArray(existing.changeHistory) ? existing.changeHistory : [];
+      const nextHistory = [changeEntry, ...prevHistory].slice(0, 100);
+      nextItem.changeHistory = nextHistory;
+      patch.changeHistory = nextHistory;
+    }
+
+    try {
+      await updateDoc(doc(db, 'boqItems', itemId), patch);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `boqItems/${itemId}`);
+    }
+
+    list[idx] = nextItem;
+    safeStorage.setJson(STORAGE_KEYS.BOQ_ITEMS, list);
+    this.notify();
+    return true;
+  }
+
+  public async deleteBoqItem(itemId: string): Promise<boolean> {
+    assertFirestoreWriteAvailable();
+    const list = this.getBoqItems();
+    const target = list.find((b) => b.id === itemId);
+    if (!target) return false;
+
+    try {
+      await deleteDoc(doc(db, 'boqItems', itemId));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `boqItems/${itemId}`);
+    }
+
+    safeStorage.setJson(
+      STORAGE_KEYS.BOQ_ITEMS,
+      list.filter((b) => b.id !== itemId)
+    );
+    this.notify();
+    return true;
+  }
+
   private async uploadExecutedWorkAttachmentChunks(
     workId: string,
     preparedFiles: { item: PreparedReportAttachment; chunks: string[] }[],
@@ -1769,6 +2161,8 @@ class DataService {
       workDescription: work.workDescription.trim().slice(0, 1000),
       discipline: work.discipline,
       locationArea: work.locationArea?.trim().slice(0, 200) || undefined,
+      boqItemId: work.boqItemId?.trim().slice(0, 128) || undefined,
+      boqItemName: work.boqItemName?.trim().slice(0, 300) || undefined,
       quantity:
         typeof work.quantity === 'number' && Number.isFinite(work.quantity) && work.quantity >= 0
           ? work.quantity
@@ -1862,6 +2256,8 @@ class DataService {
         | 'workDescription'
         | 'discipline'
         | 'locationArea'
+        | 'boqItemId'
+        | 'boqItemName'
         | 'quantity'
         | 'unit'
         | 'completionPercent'
@@ -1958,6 +2354,16 @@ class DataService {
       ...(updates.locationArea !== undefined
         ? { locationArea: updates.locationArea.trim().slice(0, 200) }
         : {}),
+      ...(updates.boqItemId !== undefined
+        ? updates.boqItemId.trim()
+          ? { boqItemId: updates.boqItemId.trim().slice(0, 128) }
+          : { boqItemId: undefined }
+        : {}),
+      ...(updates.boqItemName !== undefined
+        ? updates.boqItemName.trim()
+          ? { boqItemName: updates.boqItemName.trim().slice(0, 300) }
+          : { boqItemName: undefined }
+        : {}),
       ...(updates.quantity !== undefined ? { quantity: updates.quantity } : {}),
       ...(updates.unit !== undefined ? { unit: updates.unit.trim().slice(0, 40) } : {}),
       ...(updates.completionPercent !== undefined
@@ -1975,7 +2381,7 @@ class DataService {
       updatedAt
     });
 
-    const patch = stripUndefined({
+    const patch: Record<string, unknown> = stripUndefined({
       ...(updates.workDate !== undefined ? { workDate: merged.workDate } : {}),
       ...(updates.workDescription !== undefined ? { workDescription: merged.workDescription } : {}),
       ...(updates.discipline !== undefined ? { discipline: merged.discipline } : {}),
@@ -1992,6 +2398,12 @@ class DataService {
       ...(updates.adminNote !== undefined ? { adminNote: merged.adminNote } : {}),
       updatedAt
     });
+    if (updates.boqItemId !== undefined) {
+      patch.boqItemId = merged.boqItemId ? merged.boqItemId : deleteField();
+    }
+    if (updates.boqItemName !== undefined) {
+      patch.boqItemName = merged.boqItemName ? merged.boqItemName : deleteField();
+    }
 
     try {
       await updateDoc(doc(db, 'executedWorks', workId), patch);
@@ -3639,6 +4051,7 @@ class DataService {
     };
     if (isSuperAdminEmail(target.email)) {
       sanitizedUpdates.role = 'admin';
+      sanitizedUpdates.accessMode = 'edit';
       sanitizedUpdates.status = 'active';
       sanitizedUpdates.allProjects = true;
       sanitizedUpdates.canAccessExecutedWorks = true;
@@ -4216,7 +4629,7 @@ class DataService {
   private async runSilentAutoIdentitySync() {
     if (this.autoIdentitySyncRunning || isFirestoreQuotaExhausted()) return;
     const activeUser = this.getCurrentUser();
-    if (!activeUser) return;
+    if (!activeUser || !canUserEdit(activeUser)) return;
 
     const MAX_DOCS_PER_RUN = 50;
     let remainingDocBudget = MAX_DOCS_PER_RUN;
@@ -4837,7 +5250,7 @@ class DataService {
     localStorage.setItem(STORAGE_KEYS.BRAND_COLOR, normalized);
     this.notify();
 
-    if (!auth.currentUser || !activeUser || activeUser.role !== 'admin') {
+    if (!auth.currentUser || !activeUser || activeUser.role !== 'admin' || !canUserEdit(activeUser)) {
       return true;
     }
 

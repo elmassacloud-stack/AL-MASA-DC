@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Search,
   AlertTriangle,
@@ -30,6 +30,8 @@ interface Props {
   projects?: Project[];
   stalledDaysThreshold?: number;
   onUpdateStalledDays?: (days: number) => void;
+  selectedProjectId?: string;
+  projectSelectionTick?: number;
 }
 
 interface SubmittalHistoryEntry {
@@ -61,13 +63,19 @@ export const SubmittalTrackerView: React.FC<Props> = ({
   reports,
   projects = [],
   stalledDaysThreshold = DEFAULT_STALLED_DAYS_THRESHOLD,
-  onUpdateStalledDays
+  onUpdateStalledDays,
+  selectedProjectId,
+  projectSelectionTick
 }) => {
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [filterProject, setFilterProject] = useState<string>('all');
+  const [filterProject, setFilterProject] = useState<string>(selectedProjectId || 'all');
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [thresholdDays, setThresholdDays] = useState<number>(stalledDaysThreshold);
   const [expandedSubmittals, setExpandedSubmittals] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    setFilterProject(selectedProjectId || 'all');
+  }, [selectedProjectId, projectSelectionTick]);
 
   // Aggregate all submittal entries across all reports
   const allSubmittals = useMemo(() => {

@@ -14,7 +14,7 @@ import {
 import { UserProfile, Project, IssueType, IssuePriority } from '../../types';
 import { ISSUE_TYPES_CONFIG, MAX_REPORT_ATTACHMENT_SIZE_BYTES } from '../../config';
 import { dataService, formatFirestoreError } from '../../services/dataService';
-import { getAccessibleProjects } from '../../utils/accessControl';
+import { getAccessibleProjects, canUserEdit } from '../../utils/accessControl';
 import { validateUploadedFile } from '../../utils/pdfUtils';
 
 interface Props {
@@ -93,6 +93,10 @@ export const IssueReportForm: React.FC<Props> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canUserEdit(currentUser)) {
+      setErrorMsg('حسابك بصلاحية قارئ فقط (VIEW) ولا يملك صلاحية إرسال البلاغات.');
+      return;
+    }
     setErrorMsg(null);
 
     const project = projects.find((p) => p.id === projectId);
@@ -136,6 +140,24 @@ export const IssueReportForm: React.FC<Props> = ({
       setIsSubmitting(false);
     }
   };
+
+  if (!canUserEdit(currentUser)) {
+    return (
+      <div className="max-w-3xl mx-auto pb-16">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 sm:p-8 border border-amber-200 dark:border-amber-900/60 shadow-xs text-center space-y-2">
+          <div className="w-12 h-12 rounded-xl bg-amber-100 dark:bg-amber-950/80 text-amber-700 dark:text-amber-400 flex items-center justify-center mx-auto">
+            <AlertTriangle className="w-6 h-6" />
+          </div>
+          <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+            حسابك في وضع القراءة فقط (VIEW)
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 max-w-md mx-auto">
+            لا يملك هذا الحساب صلاحية تسجيل أو إرسال بلاغات جديدة. يمكنك استعراض المشاريع والتقارير والسجلات فقط.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-3xl mx-auto space-y-6 pb-16">

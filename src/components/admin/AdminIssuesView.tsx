@@ -22,14 +22,17 @@ import {
   generateTabularSectionPdfBlob,
   triggerPdfDownload
 } from '../../utils/pdfReportExporter';
+import { canUserEdit } from '../../utils/accessControl';
 
 interface Props {
   issues: IssueReport[];
   projects: Project[];
   users?: UserProfile[];
+  currentUser?: UserProfile;
 }
 
-export const AdminIssuesView: React.FC<Props> = ({ issues, projects, users = [] }) => {
+export const AdminIssuesView: React.FC<Props> = ({ issues, projects, users = [], currentUser }) => {
+  const canEdit = currentUser ? canUserEdit(currentUser) : true;
   const [filterProject, setFilterProject] = useState<string>('all');
   const [filterAuthor, setFilterAuthor] = useState<string>('all');
   const [filterPriority, setFilterPriority] = useState<string>('all');
@@ -57,6 +60,7 @@ export const AdminIssuesView: React.FC<Props> = ({ issues, projects, users = [] 
   });
 
   const handleUpdateStatus = async (issueId: string, status: IssueStatus) => {
+    if (!canEdit) return;
     setActionError(null);
     try {
       await dataService.updateIssue(issueId, { status });
@@ -70,7 +74,7 @@ export const AdminIssuesView: React.FC<Props> = ({ issues, projects, users = [] 
 
   const handleAddComment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedIssue || !commentInput.trim()) return;
+    if (!canEdit || !selectedIssue || !commentInput.trim()) return;
     setActionError(null);
 
     const trimmedComment = commentInput.trim();
@@ -335,15 +339,33 @@ export const AdminIssuesView: React.FC<Props> = ({ issues, projects, users = [] 
                   </div>
 
                   {/* Status Dropdown / Badge */}
-                  <select
-                    value={issue.status}
-                    onChange={(e) => handleUpdateStatus(issue.id, e.target.value as IssueStatus)}
-                    className="text-xs font-bold px-2.5 py-1 rounded-lg border bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  >
-                    <option value="new">جديد</option>
-                    <option value="in_progress">جاري المعالجة</option>
-                    <option value="resolved">تم الحل</option>
-                  </select>
+                  {canEdit ? (
+                    <select
+                      value={issue.status}
+                      onChange={(e) => handleUpdateStatus(issue.id, e.target.value as IssueStatus)}
+                      className="text-xs font-bold px-2.5 py-1 rounded-lg border bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    >
+                      <option value="new">جديد</option>
+                      <option value="in_progress">جاري المعالجة</option>
+                      <option value="resolved">تم الحل</option>
+                    </select>
+                  ) : (
+                    <span
+                      className={`text-xs font-bold px-2.5 py-1 rounded-lg border ${
+                        issue.status === 'resolved'
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
+                          : issue.status === 'in_progress'
+                            ? 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800'
+                            : 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800'
+                      }`}
+                    >
+                      {issue.status === 'resolved'
+                        ? 'تم الحل'
+                        : issue.status === 'in_progress'
+                          ? 'جاري المعالجة'
+                          : 'جديد'}
+                    </span>
+                  )}
                 </div>
 
                 <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
@@ -371,18 +393,20 @@ export const AdminIssuesView: React.FC<Props> = ({ issues, projects, users = [] 
               </div>
 
               {/* Action buttons */}
-              <div className="flex items-center justify-end gap-2 pt-3 mt-3 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  onClick={() => {
-                    setSelectedIssue(issue);
-                    setCommentInput(issue.adminComment || '');
-                  }}
-                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300 hover:bg-blue-100 flex items-center gap-1.5 cursor-pointer"
-                >
-                  <MessageSquare className="w-3.5 h-3.5" />
-                  <span>{issue.adminComment ? 'تعديل التوجيه' : 'إضافة توجيه إداري'}</span>
-                </button>
-              </div>
+              {canEdit && (
+                <div className="flex items-center justify-end gap-2 pt-3 mt-3 border-t border-slate-100 dark:border-slate-800">
+                  <button
+                    onClick={() => {
+                      setSelectedIssue(issue);
+                      setCommentInput(issue.adminComment || '');
+                    }}
+                    className="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300 hover:bg-blue-100 flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5" />
+                    <span>{issue.adminComment ? 'تعديل التوجيه' : 'إضافة توجيه إداري'}</span>
+                  </button>
+                </div>
+              )}
             </div>
           ))
         )}

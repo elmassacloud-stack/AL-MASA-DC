@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   FileText,
   AlertTriangle,
@@ -25,7 +25,7 @@ import {
   generateTabularSectionPdfBlob,
   triggerPdfDownload
 } from '../../utils/pdfReportExporter';
-import { canAccessProject } from '../../utils/accessControl';
+import { canAccessProject, getAccessibleProjects, canUserEdit } from '../../utils/accessControl';
 import { EditDailyReportModal } from './EditDailyReportModal';
 import { LoadOlderButton } from '../common/LoadOlderButton';
 
@@ -34,21 +34,35 @@ interface Props {
   projects: Project[];
   reports: DailyReport[];
   issues: IssueReport[];
+  selectedProjectId?: string;
+  projectSelectionTick?: number;
 }
 
 export const MySubmissionsView: React.FC<Props> = ({
   currentUser,
   projects,
   reports,
-  issues
+  issues,
+  selectedProjectId,
+  projectSelectionTick
 }) => {
   const [activeTab, setActiveTab] = useState<'reports' | 'issues'>('reports');
+  const [filterProjectId, setFilterProjectId] = useState<string>(selectedProjectId || 'all');
   const [selectedReport, setSelectedReport] = useState<DailyReport | null>(null);
   const [editingReport, setEditingReport] = useState<DailyReport | null>(null);
   const [editSuccessMsg, setEditSuccessMsg] = useState<string | null>(null);
   const [pdfErrorMsg, setPdfErrorMsg] = useState<string | null>(null);
   const [exportingPdfId, setExportingPdfId] = useState<string | null>(null);
   const [previewPhoto, setPreviewPhoto] = useState<string | null>(null);
+
+  const accessibleProjects = useMemo(
+    () => getAccessibleProjects(currentUser, projects),
+    [currentUser, projects]
+  );
+
+  useEffect(() => {
+    setFilterProjectId(selectedProjectId || 'all');
+  }, [selectedProjectId, projectSelectionTick]);
 
   const isOwnReport = (report: DailyReport) =>
     report.senderId === currentUser.id ||
@@ -59,17 +73,17 @@ export const MySubmissionsView: React.FC<Props> = ({
     isOwnReport(report) ? currentUser.displayName : report.senderName;
 
   const canEditReport = (report: DailyReport) =>
-    currentUser.role === 'admin' || isOwnReport(report);
+    canUserEdit(currentUser) && (currentUser.role === 'admin' || isOwnReport(report));
 
-  // Filter strictly to user's assigned projects (or all if admin)
-  const myReports =
+  // Filter strictly to user's assigned projects (or all if admin) and active project filter
+  const allMyReports =
     currentUser.role === 'admin'
       ? reports
       : reports.filter(
           (r) => canAccessProject(currentUser, r.projectId) && isOwnReport(r)
         );
 
-  const myIssues =
+  const allMyIssues =
     currentUser.role === 'admin'
       ? issues
       : issues.filter(
@@ -77,6 +91,16 @@ export const MySubmissionsView: React.FC<Props> = ({
             canAccessProject(currentUser, i.projectId) &&
             i.authorId === currentUser.id
         );
+
+  const myReports =
+    filterProjectId === 'all'
+      ? allMyReports
+      : allMyReports.filter((r) => r.projectId === filterProjectId);
+
+  const myIssues =
+    filterProjectId === 'all'
+      ? allMyIssues
+      : allMyIssues.filter((i) => i.projectId === filterProjectId);
 
   const handleExportSinglePdf = async (report: DailyReport) => {
     if (exportingPdfId) return;
@@ -276,8 +300,24 @@ export const MySubmissionsView: React.FC<Props> = ({
           </p>
         </div>
 
-        {/* Toggle Pills */}
-        <div className="flex items-center gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl self-start sm:self-auto">
+        {/* Project Filter & Toggle Pills */}
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          {accessibleProjects.length > 0 && (
+            <select
+              value={filterProjectId}
+              onChange={(e) => setFilterProjectId(e.target.value)}
+              aria-label="فلترة حسب المشروع"
+              className="h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+            >
+              <option value="all">كافة المشاريع ({accessibleProjects.length})</option>
+              {accessibleProjects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} ({p.code})
+                </option>
+              ))}
+            </select>
+          )}
+          <div className="flex items-center gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
             <button
               onClick={() => setActiveTab('reports')}
               className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all cursor-pointer ${
@@ -297,9 +337,10 @@ export const MySubmissionsView: React.FC<Props> = ({
                   : 'text-slate-600 dark:text-slate-400'
               }`}
             >
-            <AlertTriangle className="w-4 h-4" />
-            <span>البلاغات والعوائق ({myIssues.length})</span>
-          </button>
+              <AlertTriangle className="w-4 h-4" />
+              <span>البلاغات والعوائق ({myIssues.length})</span>
+            </button>
+          </div>
         </div>
       </div>
 

@@ -16,6 +16,7 @@ import {
   QUICK_HEADER_BRAND_SWATCHES,
   normalizeHexColor
 } from '../../utils/brandTheme';
+import { isViewOnlyUser } from '../../utils/accessControl';
 
 interface Props {
   currentUser: UserProfile;
@@ -52,6 +53,7 @@ export const Header: React.FC<Props> = ({
 
   const unreadCount = notifications.filter((n) => !n.isRead).length;
   const isAdmin = currentUser.role === 'admin';
+  const isViewOnly = isViewOnlyUser(currentUser);
   const formattedDisplayName = currentUser.displayName.replace(
     /\bDC\b(?!\s+MANAGER)/gi,
     'DC MANAGER'
@@ -235,8 +237,15 @@ export const Header: React.FC<Props> = ({
               <div className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate max-w-[145px] 2xl:max-w-[200px]">
                 {formattedDisplayName}
               </div>
-              <div className="text-[11px] text-slate-600 dark:text-slate-400 font-medium truncate max-w-[145px] 2xl:max-w-[200px]">
-                {currentUser.jobTitle || (isAdmin ? 'مسؤول النظام (Admin)' : 'مهندس موقع')}
+              <div className="text-[11px] text-slate-600 dark:text-slate-400 font-medium truncate max-w-[165px] 2xl:max-w-[220px] flex items-center gap-1.5">
+                <span className="truncate">
+                  {currentUser.jobTitle || (isAdmin ? 'مسؤول النظام (Admin)' : 'مهندس موقع')}
+                </span>
+                {isViewOnly && (
+                  <span className="px-1.5 py-0.2 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 border border-amber-300/70 dark:border-amber-800 font-mono text-[9px] font-extrabold shrink-0">
+                    VIEW
+                  </span>
+                )}
               </div>
             </div>
           </button>
@@ -295,8 +304,15 @@ export const Header: React.FC<Props> = ({
                     <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
                       {formattedDisplayName}
                     </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                      {currentUser.jobTitle || (isAdmin ? 'مسؤول النظام (Admin)' : 'مهندس موقع')}
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate flex items-center gap-1.5">
+                      <span className="truncate">
+                        {currentUser.jobTitle || (isAdmin ? 'مسؤول النظام (Admin)' : 'مهندس موقع')}
+                      </span>
+                      {isViewOnly && (
+                        <span className="px-1.5 py-0.2 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 font-mono text-[9px] font-extrabold shrink-0">
+                          VIEW
+                        </span>
+                      )}
                     </div>
                   </div>
                 </button>

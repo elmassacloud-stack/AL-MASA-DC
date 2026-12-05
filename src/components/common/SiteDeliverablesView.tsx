@@ -38,7 +38,7 @@ import {
   formatFirestoreError,
   DeliverableUploadProgress
 } from '../../services/dataService';
-import { getAccessibleProjects, canAccessProject } from '../../utils/accessControl';
+import { getAccessibleProjects, canAccessProject, canUserEdit } from '../../utils/accessControl';
 import {
   preparePdfFromFiles,
   formatFileSize,
@@ -71,6 +71,7 @@ export const SiteDeliverablesView: React.FC<Props> = ({
   projectSelectionTick
 }) => {
   const isAdmin = currentUser.role === 'admin';
+  const canEdit = canUserEdit(currentUser);
   const accessibleProjects = useMemo(
     () => getAccessibleProjects(currentUser, projects),
     [currentUser, projects]
@@ -116,11 +117,13 @@ export const SiteDeliverablesView: React.FC<Props> = ({
     };
   }, []);
 
-  // Upload form toggle (always open for site user; toggleable for admin)
-  const [showUploadForm, setShowUploadForm] = useState<boolean>(!isAdmin);
+  // Upload form toggle (always open for editable site user; toggleable for editable admin; disabled for VIEW)
+  const [showUploadForm, setShowUploadForm] = useState<boolean>(canEdit && !isAdmin);
 
   // Upload form state
-  const [projectId, setProjectId] = useState<string>(uploadProjects[0]?.id || '');
+  const [projectId, setProjectId] = useState<string>(
+    selectedProjectId || uploadProjects[0]?.id || ''
+  );
   const [deliverableType, setDeliverableType] = useState<SiteDeliverableType>('ir');
   const [title, setTitle] = useState<string>('');
   const [submittalNumber, setSubmittalNumber] = useState<string>('');
@@ -140,8 +143,9 @@ export const SiteDeliverablesView: React.FC<Props> = ({
   const [filterProjectId, setFilterProjectId] = useState<string>(selectedProjectId || 'all');
 
   useEffect(() => {
+    setFilterProjectId(selectedProjectId || 'all');
     if (selectedProjectId) {
-      setFilterProjectId(selectedProjectId);
+      setProjectId(selectedProjectId);
     }
   }, [selectedProjectId, projectSelectionTick]);
   const [filterSenderId, setFilterSenderId] = useState<string>('all');
@@ -613,14 +617,16 @@ export const SiteDeliverablesView: React.FC<Props> = ({
             <span>{isExportingPdf ? 'جاري التصدير...' : `تصدير PDF (${filteredDeliverables.length})`}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setShowUploadForm((prev) => !prev)}
-            className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
-          >
-            {showUploadForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-            <span>{showUploadForm ? 'إخفاء نموذج الإرسال' : 'إرسال ملف جديد'}</span>
-          </button>
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => setShowUploadForm((prev) => !prev)}
+              className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
+            >
+              {showUploadForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+              <span>{showUploadForm ? 'إخفاء نموذج الإرسال' : 'إرسال ملف جديد'}</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -648,7 +654,7 @@ export const SiteDeliverablesView: React.FC<Props> = ({
       )}
 
       {/* Upload / Send File Form */}
-      {showUploadForm && (
+      {canEdit && showUploadForm && (
         <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
           <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
             <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
@@ -1070,7 +1076,7 @@ export const SiteDeliverablesView: React.FC<Props> = ({
             const statusMeta =
               DELIVERABLE_STATUS_CONFIG[item.status] || DELIVERABLE_STATUS_CONFIG.pending_receipt;
             const retention = getRemainingRetentionInfo(item.expiresAtMs, nowTick);
-            const canDelete = isAdmin || item.senderId === currentUser.id;
+            const canDelete = canEdit && (isAdmin || item.senderId === currentUser.id);
             const isConfirmingDel = confirmDeleteId === item.id;
 
             return (
@@ -1259,7 +1265,7 @@ export const SiteDeliverablesView: React.FC<Props> = ({
                       </div>
 
                       <div className="flex items-center gap-1.5">
-                        {isAdmin && (
+                        {isAdmin && canEdit && (
                           <button
                             type="button"
                             onClick={() => {

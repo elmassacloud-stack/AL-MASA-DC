@@ -53,6 +53,14 @@ service cloud.firestore {
       return userDataIsActive(u) && 'role' in u && u.role == 'admin';
     }
 
+    function userDataCanEdit(u) {
+      return userDataIsActive(u) && (!('accessMode' in u) || u.accessMode != 'view');
+    }
+
+    function userDataIsAdminEditor(u) {
+      return userDataIsAdmin(u) && userDataCanEdit(u);
+    }
+
     function userDataHasAllProjects(u) {
       return 'allProjects' in u && u.allProjects == true;
     }
@@ -86,8 +94,16 @@ service cloud.firestore {
       return isSuperAdmin() || (userDocExists() && userDataIsActive(currentUserData()));
     }
 
+    function isActiveEditor() {
+      return isSuperAdmin() || (userDocExists() && userDataCanEdit(currentUserData()));
+    }
+
     function isAdmin() {
       return isSuperAdmin() || (userDocExists() && userDataIsAdmin(currentUserData()));
+    }
+
+    function isAdminEditor() {
+      return isSuperAdmin() || (userDocExists() && userDataIsAdminEditor(currentUserData()));
     }
 
     function hasProjectAccess(projectId) {
@@ -96,7 +112,7 @@ service cloud.firestore {
 
     // Composite single-fetch permission gates (prevent repeated get() calls per rule)
     function userDataCanUpdateUser(u, userId, inc, ext) {
-      return userDataIsAdmin(u) || (
+      return userDataIsAdminEditor(u) || (
         request.auth.uid == userId
         && userDataIsActive(u)
         && inc.email == ext.email
@@ -123,8 +139,9 @@ service cloud.firestore {
     }
 
     function userDataCanCreateReport(u, reportId, inc) {
-      return userDataIsAdmin(u) || (
-        userDataHasProjectAccess(u, inc.projectId)
+      return userDataIsAdminEditor(u) || (
+        userDataCanEdit(u)
+        && userDataHasProjectAccess(u, inc.projectId)
         && inc.senderId == request.auth.uid
         && reportId == 'rep-' + inc.projectId + '-' + inc.reportDate
       );
@@ -135,8 +152,8 @@ service cloud.firestore {
     }
 
     function userDataCanUpdateReport(u, inc, ext) {
-      return userDataIsAdmin(u) || (
-        userDataIsActive(u)
+      return userDataIsAdminEditor(u) || (
+        userDataCanEdit(u)
         && userDataIsReportOwner(u, ext)
         && (!('senderId' in ext) || inc.senderId == ext.senderId)
         && inc.diff(ext).affectedKeys().hasOnly([
@@ -148,7 +165,7 @@ service cloud.firestore {
           'updatedAt'
         ])
       ) || (
-        userDataIsActive(u)
+        userDataCanEdit(u)
         && (
           (
             userDataIsReportOwner(u, ext)
@@ -204,10 +221,23 @@ service cloud.firestore {
       );
     }
 
+    function canWriteReportChunks(reportId) {
+      return exists(/databases/$(database)/documents/reports/$(reportId)) && (
+        isSuperAdmin() || (
+          userDocExists() &&
+          userDataCanEdit(currentUserData()) &&
+          userDataCanAccessReportDoc(
+            currentUserData(),
+            get(/databases/$(database)/documents/reports/$(reportId)).data
+          )
+        )
+      );
+    }
+
     function canDeleteReportChunk(reportId) {
       return isSuperAdmin() || (
-        userDocExists() && (
-          userDataIsAdmin(currentUserData()) || (
+        userDocExists() && userDataCanEdit(currentUserData()) && (
+          userDataIsAdminEditor(currentUserData()) || (
             exists(/databases/$(database)/documents/reports/$(reportId)) &&
             userDataCanAccessReportDoc(
               currentUserData(),
@@ -219,7 +249,8 @@ service cloud.firestore {
     }
 
     function userDataCanCreateIssue(u, inc) {
-      return userDataIsAdmin(u) || (
+      return userDataIsAdminEditor(u) || (
+        userDataCanEdit(u) &&
         userDataHasProjectAccess(u, inc.projectId) &&
         inc.authorId == request.auth.uid
       );
@@ -231,10 +262,10 @@ service cloud.firestore {
 
     function userDataCanUpdateIssue(u, inc, ext) {
       return (
-        userDataIsAdmin(u)
+        userDataIsAdminEditor(u)
         && inc.diff(ext).affectedKeys().hasOnly(['status', 'adminComment', 'resolvedAt', 'authorName', 'updatedAt'])
       ) || (
-        userDataIsActive(u)
+        userDataCanEdit(u)
         && ext.authorId == request.auth.uid
         && inc.authorId == ext.authorId
         && inc.diff(ext).affectedKeys().hasOnly(['authorName', 'updatedAt'])
@@ -249,8 +280,9 @@ service cloud.firestore {
     }
 
     function userDataCanUpdateTask(u, inc, ext) {
-      return userDataIsAdmin(u) || (
-        userDataHasProjectAccess(u, ext.projectId)
+      return userDataIsAdminEditor(u) || (
+        userDataCanEdit(u)
+        && userDataHasProjectAccess(u, ext.projectId)
         && inc.projectId == ext.projectId
         && inc.diff(ext).affectedKeys().hasOnly(['status', 'completedBy', 'completedAt', 'proofNote', 'proofAttachment', 'updatedAt'])
       );
@@ -261,7 +293,7 @@ service cloud.firestore {
     }
 
     function userDataCanDeleteTaskChunk(u, ext) {
-      return userDataIsAdmin(u) || (
+      return userDataIsAdminEditor(u) || (
         userDataIsActive(u) && ext.expiresAtMs is int && ext.expiresAtMs <= request.time.toMillis()
       );
     }
@@ -271,7 +303,7 @@ service cloud.firestore {
     }
 
     function userDataCanUpdateAnnouncement(u, inc, ext) {
-      return userDataIsAdmin(u) || (
+      return userDataIsAdminEditor(u) || (
         userDataIsActive(u) &&
         inc.diff(ext).affectedKeys().hasOnly(['readBy'])
       );
@@ -293,8 +325,9 @@ service cloud.firestore {
     }
 
     function userDataCanCreateExecutedWork(u, inc) {
-      return userDataIsAdmin(u) || (
-        userDataHasExecutedWorksAccess(u)
+      return userDataIsAdminEditor(u) || (
+        userDataCanEdit(u)
+        && userDataHasExecutedWorksAccess(u)
         && userDataHasProjectAccess(u, inc.projectId)
         && inc.authorId == request.auth.uid
         && inc.reviewStatus == 'pending'
@@ -306,13 +339,14 @@ service cloud.firestore {
     }
 
     function userDataCanUpdateExecutedWork(u, inc, ext) {
-      return userDataIsAdmin(u) || (
-        userDataIsActive(u)
+      return userDataIsAdminEditor(u) || (
+        userDataCanEdit(u)
         && ext.authorId == request.auth.uid
         && inc.authorId == ext.authorId
         && inc.diff(ext).affectedKeys().hasOnly(['authorName', 'updatedAt'])
       ) || (
-        userDataHasExecutedWorksAccess(u)
+        userDataCanEdit(u)
+        && userDataHasExecutedWorksAccess(u)
         && userDataHasProjectAccess(u, ext.projectId)
         && ext.authorId == request.auth.uid
         && ext.reviewStatus == 'pending'
@@ -326,8 +360,9 @@ service cloud.firestore {
     }
 
     function userDataCanDeleteExecutedWork(u, ext) {
-      return userDataIsAdmin(u) || (
-        userDataHasExecutedWorksAccess(u)
+      return userDataIsAdminEditor(u) || (
+        userDataCanEdit(u)
+        && userDataHasExecutedWorksAccess(u)
         && userDataHasProjectAccess(u, ext.projectId)
         && ext.authorId == request.auth.uid
         && ext.reviewStatus == 'pending'
@@ -336,6 +371,45 @@ service cloud.firestore {
 
     function canDeleteExecutedWork(ext) {
       return isSuperAdmin() || (userDocExists() && userDataCanDeleteExecutedWork(currentUserData(), ext));
+    }
+
+    function userDataCanCreateBoqItem(u, inc) {
+      return userDataIsAdminEditor(u) || (
+        userDataCanEdit(u)
+        && userDataHasExecutedWorksAccess(u)
+        && userDataHasProjectAccess(u, inc.projectId)
+        && inc.createdBy == request.auth.uid
+      );
+    }
+
+    function canCreateBoqItem(inc) {
+      return isSuperAdmin() || (userDocExists() && userDataCanCreateBoqItem(currentUserData(), inc));
+    }
+
+    function userDataCanUpdateBoqItem(u, inc, ext) {
+      return userDataIsAdminEditor(u) || (
+        userDataCanEdit(u)
+        && userDataHasExecutedWorksAccess(u)
+        && userDataHasProjectAccess(u, ext.projectId)
+        && inc.createdBy == ext.createdBy
+      );
+    }
+
+    function canUpdateBoqItem(inc, ext) {
+      return isSuperAdmin() || (userDocExists() && userDataCanUpdateBoqItem(currentUserData(), inc, ext));
+    }
+
+    function userDataCanDeleteBoqItem(u, ext) {
+      return userDataIsAdminEditor(u) || (
+        userDataCanEdit(u)
+        && userDataHasExecutedWorksAccess(u)
+        && userDataHasProjectAccess(u, ext.projectId)
+        && ext.createdBy == request.auth.uid
+      );
+    }
+
+    function canDeleteBoqItem(ext) {
+      return isSuperAdmin() || (userDocExists() && userDataCanDeleteBoqItem(currentUserData(), ext));
     }
 
     function userDataCanReadExecutedWorkDoc(u, workData) {
@@ -358,7 +432,8 @@ service cloud.firestore {
     }
 
     function userDataCanWriteExecutedWorkChunk(u, workData) {
-      return userDataIsAdmin(u) || (
+      return userDataIsAdminEditor(u) || (
+        userDataCanEdit(u) &&
         userDataHasExecutedWorksAccess(u) &&
         userDataHasProjectAccess(u, workData.projectId) &&
         workData.authorId == request.auth.uid &&
@@ -379,7 +454,7 @@ service cloud.firestore {
     }
 
     function userDataCanDeleteExecutedWorkChunkByWorkId(u, workId) {
-      return userDataIsAdmin(u) || (
+      return userDataIsAdminEditor(u) || (
         exists(/databases/$(database)/documents/executedWorks/$(workId)) &&
         userDataCanWriteExecutedWorkChunk(
           u,
@@ -409,8 +484,8 @@ service cloud.firestore {
     }
 
     function userDataCanCreateDeliverable(u, inc) {
-      return userDataIsAdmin(u) || (
-        userDataIsActive(u)
+      return userDataIsAdminEditor(u) || (
+        userDataCanEdit(u)
         && inc.senderId == request.auth.uid
         && inc.status == 'pending_receipt'
       );
@@ -422,10 +497,10 @@ service cloud.firestore {
 
     function userDataCanUpdateDeliverable(u, inc, ext) {
       return (
-        userDataIsAdmin(u)
+        userDataIsAdminEditor(u)
         && inc.diff(ext).affectedKeys().hasOnly(['status', 'adminNote', 'receivedAt', 'senderName', 'senderEmail', 'updatedAt'])
       ) || (
-        userDataIsActive(u)
+        userDataCanEdit(u)
         && ext.senderId == request.auth.uid
         && inc.senderId == ext.senderId
         && inc.diff(ext).affectedKeys().hasOnly(['senderName', 'senderEmail', 'updatedAt'])
@@ -440,11 +515,10 @@ service cloud.firestore {
     }
 
     function userDataCanDeleteDeliverable(u, ext) {
-      return userDataIsAdmin(u) || (
-        userDataIsActive(u) && (
-          ext.senderId == request.auth.uid ||
-          (ext.expiresAtMs is int && ext.expiresAtMs <= request.time.toMillis())
-        )
+      return userDataIsAdminEditor(u) || (
+        userDataCanEdit(u) && ext.senderId == request.auth.uid
+      ) || (
+        userDataIsActive(u) && ext.expiresAtMs is int && ext.expiresAtMs <= request.time.toMillis()
       );
     }
 
@@ -465,8 +539,8 @@ service cloud.firestore {
     }
 
     function userDataCanCreateDeliverableChunk(u, delData) {
-      return userDataIsAdmin(u) || (
-        userDataIsActive(u) && delData.senderId == request.auth.uid
+      return userDataIsAdminEditor(u) || (
+        userDataCanEdit(u) && delData.senderId == request.auth.uid
       );
     }
 
@@ -483,13 +557,12 @@ service cloud.firestore {
     }
 
     function userDataCanDeleteDeliverableChunk(u, deliverableId, ext) {
-      return userDataIsAdmin(u) || (
-        userDataIsActive(u) && (
-          (ext.expiresAtMs is int && ext.expiresAtMs <= request.time.toMillis()) || (
-            exists(/databases/$(database)/documents/siteDeliverables/$(deliverableId)) &&
-            get(/databases/$(database)/documents/siteDeliverables/$(deliverableId)).data.senderId == request.auth.uid
-          )
-        )
+      return userDataIsAdminEditor(u) || (
+        userDataIsActive(u) && ext.expiresAtMs is int && ext.expiresAtMs <= request.time.toMillis()
+      ) || (
+        userDataCanEdit(u) &&
+        exists(/databases/$(database)/documents/siteDeliverables/$(deliverableId)) &&
+        get(/databases/$(database)/documents/siteDeliverables/$(deliverableId)).data.senderId == request.auth.uid
       );
     }
 
@@ -511,8 +584,8 @@ service cloud.firestore {
     }
 
     function userDataCanCreateNotification(u, inc) {
-      return userDataIsAdmin(u) || (
-        userDataIsActive(u)
+      return userDataIsAdminEditor(u) || (
+        userDataCanEdit(u)
         && inc.targetRole == 'admin'
         && inc.senderId == request.auth.uid
         && inc.type in ['report_submitted', 'urgent_issue', 'issue_reported', 'deliverable_sent', 'work_logged', 'task_done']
@@ -530,10 +603,10 @@ service cloud.firestore {
 
     function userDataCanCreateActivityLog(u, inc) {
       return (
-        userDataIsAdmin(u)
+        userDataIsAdminEditor(u)
         && inc.actorRole == 'admin'
       ) || (
-        userDataIsActive(u)
+        userDataCanEdit(u)
         && inc.actorRole == 'site'
         && inc.action in ['report_created', 'report_updated', 'task_completed']
         && userDataHasProjectAccess(u, inc.projectId)
@@ -573,12 +646,13 @@ service cloud.firestore {
 
     function isValidUserProfile(data) {
       return data.keys().hasAll(['id', 'email', 'displayName', 'role', 'assignedProjects', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'email', 'displayName', 'jobTitle', 'role', 'allProjects', 'canAccessExecutedWorks', 'canAccessSiteDeliverables', 'assignedProjects', 'status', 'phone', 'photoUrl', 'notificationPreferences', 'sessionNonce', 'sessionsRevokedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'email', 'displayName', 'jobTitle', 'role', 'accessMode', 'allProjects', 'canAccessExecutedWorks', 'canAccessSiteDeliverables', 'assignedProjects', 'status', 'phone', 'photoUrl', 'notificationPreferences', 'sessionNonce', 'sessionsRevokedAt', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 150
         && (!('jobTitle' in data) || data.jobTitle == null || (data.jobTitle is string && data.jobTitle.size() <= 150))
         && (data.role == 'admin' || data.role == 'site')
+        && (!('accessMode' in data) || data.accessMode == null || data.accessMode == 'edit' || data.accessMode == 'view')
         && (!('allProjects' in data) || data.allProjects == null || data.allProjects is bool)
         && (!('canAccessExecutedWorks' in data) || data.canAccessExecutedWorks == null || data.canAccessExecutedWorks is bool)
         && (!('canAccessSiteDeliverables' in data) || data.canAccessSiteDeliverables == null || data.canAccessSiteDeliverables is bool)
@@ -728,7 +802,7 @@ service cloud.firestore {
 
     function isValidExecutedWork(data) {
       return data.keys().hasAll(['id', 'projectId', 'projectName', 'workDate', 'workDescription', 'discipline', 'completionPercent', 'authorId', 'authorName', 'reviewStatus', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'projectId', 'projectName', 'workDate', 'workDescription', 'discipline', 'locationArea', 'quantity', 'unit', 'completionPercent', 'relatedSubmittalNumber', 'notes', 'attachments', 'authorId', 'authorName', 'reviewStatus', 'adminNote', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'projectId', 'projectName', 'workDate', 'workDescription', 'discipline', 'locationArea', 'boqItemId', 'boqItemName', 'quantity', 'unit', 'completionPercent', 'relatedSubmittalNumber', 'notes', 'attachments', 'authorId', 'authorName', 'reviewStatus', 'adminNote', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && isValidId(data.projectId)
         && data.projectName is string && data.projectName.size() <= 200
@@ -736,6 +810,8 @@ service cloud.firestore {
         && data.workDescription is string && data.workDescription.size() >= 1 && data.workDescription.size() <= 1000
         && data.discipline in ['civil_structural', 'architectural', 'electrical', 'mechanical', 'finishing', 'infrastructure', 'other']
         && (!('locationArea' in data) || (data.locationArea is string && data.locationArea.size() <= 200))
+        && (!('boqItemId' in data) || isValidId(data.boqItemId))
+        && (!('boqItemName' in data) || (data.boqItemName is string && data.boqItemName.size() <= 300))
         && (!('quantity' in data) || (data.quantity is number && data.quantity >= 0 && data.quantity <= 1000000000))
         && (!('unit' in data) || (data.unit is string && data.unit.size() <= 40))
         && data.completionPercent is number && data.completionPercent >= 0 && data.completionPercent <= 100
@@ -756,6 +832,41 @@ service cloud.firestore {
         && data.authorName is string && data.authorName.size() <= 150
         && data.reviewStatus in ['pending', 'approved']
         && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 1000))
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidBoqWorkItem(data) {
+      return data.keys().hasAll(['id', 'projectId', 'projectName', 'itemName', 'discipline', 'unit', 'totalQuantity', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'projectId', 'projectName', 'itemName', 'discipline', 'unit', 'totalQuantity', 'openingExecutedQuantity', 'weeklyTarget', 'obstacles', 'sortOrder', 'changeHistory', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.projectId)
+        && data.projectName is string && data.projectName.size() >= 1 && data.projectName.size() <= 200
+        && data.itemName is string && data.itemName.size() >= 1 && data.itemName.size() <= 300
+        && data.discipline in ['civil_structural', 'architectural', 'electrical', 'mechanical', 'finishing', 'infrastructure', 'other']
+        && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 40
+        && data.totalQuantity is number && data.totalQuantity > 0 && data.totalQuantity <= 1000000000
+        && (!('openingExecutedQuantity' in data) || (data.openingExecutedQuantity is number && data.openingExecutedQuantity >= 0 && data.openingExecutedQuantity <= 1000000000))
+        && (!('weeklyTarget' in data) || (data.weeklyTarget is number && data.weeklyTarget >= 0 && data.weeklyTarget <= 1000000000))
+        && (!('obstacles' in data) || (data.obstacles is string && data.obstacles.size() <= 2000))
+        && (!('sortOrder' in data) || (data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000000))
+        && (!('changeHistory' in data) || (
+          data.changeHistory is list
+          && data.changeHistory.size() <= 100
+          && (data.changeHistory.size() == 0 || (
+            data.changeHistory[0] is map
+            && data.changeHistory[0].id is string && data.changeHistory[0].id.size() >= 1 && data.changeHistory[0].id.size() <= 128
+            && data.changeHistory[0].date is string && data.changeHistory[0].date.size() == 10
+            && data.changeHistory[0].timestamp is string && data.changeHistory[0].timestamp.size() <= 64
+            && data.changeHistory[0].actorId is string && data.changeHistory[0].actorId.size() >= 1 && data.changeHistory[0].actorId.size() <= 128
+            && data.changeHistory[0].actorName is string && data.changeHistory[0].actorName.size() >= 1 && data.changeHistory[0].actorName.size() <= 150
+            && data.changeHistory[0].type in ['executed_adjusted', 'total_adjusted', 'target_updated', 'obstacles_updated', 'edited']
+            && data.changeHistory[0].quantityDelta is number
+            && data.changeHistory[0].summary is string && data.changeHistory[0].summary.size() >= 1 && data.changeHistory[0].summary.size() <= 500
+          ))
+        ))
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 150
         && data.createdAt is string && data.createdAt.size() <= 64
         && data.updatedAt is string && data.updatedAt.size() <= 64;
     }
@@ -916,12 +1027,12 @@ service cloud.firestore {
     match /users/{userId} {
       allow get: if isValidId(userId) && ((isSignedIn() && request.auth.uid == userId) || isAdmin());
       allow list: if isAdmin();
-      allow create: if isValidId(userId) && isValidUserProfile(incoming()) && isAdmin();
+      allow create: if isValidId(userId) && isValidUserProfile(incoming()) && isAdminEditor();
       allow update: if isValidId(userId)
         && isValidUserProfile(incoming())
         && incoming().createdAt == existing().createdAt
         && canUpdateUser(userId, incoming(), existing());
-      allow delete: if isValidId(userId) && existing().email.lower() != 'elmassacloud@gmail.com' && isAdmin();
+      allow delete: if isValidId(userId) && existing().email.lower() != 'elmassacloud@gmail.com' && isAdminEditor();
 
       // Strictly private personal daily notes & tasks (owner-only, not even visible to admins)
       match /personalNotes/{noteId} {
@@ -966,11 +1077,11 @@ service cloud.firestore {
     match /projects/{projectId} {
       allow get: if isValidId(projectId) && isActiveUser();
       allow list: if isActiveUser();
-      allow create: if isValidId(projectId) && isValidProject(incoming()) && isAdmin();
+      allow create: if isValidId(projectId) && isValidProject(incoming()) && isAdminEditor();
       allow update: if isValidId(projectId) && isValidProject(incoming())
         && incoming().createdAt == existing().createdAt
-        && isAdmin();
-      allow delete: if isValidId(projectId) && isAdmin();
+        && isAdminEditor();
+      allow delete: if isValidId(projectId) && isAdminEditor();
     }
 
     // Daily Reports collection
@@ -997,7 +1108,7 @@ service cloud.firestore {
             : incoming().originalSenderEmail == existing().senderEmail
         ))
         && canUpdateReport(incoming(), existing());
-      allow delete: if isValidId(reportId) && isAdmin();
+      allow delete: if isValidId(reportId) && isAdminEditor();
 
       match /chunks/{chunkId} {
         allow get: if isValidId(reportId)
@@ -1008,7 +1119,7 @@ service cloud.firestore {
         allow create: if isValidId(reportId)
           && isValidId(chunkId)
           && isValidReportAttachmentChunk(incoming())
-          && canAccessReportChunks(reportId);
+          && canWriteReportChunks(reportId);
         allow delete: if isValidId(reportId)
           && isValidId(chunkId)
           && canDeleteReportChunk(reportId);
@@ -1027,19 +1138,19 @@ service cloud.firestore {
         && isValidIssueReport(incoming())
         && incoming().createdAt == existing().createdAt
         && canUpdateIssue(incoming(), existing());
-      allow delete: if isValidId(issueId) && isAdmin();
+      allow delete: if isValidId(issueId) && isAdminEditor();
     }
 
     // Project Tasks collection
     match /tasks/{taskId} {
       allow get: if isValidId(taskId) && hasProjectAccess(existing().projectId);
       allow list: if hasProjectAccess(resource.data.projectId);
-      allow create: if isValidId(taskId) && isValidProjectTask(incoming()) && isAdmin();
+      allow create: if isValidId(taskId) && isValidProjectTask(incoming()) && isAdminEditor();
       allow update: if isValidId(taskId)
         && isValidProjectTask(incoming())
         && incoming().createdAt == existing().createdAt
         && canUpdateTask(incoming(), existing());
-      allow delete: if isValidId(taskId) && isAdmin();
+      allow delete: if isValidId(taskId) && isAdminEditor();
 
       match /chunks/{chunkId} {
         allow get: if isValidId(taskId)
@@ -1053,7 +1164,7 @@ service cloud.firestore {
           && isValidId(chunkId)
           && isValidTaskAttachmentChunk(incoming())
           && exists(/databases/$(database)/documents/tasks/$(taskId))
-          && isAdmin();
+          && isAdminEditor();
         allow delete: if isValidId(taskId)
           && isValidId(chunkId)
           && canDeleteTaskChunk(existing());
@@ -1064,12 +1175,12 @@ service cloud.firestore {
     match /announcements/{announcementId} {
       allow get: if isValidId(announcementId) && isActiveUser();
       allow list: if isActiveUser();
-      allow create: if isValidId(announcementId) && isValidAnnouncement(incoming()) && isAdmin();
+      allow create: if isValidId(announcementId) && isValidAnnouncement(incoming()) && isAdminEditor();
       allow update: if isValidId(announcementId)
         && isValidAnnouncement(incoming())
         && incoming().createdAt == existing().createdAt
         && canUpdateAnnouncement(incoming(), existing());
-      allow delete: if isValidId(announcementId) && isAdmin();
+      allow delete: if isValidId(announcementId) && isAdminEditor();
     }
 
     // Executed Works collection
@@ -1102,7 +1213,24 @@ service cloud.firestore {
       }
     }
 
-    // Site PDF Deliverables (48-hour retention - upload enabled for all active authenticated emails)
+    // Project BOQ Progress Tracking Items (linked to Executed Works)
+    match /boqItems/{itemId} {
+      allow get: if isValidId(itemId) && canReadExecutedWork(existing().projectId);
+      allow list: if canReadExecutedWork(resource.data.projectId);
+      allow create: if isValidId(itemId)
+        && isValidBoqWorkItem(incoming())
+        && incoming().id == itemId
+        && canCreateBoqItem(incoming());
+      allow update: if isValidId(itemId)
+        && isValidBoqWorkItem(incoming())
+        && incoming().id == itemId
+        && incoming().createdAt == existing().createdAt
+        && incoming().projectId == existing().projectId
+        && canUpdateBoqItem(incoming(), existing());
+      allow delete: if isValidId(itemId) && canDeleteBoqItem(existing());
+    }
+
+    // Site PDF Deliverables (48-hour retention - upload enabled for active editor accounts)
     match /siteDeliverables/{deliverableId} {
       allow get: if isValidId(deliverableId) && canReadDeliverableData(existing());
       allow list: if canReadDeliverableData(resource.data);
@@ -1146,7 +1274,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly(['readBy', 'isRead'])
         && canReadNotification(existing());
-      allow delete: if isValidId(notificationId) && isAdmin();
+      allow delete: if isValidId(notificationId) && isAdminEditor();
     }
 
     // Global App Settings (Branding / Custom Brand Color)
@@ -1155,13 +1283,13 @@ service cloud.firestore {
       allow create: if isValidId(settingId)
         && settingId == 'branding'
         && isValidAppBrandingSettings(incoming())
-        && isAdmin();
+        && isAdminEditor();
       allow update: if isValidId(settingId)
         && settingId == 'branding'
         && isValidAppBrandingSettings(incoming())
         && incoming().id == existing().id
         && incoming().diff(existing()).affectedKeys().hasOnly(['brandColor', 'updatedBy', 'updatedByName', 'updatedAt'])
-        && isAdmin();
+        && isAdminEditor();
       allow delete: if false;
     }
 
@@ -1178,7 +1306,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Cloud-Synced Excel Logs (Admin-only)
+    // Cloud-Synced Excel Logs (Admin-readable, Admin-editor writable)
     match /excelLogs/{logId} {
       allow get: if isValidId(logId) && isAdmin();
       allow list: if isAdmin();
@@ -1188,7 +1316,7 @@ service cloud.firestore {
         && incoming().uploadedBy == request.auth.uid
         && incoming().uploaderRole == 'admin'
         && isValidSharedExcelLog(incoming())
-        && isAdmin();
+        && isAdminEditor();
       allow update: if isValidId(logId)
         && isValidSharedExcelLog(incoming())
         && incoming().id == existing().id
@@ -1199,8 +1327,8 @@ service cloud.firestore {
         && incoming().uploadedBy == existing().uploadedBy
         && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly(['sheetOverridesJson', 'excludedSheetIndices', 'updatedAt'])
-        && isAdmin();
-      allow delete: if isValidId(logId) && isAdmin();
+        && isAdminEditor();
+      allow delete: if isValidId(logId) && isAdminEditor();
 
       match /chunks/{chunkId} {
         allow get: if isValidId(logId)
@@ -1212,10 +1340,10 @@ service cloud.firestore {
           && isValidId(chunkId)
           && isValidSharedExcelLogChunk(incoming())
           && exists(/databases/$(database)/documents/excelLogs/$(logId))
-          && isAdmin();
+          && isAdminEditor();
         allow delete: if isValidId(logId)
           && isValidId(chunkId)
-          && isAdmin();
+          && isAdminEditor();
       }
     }
 
@@ -1230,12 +1358,12 @@ service cloud.firestore {
         && counterId.matches('^issues-[0-9]{4}$')
         && isValidCounter(incoming())
         && incoming().value == 1
-        && isActiveUser();
+        && isActiveEditor();
       allow update: if isValidId(counterId)
         && counterId.matches('^issues-[0-9]{4}$')
         && isValidCounter(incoming())
         && incoming().value == existing().value + 1
-        && isActiveUser();
+        && isActiveEditor();
       allow delete: if false;
     }
   }

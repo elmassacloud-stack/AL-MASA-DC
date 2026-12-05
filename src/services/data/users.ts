@@ -51,7 +51,9 @@ export async function createUserWithAuth(
     payload.displayName
   );
   const now = new Date().toISOString();
-  const isAdminUser = payload.role === 'admin' || isSuperAdminEmail(payload.email);
+  const isSuper = isSuperAdminEmail(payload.email);
+  const isAdminUser = payload.role === 'admin' || isSuper;
+  const resolvedAccessMode = isSuper ? 'edit' : payload.accessMode === 'view' ? 'view' : 'edit';
 
   const newUser: UserProfile = stripUndefined({
     id: uid,
@@ -59,6 +61,7 @@ export async function createUserWithAuth(
     displayName: payload.displayName.trim(),
     jobTitle: payload.jobTitle.trim(),
     role: isAdminUser ? 'admin' : 'site',
+    accessMode: resolvedAccessMode,
     allProjects: isAdminUser ? true : Boolean(payload.allProjects),
     canAccessExecutedWorks: isAdminUser ? true : Boolean(payload.canAccessExecutedWorks),
     canAccessSiteDeliverables: true,
