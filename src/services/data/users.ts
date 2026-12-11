@@ -9,6 +9,7 @@ import {
   OperationType
 } from '../firebase';
 import { normalizeNotificationPreferences } from '../../utils/notificationPreferences';
+import { normalizeAllowedTabs } from '../../utils/accessControl';
 import { CreateUserPayload, safeStorage, STORAGE_KEYS, stripUndefined } from './shared';
 
 export interface UsersDomainContext {
@@ -55,6 +56,13 @@ export async function createUserWithAuth(
   const isAdminUser = payload.role === 'admin' || isSuper;
   const resolvedAccessMode = isSuper ? 'edit' : payload.accessMode === 'view' ? 'view' : 'edit';
 
+  const resolvedAllowedTabs = isSuper ? undefined : normalizeAllowedTabs(payload.allowedTabs);
+  const resolvedExecutedWorks = resolvedAllowedTabs
+    ? resolvedAllowedTabs.includes('executed-works')
+    : isAdminUser
+      ? true
+      : Boolean(payload.canAccessExecutedWorks);
+
   const newUser: UserProfile = stripUndefined({
     id: uid,
     email: payload.email.trim().toLowerCase(),
@@ -63,8 +71,9 @@ export async function createUserWithAuth(
     role: isAdminUser ? 'admin' : 'site',
     accessMode: resolvedAccessMode,
     allProjects: isAdminUser ? true : Boolean(payload.allProjects),
-    canAccessExecutedWorks: isAdminUser ? true : Boolean(payload.canAccessExecutedWorks),
+    canAccessExecutedWorks: resolvedExecutedWorks,
     canAccessSiteDeliverables: true,
+    allowedTabs: resolvedAllowedTabs,
     assignedProjects:
       isAdminUser || payload.allProjects
         ? ctx.getProjects().map((p) => p.id)

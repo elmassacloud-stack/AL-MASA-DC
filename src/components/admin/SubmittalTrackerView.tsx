@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   Search,
   AlertTriangle,
@@ -7,29 +7,40 @@ import {
   Layers,
   ChevronDown,
   ChevronUp,
-  FileSpreadsheet,
   Building,
-  Calendar,
-  Sparkles,
   FileDown,
   Loader2,
-  X
+  X,
+  RefreshCw,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Trash2,
+  FileText
 } from 'lucide-react';
 import { DailyReport, SubmittalStatusCode, Project } from '../../types';
 import { StatusBadge } from '../common/StatusBadge';
 import { DEFAULT_STALLED_DAYS_THRESHOLD, SUBMITTAL_STATUS_CONFIG } from '../../config';
+import { dataService } from '../../services/dataService';
 import {
   generateTabularSectionPdfBlob,
   triggerPdfDownload,
   TabularPdfSection,
   TabularPdfTone
 } from '../../utils/pdfReportExporter';
+import {
+  normalizeSubmittalNumberKey,
+  compareSubmittalCurrentStatus,
+  compareSubmittalTimeline
+} from '../../utils/submittalTracking';
 
 interface Props {
   reports: DailyReport[];
   projects?: Project[];
   stalledDaysThreshold?: number;
   onUpdateStalledDays?: (days: number) => void;
+  canEdit?: boolean;
+  onOpenReport?: (reportId: string, projectId: string, submittalNumber?: string) => void;
   selectedProjectId?: string;
   projectSelectionTick?: number;
 }
@@ -37,6 +48,7 @@ interface Props {
 interface SubmittalHistoryEntry {
   reportId: string;
   reportDate: string;
+  timestamp: string;
   projectId: string;
   projectName: string;
   senderName: string;
@@ -59,59 +71,127 @@ interface GroupedSubmittal {
   stalledDays: number;
 }
 
+const RESPONSE_CODES: SubmittalStatusCode[] = ['A', 'B', 'C', 'D', 'H'];
+let hasAutoSyncedTrackerReports = false;
+
 export const SubmittalTrackerView: React.FC<Props> = ({
   reports,
   projects = [],
   stalledDaysThreshold = DEFAULT_STALLED_DAYS_THRESHOLD,
   onUpdateStalledDays,
+  canEdit: canEditProp,
+  onOpenReport,
   selectedProjectId,
   projectSelectionTick
 }) => {
+  const canEdit = canEditProp ?? Boolean(onUpdateStalledDays);
+
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [filterProject, setFilterProject] = useState<string>(selectedProjectId || 'all');
   const [filterStatus, setFilterStatus] = useState<string>('all');
+  // By default, exclude/hide all responded submittals (A/B/C/D/H) so only open Waiting (W) items remain
+  const [hideResponded, setHideResponded] = useState<boolean>(true);
   const [thresholdDays, setThresholdDays] = useState<number>(stalledDaysThreshold);
   const [expandedSubmittals, setExpandedSubmittals] = useState<Set<string>>(new Set());
+
+  // Sync & action states
+  const [isSyncingReports, setIsSyncingReports] = useState<boolean>(false);
+  const [syncNotice, setSyncNotice] = useState<{ type: 'success' | 'info' | 'error'; message: string } | null>(null);
+  const [activeActionKey, setActiveActionKey] = useState<string | null>(null);
+  const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
+  const [busySubmittalKey, setBusySubmittalKey] = useState<string | null>(null);
+  const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
 
   useEffect(() => {
     setFilterProject(selectedProjectId || 'all');
   }, [selectedProjectId, projectSelectionTick]);
 
-  // Aggregate all submittal entries across all reports
+  const handleSyncAllReports = useCallback(async (forceRefreshLatest: boolean, silentIfNoNew = false) => {
+    setIsSyncingReports(true);
+    try {
+      const result = await dataService.syncAllReportsForTracker({
+        forceRefreshLatest,
+        maxPages: 12
+      });
+      if (result.quotaLimited) {
+        setSyncNotice({
+          type: 'info',
+          message: `تمت المطابقة على ${result.totalReports} تقرير متاح حالياً (تم الوصول للحد اليومي مؤقتاً).`
+        });
+      } else if (!silentIfNoNew || result.loadedNew > 0) {
+        setSyncNotice({
+          type: 'success',
+          message:
+            result.loadedNew > 0
+              ? `تم تحديث ومطابقة ${result.totalReports} تقرير (تم جلب ${result.loadedNew} تقرير إضافي) واستبعاد كل التقديمات التي تم الرد عليها.`
+              : `تم تحديث ومطابقة كافة التقارير (${result.totalReports} تقرير) — البيانات محدثة بالكامل.`
+        });
+      }
+    } catch {
+      if (!silentIfNoNew) {
+        setSyncNotice({
+          type: 'error',
+          message: 'تعذر تحديث التقارير من الخادم حالياً. حاول مرة أخرى.'
+        });
+      }
+    } finally {
+      setIsSyncingReports(false);
+    }
+  }, []);
+
+  // Automatically pull older reports once per session so historical receivedWorks are never missed
+  useEffect(() => {
+    if (hasAutoSyncedTrackerReports) return;
+    hasAutoSyncedTrackerReports = true;
+    void handleSyncAllReports(false, true);
+  }, [handleSyncAllReports]);
+
+  // Aggregate all submittal entries across all loaded reports
   const allSubmittals = useMemo(() => {
     const list: SubmittalHistoryEntry[] = [];
 
     reports.forEach((report) => {
+      const reportTs = report.updatedAt || report.createdAt || '';
       report.submittedWorks.forEach((item) => {
-        if (item.submittalNumber.trim()) {
+        const cleanedNo = (item.submittalNumber || '')
+          .replace(/[\u200B-\u200F\u202A-\u202E\uFEFF]/g, '')
+          .trim();
+        if (cleanedNo) {
+          const normalizedStatus = (String(item.status || 'W').trim().toUpperCase() || 'W') as SubmittalStatusCode;
           list.push({
             reportId: report.id,
             reportDate: report.reportDate,
+            timestamp: reportTs,
             projectId: report.projectId,
             projectName: report.projectName,
             senderName: report.senderName,
             sourceType: 'submitted',
             itemDescription: item.itemDescription,
-            submittalNumber: item.submittalNumber.trim(),
-            rev: item.rev,
-            status: item.status
+            submittalNumber: cleanedNo,
+            rev: Number.isFinite(Number(item.rev)) ? Number(item.rev) : 0,
+            status: normalizedStatus
           });
         }
       });
 
       report.receivedWorks.forEach((item) => {
-        if (item.submittalNumber.trim()) {
+        const cleanedNo = (item.submittalNumber || '')
+          .replace(/[\u200B-\u200F\u202A-\u202E\uFEFF]/g, '')
+          .trim();
+        if (cleanedNo) {
+          const normalizedStatus = (String(item.status || 'W').trim().toUpperCase() || 'W') as SubmittalStatusCode;
           list.push({
             reportId: report.id,
             reportDate: report.reportDate,
+            timestamp: reportTs,
             projectId: report.projectId,
             projectName: report.projectName,
             senderName: report.senderName,
             sourceType: 'received',
             itemDescription: item.itemDescription,
-            submittalNumber: item.submittalNumber.trim(),
-            rev: item.rev,
-            status: item.status
+            submittalNumber: cleanedNo,
+            rev: Number.isFinite(Number(item.rev)) ? Number(item.rev) : 0,
+            status: normalizedStatus
           });
         }
       });
@@ -120,13 +200,13 @@ export const SubmittalTrackerView: React.FC<Props> = ({
     return list;
   }, [reports]);
 
-  // Group by project + submittal number so projects never collide
+  // Group by project + normalized submittal number so projects never collide and minor formatting differences still merge
   const groupedSubmittals = useMemo(() => {
     const map = new Map<string, SubmittalHistoryEntry[]>();
 
     allSubmittals.forEach((entry) => {
-      const normalizedNo = entry.submittalNumber.toUpperCase();
-      const key = `${entry.projectId}::${normalizedNo}`;
+      const normalizedKey = normalizeSubmittalNumberKey(entry.submittalNumber);
+      const key = `${entry.projectId}::${normalizedKey}`;
       if (!map.has(key)) {
         map.set(key, []);
       }
@@ -137,18 +217,19 @@ export const SubmittalTrackerView: React.FC<Props> = ({
     const result: GroupedSubmittal[] = [];
 
     map.forEach((entries, groupKey) => {
-      // Sort history descending by date and REV
-      entries.sort((a, b) => {
-        const dateDiff = new Date(b.reportDate).getTime() - new Date(a.reportDate).getTime();
-        if (dateDiff !== 0) return dateDiff;
-        return b.rev - a.rev;
-      });
+      // 1. Determine authoritative current status (highest REV -> received code over W on same REV -> latest date)
+      const statusSorted = [...entries].sort(compareSubmittalCurrentStatus);
+      const latest = statusSorted[0];
 
-      const latest = entries[0];
-      const latestDate = new Date(latest.reportDate).getTime();
-      const elapsedDays = Math.floor((now - latestDate) / (1000 * 60 * 60 * 24));
+      // 2. Keep expanded history timeline sorted chronologically (newest date first, received above submitted on same day)
+      const timelineSorted = [...entries].sort(compareSubmittalTimeline);
 
-      // Stalled if latest status is 'W' (under review) for more than thresholdDays
+      const latestDateMs = new Date(latest.reportDate).getTime();
+      const elapsedDays = Number.isFinite(latestDateMs)
+        ? Math.max(0, Math.floor((now - latestDateMs) / (1000 * 60 * 60 * 24)))
+        : 0;
+
+      // Stalled ONLY if authoritative current status on the highest REV is still 'W' for >= thresholdDays
       const isStalled = latest.status === 'W' && elapsedDays >= thresholdDays;
 
       result.push({
@@ -158,14 +239,26 @@ export const SubmittalTrackerView: React.FC<Props> = ({
         projectName: latest.projectName,
         projectId: latest.projectId,
         latestEntry: latest,
-        history: entries,
+        history: timelineSorted,
         isStalled,
         stalledDays: elapsedDays
       });
     });
 
-    return result;
+    // Sort open/stalled first, then newest report date
+    return result.sort((a, b) => {
+      if (a.isStalled !== b.isStalled) return a.isStalled ? -1 : 1;
+      if (a.latestEntry.status === 'W' && b.latestEntry.status !== 'W') return -1;
+      if (b.latestEntry.status === 'W' && a.latestEntry.status !== 'W') return 1;
+      return (b.latestEntry.reportDate || '').localeCompare(a.latestEntry.reportDate || '');
+    });
   }, [allSubmittals, thresholdDays]);
+
+  // Submittals pool respecting the hideResponded toggle
+  const activeScopePool = useMemo(() => {
+    if (!hideResponded) return groupedSubmittals;
+    return groupedSubmittals.filter((s) => s.latestEntry.status === 'W');
+  }, [groupedSubmittals, hideResponded]);
 
   // Unified projects list (all projects from props + any project referenced in reports) with live counts
   const projectOptions = useMemo(() => {
@@ -196,7 +289,7 @@ export const SubmittalTrackerView: React.FC<Props> = ({
       }
     });
 
-    groupedSubmittals.forEach((s) => {
+    activeScopePool.forEach((s) => {
       const existing = map.get(s.projectId);
       if (existing) {
         existing.count += 1;
@@ -216,13 +309,29 @@ export const SubmittalTrackerView: React.FC<Props> = ({
       if (b.count !== a.count) return b.count - a.count;
       return a.name.localeCompare(b.name, 'ar');
     });
-  }, [projects, reports, groupedSubmittals]);
+  }, [projects, reports, activeScopePool]);
 
-  // Project-scoped submittals (used for stalled alerts & quick codes)
-  const projectScopedSubmittals = useMemo(() => {
+  // Project-scoped totals (across all statuses) for KPI & hidden responded counter
+  const allProjectScopedSubmittals = useMemo(() => {
     if (filterProject === 'all') return groupedSubmittals;
     return groupedSubmittals.filter((s) => s.projectId === filterProject);
   }, [groupedSubmittals, filterProject]);
+
+  const openWaitingCount = useMemo(
+    () => allProjectScopedSubmittals.filter((s) => s.latestEntry.status === 'W').length,
+    [allProjectScopedSubmittals]
+  );
+
+  const respondedCount = useMemo(
+    () => allProjectScopedSubmittals.filter((s) => s.latestEntry.status !== 'W').length,
+    [allProjectScopedSubmittals]
+  );
+
+  // Project-scoped active submittals (respects hideResponded)
+  const projectScopedSubmittals = useMemo(() => {
+    if (!hideResponded) return allProjectScopedSubmittals;
+    return allProjectScopedSubmittals.filter((s) => s.latestEntry.status === 'W');
+  }, [allProjectScopedSubmittals, hideResponded]);
 
   // Filtered by project, status, and search query
   const filteredSubmittals = useMemo(() => {
@@ -243,8 +352,8 @@ export const SubmittalTrackerView: React.FC<Props> = ({
 
   // Stalled Submittals list (respects active project filter)
   const stalledSubmittals = useMemo(() => {
-    return projectScopedSubmittals.filter((s) => s.isStalled);
-  }, [projectScopedSubmittals]);
+    return allProjectScopedSubmittals.filter((s) => s.isStalled);
+  }, [allProjectScopedSubmittals]);
 
   const quickSampleCodes = useMemo(() => {
     return projectScopedSubmittals.slice(0, 3).map((s) => s.submittalNumber);
@@ -259,6 +368,23 @@ export const SubmittalTrackerView: React.FC<Props> = ({
     setSearchQuery('');
   };
 
+  const handleStatusFilterChange = (nextStatus: string) => {
+    setFilterStatus(nextStatus);
+    if (nextStatus !== 'all' && nextStatus !== 'W' && nextStatus !== 'stalled') {
+      setHideResponded(false);
+    }
+  };
+
+  const toggleHideResponded = () => {
+    setHideResponded((prev) => {
+      const next = !prev;
+      if (next && filterStatus !== 'all' && filterStatus !== 'W' && filterStatus !== 'stalled') {
+        setFilterStatus('all');
+      }
+      return next;
+    });
+  };
+
   const toggleExpand = (subNo: string) => {
     setExpandedSubmittals((prev) => {
       const next = new Set(prev);
@@ -271,13 +397,123 @@ export const SubmittalTrackerView: React.FC<Props> = ({
     });
   };
 
-  const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
-
   const handleThresholdChange = (newVal: number) => {
     const val = Math.max(1, newVal);
     setThresholdDays(val);
     if (onUpdateStalledDays) {
       onUpdateStalledDays(val);
+    }
+  };
+
+  // Record a consultant response code (A/B/C/D/H) directly on the latest report's receivedWorks
+  const handleRecordResponseCode = async (sub: GroupedSubmittal, code: SubmittalStatusCode) => {
+    if (!canEdit || busySubmittalKey) return;
+    setBusySubmittalKey(sub.key);
+    try {
+      const targetReport = reports.find((r) => r.id === sub.latestEntry.reportId);
+      if (!targetReport) {
+        setSyncNotice({ type: 'error', message: 'لم يتم العثور على التقرير المرتبط بهذا التقديم.' });
+        return;
+      }
+
+      const targetNorm = normalizeSubmittalNumberKey(sub.submittalNumber);
+      const targetRev = sub.latestEntry.rev;
+
+      const existingIdx = targetReport.receivedWorks.findIndex(
+        (item) =>
+          normalizeSubmittalNumberKey(item.submittalNumber) === targetNorm &&
+          (Number.isFinite(Number(item.rev)) ? Number(item.rev) : 0) === targetRev
+      );
+
+      const nextReceivedWorks = [...targetReport.receivedWorks];
+      if (existingIdx !== -1) {
+        nextReceivedWorks[existingIdx] = {
+          ...nextReceivedWorks[existingIdx],
+          status: code
+        };
+      } else {
+        nextReceivedWorks.push({
+          id: `rcv-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+          rowNumber: nextReceivedWorks.length + 1,
+          itemDescription: sub.itemDescription,
+          submittalNumber: sub.submittalNumber,
+          rev: targetRev,
+          status: code
+        });
+      }
+
+      await dataService.updateDailyReport(targetReport.id, {
+        receivedWorks: nextReceivedWorks
+      });
+
+      setActiveActionKey(null);
+      setConfirmDeleteKey(null);
+      setSyncNotice({
+        type: 'success',
+        message: `تم تسجيل الرد (${code}) للتقديم ${sub.submittalNumber} (REV ${targetRev}) وإزالته من قائمة الانتظار.`
+      });
+    } catch {
+      setSyncNotice({
+        type: 'error',
+        message: 'تعذر حفظ الرد في قاعدة البيانات. تأكد من الاتصال وحاول مرة أخرى.'
+      });
+    } finally {
+      setBusySubmittalKey(null);
+    }
+  };
+
+  // Permanently remove matching W entries on this REV from submittedWorks of affected report(s)
+  const handleDeleteWaitingSubmittal = async (sub: GroupedSubmittal) => {
+    if (!canEdit || busySubmittalKey) return;
+    setBusySubmittalKey(sub.key);
+    try {
+      const targetNorm = normalizeSubmittalNumberKey(sub.submittalNumber);
+      const targetRev = sub.latestEntry.rev;
+
+      const affectedReportIds = Array.from(
+        new Set(
+          sub.history
+            .filter((entry) => entry.sourceType === 'submitted' && entry.rev === targetRev && entry.status === 'W')
+            .map((entry) => entry.reportId)
+        )
+      );
+
+      let updatedCount = 0;
+      for (const reportId of affectedReportIds) {
+        const rep = reports.find((r) => r.id === reportId);
+        if (!rep) continue;
+
+        const filteredSubmitted = rep.submittedWorks.filter((item) => {
+          const itemNorm = normalizeSubmittalNumberKey(item.submittalNumber);
+          const itemRev = Number.isFinite(Number(item.rev)) ? Number(item.rev) : 0;
+          const itemStatus = String(item.status || 'W').trim().toUpperCase();
+          return !(itemNorm === targetNorm && itemRev === targetRev && itemStatus === 'W');
+        });
+
+        if (filteredSubmitted.length !== rep.submittedWorks.length) {
+          await dataService.updateDailyReport(rep.id, {
+            submittedWorks: filteredSubmitted
+          });
+          updatedCount += 1;
+        }
+      }
+
+      setActiveActionKey(null);
+      setConfirmDeleteKey(null);
+      setSyncNotice({
+        type: 'success',
+        message:
+          updatedCount > 0
+            ? `تم حذف التقديم ${sub.submittalNumber} (REV ${targetRev}) من تتبع الانتظار (${updatedCount} تقرير).`
+            : 'لم يتم العثور على سجل (W) مطابق للحذف.'
+      });
+    } catch {
+      setSyncNotice({
+        type: 'error',
+        message: 'تعذر حذف التقديم من التقرير. حاول مرة أخرى.'
+      });
+    } finally {
+      setBusySubmittalKey(null);
     }
   };
 
@@ -371,9 +607,12 @@ export const SubmittalTrackerView: React.FC<Props> = ({
 
       const result = await generateTabularSectionPdfBlob({
         title: 'تقرير متتبع التقديمات الهندسية (Submittal Tracker)',
-        subtitle: 'حصر أرقام التقديمات، آخر مراجعة (REV)، المواقف الحالية، وتنبيهات التعثر قيد المراجعة',
+        subtitle: hideResponded
+          ? 'حصر التقديمات المفتوحة قيد المراجعة (W) فقط مع استبعاد التقديمات التي تم الرد عليها'
+          : 'حصر أرقام التقديمات، آخر مراجعة (REV)، المواقف الحالية، وتنبيهات التعثر قيد المراجعة',
         meta: [
           { label: 'نطاق المشروع', value: selectedProj ? selectedProj.name : 'كافة المشاريع' },
+          { label: 'نطاق العرض', value: hideResponded ? 'قيد المراجعة فقط (استبعاد المردود عليه)' : 'كافة التقديمات' },
           ...(filterStatus !== 'all'
             ? [
                 {
@@ -390,7 +629,7 @@ export const SubmittalTrackerView: React.FC<Props> = ({
         ],
         kpis: [
           {
-            label: 'إجمالي التقديمات الفريدة',
+            label: 'إجمالي التقديمات المعروضة',
             value: filteredSubmittals.length,
             subtext: `من ${allSubmittals.length} حركة مسجلة`,
             tone: 'blue'
@@ -424,22 +663,122 @@ export const SubmittalTrackerView: React.FC<Props> = ({
     }
   };
 
+  const renderQuickActionPanel = (sub: GroupedSubmittal) => {
+    const isBusy = busySubmittalKey === sub.key;
+    const isConfirmingDelete = confirmDeleteKey === sub.key;
+
+    return (
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="mt-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 space-y-2.5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+            تسجيل كود الرد لـ REV {sub.latestEntry.rev} (يُغلق التقديم ويُزال من الانتظار):
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveActionKey(null);
+              setConfirmDeleteKey(null);
+            }}
+            className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+            aria-label="إغلاق"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {RESPONSE_CODES.map((code) => {
+            const cfg = SUBMITTAL_STATUS_CONFIG[code];
+            const label = cfg?.labelAr?.split('(')[0]?.trim() || code;
+            return (
+              <button
+                key={code}
+                type="button"
+                disabled={isBusy}
+                onClick={() => void handleRecordResponseCode(sub, code)}
+                className="px-2.5 py-1.5 rounded-lg text-xs font-bold border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 hover:border-emerald-500 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 text-slate-800 dark:text-slate-100 disabled:opacity-50 cursor-pointer transition-colors flex items-center gap-1"
+              >
+                <span className="font-mono font-extrabold text-emerald-700 dark:text-emerald-400">{code}</span>
+                <span className="text-[11px]">{label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="pt-2 border-t border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2">
+          {!isConfirmingDelete ? (
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => setConfirmDeleteKey(sub.key)}
+              className="text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-50"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>حذف سجل الانتظار (W) نهائياً من التقرير</span>
+            </button>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2 w-full justify-between">
+              <span className="text-[11px] font-bold text-rose-700 dark:text-rose-300">
+                تأكيد حذف سجل (W) لـ {sub.submittalNumber} (REV {sub.latestEntry.rev})؟
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => void handleDeleteWaitingSubmittal(sub)}
+                  className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                >
+                  {isBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Trash2 className="w-3 h-3" />}
+                  <span>تأكيد الحذف</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => setConfirmDeleteKey(null)}
+                  className="px-2.5 py-1 rounded-lg bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-bold cursor-pointer"
+                >
+                  إلغاء
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-16">
       {/* Header Card */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
             <Search className="w-5 h-5 text-blue-600" />
             <span>متتبع التقديمات الهندسية الشامل (Submittal Tracker)</span>
           </h2>
           <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 font-medium">
-            تتبع دورة حياة أي تقديم، تاريخ مراجعاته (REV)، وتنبيهات التعثر قيد المراجعة (W)
+            {hideResponded
+              ? 'عرض التقديمات المفتوحة قيد المراجعة (W) فقط مع استبعاد كل ما تم الرد عليه تلقائياً'
+              : 'تتبع دورة حياة أي تقديم، تاريخ مراجعاته (REV)، وتنبيهات التعثر قيد المراجعة (W)'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {/* Stalled days configuration slider / input */}
+          {/* Refresh & Reconcile All Reports */}
+          <button
+            type="button"
+            disabled={isSyncingReports}
+            onClick={() => void handleSyncAllReports(true, false)}
+            className="px-3.5 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
+          >
+            <RefreshCw className={`w-4 h-4 ${isSyncingReports ? 'animate-spin' : ''}`} />
+            <span>{isSyncingReports ? 'جاري التحديث والمطابقة...' : 'تحديث ومطابقة كل التقارير'}</span>
+          </button>
+
+          {/* Stalled days configuration input */}
           <div className="flex items-center gap-2 p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs">
             <Clock className="w-4 h-4 text-amber-500 shrink-0" />
             <span className="font-bold text-slate-700 dark:text-slate-300">حد تعثر المراجعة:</span>
@@ -470,6 +809,70 @@ export const SubmittalTrackerView: React.FC<Props> = ({
         </div>
       </div>
 
+      {/* Live Sync / Action Feedback Banner */}
+      {syncNotice && (
+        <div
+          className={`rounded-xl px-4 py-3 text-xs font-bold border flex items-center justify-between gap-3 ${
+            syncNotice.type === 'success'
+              ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+              : syncNotice.type === 'error'
+              ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
+              : 'bg-blue-50 dark:bg-blue-950/50 border-blue-200 dark:border-blue-800 text-blue-800 dark:text-blue-200'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{syncNotice.message}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSyncNotice(null)}
+            className="opacity-70 hover:opacity-100 cursor-pointer"
+            aria-label="إغلاق التنبيه"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Responded Exclusion Status Bar */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 sm:p-4 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 text-xs">
+          <div className="px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 font-bold flex items-center gap-1.5">
+            <Clock className="w-3.5 h-3.5" />
+            <span>قيد المراجعة (W):</span>
+            <span className="font-mono font-extrabold">{openWaitingCount}</span>
+          </div>
+
+          <div className="px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200 font-bold flex items-center gap-1.5">
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            <span>{hideResponded ? 'تم الرد عليه ومستبعد:' : 'تم الرد عليه (A/B/C/D/H):'}</span>
+            <span className="font-mono font-extrabold">{respondedCount}</span>
+          </div>
+
+          <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            إجمالي التقارير المطابقة: <strong className="font-mono text-slate-700 dark:text-slate-200">{reports.length}</strong>
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={toggleHideResponded}
+          className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors flex items-center gap-1.5 cursor-pointer ${
+            hideResponded
+              ? 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border-slate-300 dark:border-slate-700'
+              : 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600'
+          }`}
+        >
+          {hideResponded ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+          <span>
+            {hideResponded
+              ? `إظهار اللي اترد عليه (${respondedCount})`
+              : 'إخفاء كل اللي اترد عليه (قيد المراجعة فقط)'}
+          </span>
+        </button>
+      </div>
+
       {/* =========================================================================
           PROJECTS FILTER STRIP (ALL PROJECTS WITH SUBMITTAL COUNTS)
           ========================================================================= */}
@@ -478,7 +881,10 @@ export const SubmittalTrackerView: React.FC<Props> = ({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200">
               <Building className="w-4 h-4 text-blue-600 shrink-0" />
-              <span>تصفية حسب المشروع ({projectOptions.length} مشروع)</span>
+              <span>
+                تصفية حسب المشروع ({projectOptions.length} مشروع —{' '}
+                {hideResponded ? 'عداد قيد المراجعة فقط' : 'كافة التقديمات'})
+              </span>
             </div>
             {filterProject !== 'all' && (
               <button
@@ -510,7 +916,7 @@ export const SubmittalTrackerView: React.FC<Props> = ({
                     : 'bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
                 }`}
               >
-                {groupedSubmittals.length}
+                {activeScopePool.length}
               </span>
             </button>
 
@@ -587,41 +993,69 @@ export const SubmittalTrackerView: React.FC<Props> = ({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-            {stalledSubmittals.map((sub) => (
-              <div
-                key={sub.key}
-                className="bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-amber-200 dark:border-amber-800 flex flex-col justify-between"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2 mb-1.5">
-                    <span className="font-submittal font-mono font-bold text-sm text-blue-700 dark:text-blue-400">
-                      {sub.submittalNumber}
-                    </span>
-                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
-                      متعثر منذ {sub.stalledDays} يوم!
-                    </span>
+            {stalledSubmittals.map((sub) => {
+              const isActionOpen = activeActionKey === `stalled::${sub.key}`;
+              return (
+                <div
+                  key={sub.key}
+                  className="bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-amber-200 dark:border-amber-800 flex flex-col justify-between"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <span className="font-submittal font-mono font-bold text-sm text-blue-700 dark:text-blue-400">
+                        {sub.submittalNumber}
+                      </span>
+                      <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
+                        متعثر منذ {sub.stalledDays} يوم!
+                      </span>
+                    </div>
+                    <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                      {sub.itemDescription}
+                    </p>
+                    <p className="text-xs text-slate-700 dark:text-slate-300 mt-1 font-medium">
+                      المشروع: {sub.projectName} • آخر تحديث: {sub.latestEntry.reportDate} (REV {sub.latestEntry.rev})
+                    </p>
                   </div>
-                  <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                    {sub.itemDescription}
-                  </p>
-                  <p className="text-xs text-slate-700 dark:text-slate-300 mt-1 font-medium">
-                    المشروع: {sub.projectName} • آخر تحديث: {sub.latestEntry.reportDate} (REV {sub.latestEntry.rev})
-                  </p>
-                </div>
 
-                <div className="flex justify-end mt-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                  <button
-                    onClick={() => {
-                      setSearchQuery(sub.submittalNumber);
-                      toggleExpand(sub.key);
-                    }}
-                    className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 cursor-pointer"
-                  >
-                    <span>عرض سجل التقديم بالكامل</span>
-                  </button>
+                  {isActionOpen && canEdit && renderQuickActionPanel(sub)}
+
+                  <div className="flex items-center justify-between gap-2 mt-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    {canEdit ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveActionKey(isActionOpen ? null : `stalled::${sub.key}`);
+                          setConfirmDeleteKey(null);
+                        }}
+                        className="text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:underline flex items-center gap-1 cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>{isActionOpen ? 'إغلاق الإجراء' : 'تم الرد / حذف من التتبع'}</span>
+                      </button>
+                    ) : (
+                      <span />
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (onOpenReport) {
+                          onOpenReport(sub.latestEntry.reportId, sub.projectId, sub.submittalNumber);
+                        } else {
+                          setSearchQuery(sub.submittalNumber);
+                          toggleExpand(sub.key);
+                        }
+                      }}
+                      title={`الانتقال مباشرة إلى التقرير اليومي بتاريخ ${sub.latestEntry.reportDate}`}
+                      className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <FileText className="w-3.5 h-3.5 shrink-0" />
+                      <span>عرض التقرير اليومي ({sub.latestEntry.reportDate})</span>
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -636,7 +1070,7 @@ export const SubmittalTrackerView: React.FC<Props> = ({
               onChange={(e) => setFilterProject(e.target.value)}
               className="h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white text-xs sm:text-sm font-bold md:w-60 cursor-pointer"
             >
-              <option value="all">كافة المشاريع ({groupedSubmittals.length})</option>
+              <option value="all">كافة المشاريع ({activeScopePool.length})</option>
               {projectOptions.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name} {p.code ? `(${p.code})` : ''} — {p.count}
@@ -648,14 +1082,14 @@ export const SubmittalTrackerView: React.FC<Props> = ({
           <select
             aria-label="تصفية حسب موقف الاعتماد"
             value={filterStatus}
-            onChange={(e) => setFilterStatus(e.target.value)}
-            className="h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white text-xs sm:text-sm font-bold md:w-48 cursor-pointer"
+            onChange={(e) => handleStatusFilterChange(e.target.value)}
+            className="h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white text-xs sm:text-sm font-bold md:w-52 cursor-pointer"
           >
-            <option value="all">كافة المواقف</option>
-            <option value="A">معتمد (A)</option>
-            <option value="B">معتمد بملاحظات (B)</option>
+            <option value="all">{hideResponded ? 'كل المفتوح قيد المراجعة (W)' : 'كافة المواقف'}</option>
             <option value="W">قيد المراجعة (W)</option>
             <option value="stalled">متعثرة فقط (&gt; {thresholdDays} أيام)</option>
+            <option value="A">معتمد (A)</option>
+            <option value="B">معتمد بملاحظات (B)</option>
             <option value="C">إعادة تقديم (C)</option>
             <option value="D">مرفوض (D)</option>
             <option value="H">معلق (H)</option>
@@ -707,26 +1141,54 @@ export const SubmittalTrackerView: React.FC<Props> = ({
       {/* Submittals List with History */}
       <div className="space-y-4">
         {filteredSubmittals.length === 0 ? (
-          <div className="bg-white dark:bg-slate-900 rounded-2xl p-10 text-center border border-slate-200 dark:border-slate-800 space-y-2">
-            <Search className="w-12 h-12 text-slate-400 mx-auto mb-2" />
-            <p className="font-bold text-slate-700 dark:text-slate-300">
-              {searchQuery.trim()
-                ? `لم يتم العثور على أي تقديم مطابق لبحثك: "${searchQuery}"`
-                : 'لا توجد تقديمات مسجلة تطابق معايير التصفية الحالية'}
-            </p>
-            {hasActiveFilters && (
-              <button
-                type="button"
-                onClick={resetAllFilters}
-                className="mt-2 px-4 py-2 rounded-xl bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300 text-xs font-bold hover:bg-blue-100 cursor-pointer"
-              >
-                عرض كافة التقديمات
-              </button>
+          <div className="bg-white dark:bg-slate-900 rounded-2xl p-10 text-center border border-slate-200 dark:border-slate-800 space-y-2.5">
+            {hideResponded && openWaitingCount === 0 && !searchQuery.trim() ? (
+              <>
+                <CheckCircle2 className="w-12 h-12 text-emerald-500 mx-auto mb-1" />
+                <p className="font-bold text-slate-800 dark:text-slate-200">
+                  ممتاز! لا توجد أي تقديمات مفتوحة قيد المراجعة (W) حالياً
+                </p>
+                {respondedCount > 0 && (
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    تم استبعاد {respondedCount} تقديم تم الرد عليه بالفعل (A / B / C / D / H).
+                  </p>
+                )}
+              </>
+            ) : (
+              <>
+                <Search className="w-12 h-12 text-slate-400 mx-auto mb-1" />
+                <p className="font-bold text-slate-700 dark:text-slate-300">
+                  {searchQuery.trim()
+                    ? `لم يتم العثور على أي تقديم مطابق لبحثك: "${searchQuery}"`
+                    : 'لا توجد تقديمات مسجلة تطابق معايير التصفية الحالية'}
+                </p>
+              </>
             )}
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={resetAllFilters}
+                  className="px-4 py-2 rounded-xl bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300 text-xs font-bold hover:bg-blue-100 cursor-pointer"
+                >
+                  إعادة ضبط الفلاتر
+                </button>
+              )}
+              {hideResponded && respondedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setHideResponded(false)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200 text-xs font-bold hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                >
+                  إظهار التقديمات التي تم الرد عليها ({respondedCount})
+                </button>
+              )}
+            </div>
           </div>
         ) : (
           filteredSubmittals.map((sub) => {
             const isExpanded = expandedSubmittals.has(sub.key);
+            const isActionOpen = activeActionKey === `list::${sub.key}`;
             return (
               <div
                 key={sub.key}
@@ -771,9 +1233,25 @@ export const SubmittalTrackerView: React.FC<Props> = ({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-3 self-end sm:self-auto">
+                  <div className="flex items-center gap-2.5 self-end sm:self-auto">
+                    {canEdit && sub.latestEntry.status === 'W' && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setActiveActionKey(isActionOpen ? null : `list::${sub.key}`);
+                          setConfirmDeleteKey(null);
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 cursor-pointer whitespace-nowrap"
+                      >
+                        {isActionOpen ? 'إغلاق' : 'تم الرد / حذف'}
+                      </button>
+                    )}
+
                     <div className="text-right">
-                      <span className="text-[11px] text-slate-700 dark:text-slate-300 block font-medium">الموقف الحالي:</span>
+                      <span className="text-[11px] text-slate-700 dark:text-slate-300 block font-medium">
+                        الموقف الحالي:
+                      </span>
                       <StatusBadge status={sub.latestEntry.status} size="sm" />
                     </div>
                     <div className="p-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-500">
@@ -781,6 +1259,11 @@ export const SubmittalTrackerView: React.FC<Props> = ({
                     </div>
                   </div>
                 </div>
+
+                {/* Inline Quick Response / Delete Panel for Open W Submittals */}
+                {isActionOpen && canEdit && sub.latestEntry.status === 'W' && (
+                  <div className="px-4 sm:px-5 pb-4">{renderQuickActionPanel(sub)}</div>
+                )}
 
                 {/* Submittal History Timeline (Expanded) */}
                 {isExpanded && (
@@ -819,12 +1302,24 @@ export const SubmittalTrackerView: React.FC<Props> = ({
                               <StatusBadge status={entry.status} size="sm" />
                             </div>
 
-                            <p className="text-slate-600 dark:text-slate-400">
-                              {entry.itemDescription}
-                            </p>
-                            <p className="text-[11px] text-slate-400">
-                              المرسل: {entry.senderName} • المشروع: {entry.projectName}
-                            </p>
+                            <p className="text-slate-600 dark:text-slate-400">{entry.itemDescription}</p>
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                              <p className="text-[11px] text-slate-400">
+                                المرسل: {entry.senderName} • المشروع: {entry.projectName}
+                              </p>
+                              {onOpenReport && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onOpenReport(entry.reportId, entry.projectId, entry.submittalNumber)
+                                  }
+                                  className="text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 cursor-pointer"
+                                >
+                                  <FileText className="w-3.5 h-3.5 shrink-0" />
+                                  <span>فتح التقرير اليومي</span>
+                                </button>
+                              )}
+                            </div>
                           </div>
                         </div>
                       ))}

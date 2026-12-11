@@ -43,6 +43,7 @@ import { dataService, formatFirestoreError } from '../../services/dataService';
 import { EditDailyReportModal } from '../site/EditDailyReportModal';
 import { LoadOlderButton } from '../common/LoadOlderButton';
 import { canUserEdit } from '../../utils/accessControl';
+import { normalizeSubmittalNumberKey } from '../../utils/submittalTracking';
 
 interface Props {
   reports: DailyReport[];
@@ -51,6 +52,10 @@ interface Props {
   currentUser: UserProfile;
   selectedProjectId?: string;
   projectSelectionTick?: number;
+  initialOpenReportId?: string;
+  initialHighlightSubmittal?: string;
+  openReportTick?: number;
+  onConsumeOpenReport?: () => void;
 }
 
 type DateRangePreset = 'all' | 'today' | 'last7' | 'thisMonth' | 'custom';
@@ -267,7 +272,11 @@ export const AdminReportsView: React.FC<Props> = ({
   users,
   currentUser,
   selectedProjectId,
-  projectSelectionTick
+  projectSelectionTick,
+  initialOpenReportId,
+  initialHighlightSubmittal,
+  openReportTick,
+  onConsumeOpenReport
 }) => {
   const [filterProjectId, setFilterProjectId] = useState<string>(selectedProjectId || 'all');
 
@@ -289,6 +298,7 @@ export const AdminReportsView: React.FC<Props> = ({
   const activityDropdownRef = useRef<HTMLDivElement | null>(null);
 
   const [selectedReport, setSelectedReport] = useState<DailyReport | null>(null);
+  const [highlightedSubmittalKey, setHighlightedSubmittalKey] = useState<string | null>(null);
   const [editingReport, setEditingReport] = useState<DailyReport | null>(null);
   const [deletingReport, setDeletingReport] = useState<DailyReport | null>(null);
   const [isDeletingReport, setIsDeletingReport] = useState<boolean>(false);
@@ -917,12 +927,24 @@ export const AdminReportsView: React.FC<Props> = ({
     return scopeShort;
   }, [filterActivityType, filterActivityScope]);
 
-  const handleOpenReport = (report: DailyReport) => {
+  const handleOpenReport = (report: DailyReport, highlightSubmittal?: string) => {
     setSelectedReport(report);
+    setHighlightedSubmittalKey(
+      highlightSubmittal ? normalizeSubmittalNumberKey(highlightSubmittal) : null
+    );
     setAdminFeedbackInput(report.adminFeedback || '');
     setSavedFeedbackMsg(false);
     setFeedbackErrorMsg(null);
   };
+
+  useEffect(() => {
+    if (!initialOpenReportId) return;
+    const target = reports.find((r) => r.id === initialOpenReportId);
+    if (!target) return;
+    setFilterProjectId(target.projectId);
+    handleOpenReport(target, initialHighlightSubmittal);
+    onConsumeOpenReport?.();
+  }, [initialOpenReportId, initialHighlightSubmittal, openReportTick, reports, onConsumeOpenReport]);
 
   const handleSaveFeedback = async (status: DailyReport['status']) => {
     if (!selectedReport || isSavingFeedback || !canAdminManage) return;
@@ -1790,21 +1812,42 @@ export const AdminReportsView: React.FC<Props> = ({
                           </td>
                         </tr>
                       ) : (
-                        selectedReport.submittedWorks.map((item: SubmittalItem, idx: number) => (
-                          <tr key={item.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                            <td className="py-2 px-3 text-center font-mono font-bold text-slate-500">
-                              {idx + 1}
-                            </td>
-                            <td className="py-2 px-3 font-medium">{item.itemDescription}</td>
-                            <td className="py-2 px-3 font-submittal font-mono text-left text-blue-600 dark:text-blue-400">
-                              {item.submittalNumber}
-                            </td>
-                            <td className="py-2 px-3 text-center font-mono">{item.rev}</td>
-                            <td className="py-2 px-3 text-center">
-                              <StatusBadge status={item.status} size="sm" />
-                            </td>
-                          </tr>
-                        ))
+                        selectedReport.submittedWorks.map((item: SubmittalItem, idx: number) => {
+                          const isHighlighted =
+                            Boolean(highlightedSubmittalKey) &&
+                            normalizeSubmittalNumberKey(item.submittalNumber) === highlightedSubmittalKey;
+                          return (
+                            <tr
+                              key={item.id}
+                              className={
+                                isHighlighted
+                                  ? 'bg-amber-50/90 dark:bg-amber-950/50 ring-1 ring-inset ring-amber-400 dark:ring-amber-600'
+                                  : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                              }
+                            >
+                              <td className="py-2 px-3 text-center font-mono font-bold text-slate-500">
+                                {idx + 1}
+                              </td>
+                              <td className="py-2 px-3 font-medium">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span>{item.itemDescription}</span>
+                                  {isHighlighted && (
+                                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 dark:bg-amber-800 dark:text-amber-100">
+                                      البند المحدد
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="py-2 px-3 font-submittal font-mono text-left text-blue-600 dark:text-blue-400">
+                                {item.submittalNumber}
+                              </td>
+                              <td className="py-2 px-3 text-center font-mono">{item.rev}</td>
+                              <td className="py-2 px-3 text-center">
+                                <StatusBadge status={item.status} size="sm" />
+                              </td>
+                            </tr>
+                          );
+                        })
                       )}
                     </tbody>
                   </table>
@@ -1842,21 +1885,42 @@ export const AdminReportsView: React.FC<Props> = ({
                           </td>
                         </tr>
                       ) : (
-                        selectedReport.receivedWorks.map((item: SubmittalItem, idx: number) => (
-                          <tr key={item.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                            <td className="py-2 px-3 text-center font-mono font-bold text-slate-500">
-                              {idx + 1}
-                            </td>
-                            <td className="py-2 px-3 font-medium">{item.itemDescription}</td>
-                            <td className="py-2 px-3 font-submittal font-mono text-left text-emerald-600 dark:text-emerald-400">
-                              {item.submittalNumber}
-                            </td>
-                            <td className="py-2 px-3 text-center font-mono">{item.rev}</td>
-                            <td className="py-2 px-3 text-center">
-                              <StatusBadge status={item.status} size="sm" />
-                            </td>
-                          </tr>
-                        ))
+                        selectedReport.receivedWorks.map((item: SubmittalItem, idx: number) => {
+                          const isHighlighted =
+                            Boolean(highlightedSubmittalKey) &&
+                            normalizeSubmittalNumberKey(item.submittalNumber) === highlightedSubmittalKey;
+                          return (
+                            <tr
+                              key={item.id}
+                              className={
+                                isHighlighted
+                                  ? 'bg-emerald-50/90 dark:bg-emerald-950/50 ring-1 ring-inset ring-emerald-400 dark:ring-emerald-600'
+                                  : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                              }
+                            >
+                              <td className="py-2 px-3 text-center font-mono font-bold text-slate-500">
+                                {idx + 1}
+                              </td>
+                              <td className="py-2 px-3 font-medium">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span>{item.itemDescription}</span>
+                                  {isHighlighted && (
+                                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-200 text-emerald-950 dark:bg-emerald-800 dark:text-emerald-100">
+                                      البند المحدد
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="py-2 px-3 font-submittal font-mono text-left text-emerald-600 dark:text-emerald-400">
+                                {item.submittalNumber}
+                              </td>
+                              <td className="py-2 px-3 text-center font-mono">{item.rev}</td>
+                              <td className="py-2 px-3 text-center">
+                                <StatusBadge status={item.status} size="sm" />
+                              </td>
+                            </tr>
+                          );
+                        })
                       )}
                     </tbody>
                   </table>

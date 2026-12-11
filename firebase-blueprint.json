@@ -14,6 +14,10 @@
         "allProjects": { "type": "boolean" },
         "canAccessExecutedWorks": { "type": "boolean" },
         "canAccessSiteDeliverables": { "type": "boolean" },
+        "allowedTabs": {
+          "type": "array",
+          "description": "Optional explicit allow-list of general and project sub-tab IDs accessible to the user."
+        },
         "assignedProjects": { "type": "array" },
         "status": { "type": "string", "enum": ["active", "disabled"] },
         "phone": { "type": "string", "maxLength": 40 },
@@ -340,6 +344,25 @@
       },
       "required": ["id", "userId", "noteDate", "text", "isCompleted", "createdAt", "updatedAt"]
     },
+    "PersonalExpense": {
+      "title": "PersonalExpense",
+      "description": "Simple user-logged daily expense (e.g., transport, Uber, internet bill) with optional invoice/receipt attachment.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "expenseDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "description": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "amount": { "type": "number" },
+        "receipt": { "type": "object" },
+        "isSettled": { "type": "boolean" },
+        "settledAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "userId", "userName", "expenseDate", "description", "amount", "createdAt", "updatedAt"]
+    },
     "AppBrandingSettings": {
       "title": "AppBrandingSettings",
       "description": "Global application branding settings (custom primary brand color) managed by admins.",
@@ -535,6 +558,14 @@
     "/counters/{counterId}": {
       "schema": { "$ref": "#/entities/Counter" },
       "description": "Atomic sequence counters incremented transactionally (e.g., counters/issues-2026)."
+    },
+    "/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/PersonalExpense" },
+      "description": "Simple user-logged expenses with optional invoice/receipt attachment; readable by owner and admins."
+    },
+    "/expenses/{expenseId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/ReportAttachmentChunk" },
+      "description": "Chunked Base64 invoice/receipt attachment payload belonging to a PersonalExpense."
     }
   }
 }

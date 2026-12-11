@@ -21,6 +21,11 @@ import {
 } from 'lucide-react';
 import { DailyReport, Project, ProjectTask, SubmittalStatusCode } from '../../types';
 import { getTodayDateStr } from '../../seedData';
+import {
+  normalizeSubmittalNumberKey,
+  compareSubmittalCurrentStatus,
+  SubmittalSourceType
+} from '../../utils/submittalTracking';
 
 interface Props {
   projects: Project[];
@@ -407,52 +412,46 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
       projectId: string;
       status: SubmittalStatusCode;
       reportDate: string;
+      timestamp: string;
       rev: number;
-      sourceRank: number; // received (1) overrides submitted (0) on same date & rev
+      sourceType: SubmittalSourceType;
     }
 
     const latestByKey = new Map<string, TrackedSubmittal>();
     let anonymousCounter = 0;
 
     reports.forEach((report) => {
+      const reportTs = report.updatedAt || report.createdAt || '';
       const registerEntry = (
         submittalNumber: string,
         rev: number,
         status: SubmittalStatusCode,
-        sourceRank: number
+        sourceType: SubmittalSourceType
       ) => {
-        const cleanNum = (submittalNumber || '').trim().toUpperCase();
-        const key = cleanNum
-          ? `${report.projectId}::${cleanNum}`
+        const cleanKey = normalizeSubmittalNumberKey(submittalNumber);
+        const key = cleanKey
+          ? `${report.projectId}::${cleanKey}`
           : `${report.projectId}::anon-${++anonymousCounter}`;
         const candidate: TrackedSubmittal = {
           projectId: report.projectId,
           status,
           reportDate: report.reportDate || '',
+          timestamp: reportTs,
           rev: Number.isFinite(Number(rev)) ? Number(rev) : 0,
-          sourceRank
+          sourceType
         };
 
         const current = latestByKey.get(key);
-        if (!current) {
-          latestByKey.set(key, candidate);
-          return;
-        }
-        const dateCmp = candidate.reportDate.localeCompare(current.reportDate);
-        if (
-          dateCmp > 0 ||
-          (dateCmp === 0 && candidate.rev > current.rev) ||
-          (dateCmp === 0 && candidate.rev === current.rev && candidate.sourceRank >= current.sourceRank)
-        ) {
+        if (!current || compareSubmittalCurrentStatus(candidate, current) < 0) {
           latestByKey.set(key, candidate);
         }
       };
 
       (report.submittedWorks || []).forEach((item) => {
-        registerEntry(item.submittalNumber, item.rev, item.status, 0);
+        registerEntry(item.submittalNumber, item.rev, item.status, 'submitted');
       });
       (report.receivedWorks || []).forEach((item) => {
-        registerEntry(item.submittalNumber, item.rev, item.status, 1);
+        registerEntry(item.submittalNumber, item.rev, item.status, 'received');
       });
     });
 

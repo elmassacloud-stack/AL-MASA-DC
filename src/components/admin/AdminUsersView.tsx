@@ -20,13 +20,249 @@ import {
   ShieldCheck,
   Search,
   Hammer,
-  FileUp
+  FileUp,
+  SlidersHorizontal,
+  FolderKanban,
+  LayoutGrid
 } from 'lucide-react';
-import { UserProfile, Project, UserRole, UserAccessMode } from '../../types';
+import { AppTabId, UserProfile, Project, UserRole, UserAccessMode } from '../../types';
 import { dataService, formatFirestoreError } from '../../services/dataService';
 import { translateFirebaseAuthError } from '../../services/firebase';
 import { isSuperAdminEmail } from '../../config';
-import { canUserEdit, getUserAccessMode } from '../../utils/accessControl';
+import {
+  canUserEdit,
+  getUserAccessMode,
+  getTabOptionsForRole,
+  getTabLabel
+} from '../../utils/accessControl';
+
+interface TabPermissionsPickerProps {
+  role: UserRole;
+  accessMode: UserAccessMode;
+  isCustomTabs: boolean;
+  selectedTabs: AppTabId[];
+  onToggleCustomMode: (custom: boolean) => void;
+  onChangeTabs: (tabs: AppTabId[]) => void;
+}
+
+const TabPermissionsPicker: React.FC<TabPermissionsPickerProps> = ({
+  role,
+  accessMode,
+  isCustomTabs,
+  selectedTabs,
+  onToggleCustomMode,
+  onChangeTabs
+}) => {
+  const options = getTabOptionsForRole(role);
+  const projectTabs = options.filter((o) => o.group === 'project');
+  const generalTabs = options.filter((o) => o.group === 'general');
+  const isViewOnly = accessMode === 'view';
+
+  const effectiveAllowedCount = selectedTabs.filter((id) => {
+    const opt = options.find((o) => o.id === id);
+    if (!opt) return false;
+    if (isViewOnly && opt.editOnly) return false;
+    return true;
+  }).length;
+
+  const toggleTab = (tabId: AppTabId) => {
+    if (selectedTabs.includes(tabId)) {
+      onChangeTabs(selectedTabs.filter((t) => t !== tabId));
+    } else {
+      onChangeTabs([...selectedTabs, tabId]);
+    }
+  };
+
+  const selectAllAvailable = () => {
+    onChangeTabs(
+      options
+        .filter((o) => !(isViewOnly && o.editOnly))
+        .map((o) => o.id)
+    );
+  };
+
+  const selectProjectTabsOnly = () => {
+    onChangeTabs(
+      projectTabs
+        .filter((o) => !(isViewOnly && o.editOnly))
+        .map((o) => o.id)
+    );
+  };
+
+  return (
+    <div className="p-3.5 rounded-xl bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+          <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+          <span>صلاحيات التبويبات (العامة والفرعية)</span>
+        </span>
+        <div className="inline-flex rounded-lg bg-slate-200/80 dark:bg-slate-900 p-0.5 text-[11px] font-bold">
+          <button
+            type="button"
+            onClick={() => onToggleCustomMode(false)}
+            className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+              !isCustomTabs
+                ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            كافة التبويبات
+          </button>
+          <button
+            type="button"
+            onClick={() => onToggleCustomMode(true)}
+            className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+              isCustomTabs
+                ? 'bg-indigo-600 text-white shadow-2xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            تخصيص تبويبات محددة
+          </button>
+        </div>
+      </div>
+
+      {!isCustomTabs ? (
+        <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+          المستخدم يرى جميع التبويبات العامة والفرعية المتاحة لدوره ({role === 'admin' ? 'مدير النظام' : 'مهندس موقع'})
+          {isViewOnly ? ' مع إخفاء تبويبات الإدخال تلقائياً في وضع القراءة فقط (VIEW).' : '.'}
+        </p>
+      ) : (
+        <div className="space-y-3">
+          {/* Quick Presets */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400">
+              اختيار سريع:
+            </span>
+            <button
+              type="button"
+              onClick={() => onChangeTabs(['excel-logs'])}
+              className="px-2 py-1 rounded-md text-[11px] font-bold bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/70 dark:hover:bg-emerald-900/70 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 cursor-pointer"
+            >
+              شيت اللوج فقط
+            </button>
+            <button
+              type="button"
+              onClick={selectProjectTabsOnly}
+              className="px-2 py-1 rounded-md text-[11px] font-bold bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/70 dark:hover:bg-blue-900/70 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 cursor-pointer"
+            >
+              تبويبات المشاريع فقط
+            </button>
+            <button
+              type="button"
+              onClick={selectAllAvailable}
+              className="px-2 py-1 rounded-md text-[11px] font-bold bg-slate-200/80 hover:bg-slate-300/80 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-200 cursor-pointer"
+            >
+              تحديد الكل
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeTabs([])}
+              className="px-2 py-1 rounded-md text-[11px] font-bold bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 cursor-pointer"
+            >
+              مسح الكل
+            </button>
+          </div>
+
+          {/* Group 1: Project Sub-Tabs */}
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+              <FolderKanban className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+              <span>التبويبات الفرعية داخل المشاريع</span>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {projectTabs.map((opt) => {
+                const disabledByView = isViewOnly && Boolean(opt.editOnly);
+                const checked = !disabledByView && selectedTabs.includes(opt.id);
+                return (
+                  <label
+                    key={opt.id}
+                    className={`flex items-center gap-2 px-2.5 py-2 rounded-lg border text-xs transition-colors ${
+                      disabledByView
+                        ? 'opacity-50 cursor-not-allowed bg-slate-100 dark:bg-slate-900 border-slate-200 dark:border-slate-800'
+                        : checked
+                          ? 'bg-blue-50 dark:bg-blue-950/60 border-blue-400 dark:border-blue-700 text-blue-900 dark:text-blue-100 cursor-pointer'
+                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-blue-300 cursor-pointer'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={disabledByView}
+                      checked={checked}
+                      onChange={() => toggleTab(opt.id)}
+                      className="w-3.5 h-3.5 rounded text-blue-600 focus:ring-blue-500"
+                    />
+                    <span className="font-bold truncate">{opt.label}</span>
+                    {disabledByView && (
+                      <span className="text-[9px] font-mono text-amber-700 dark:text-amber-400 mr-auto">
+                        EDIT
+                      </span>
+                    )}
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Group 2: General Tabs */}
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+              <LayoutGrid className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+              <span>التبويبات العامة (القائمة الجانبية)</span>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {generalTabs.map((opt) => {
+                const disabledByView = isViewOnly && Boolean(opt.editOnly);
+                const checked = !disabledByView && selectedTabs.includes(opt.id);
+                return (
+                  <label
+                    key={opt.id}
+                    className={`flex items-center gap-2 px-2.5 py-2 rounded-lg border text-xs transition-colors ${
+                      disabledByView
+                        ? 'opacity-50 cursor-not-allowed bg-slate-100 dark:bg-slate-900 border-slate-200 dark:border-slate-800'
+                        : checked
+                          ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-400 dark:border-indigo-700 text-indigo-900 dark:text-indigo-100 cursor-pointer'
+                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-indigo-300 cursor-pointer'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={disabledByView}
+                      checked={checked}
+                      onChange={() => toggleTab(opt.id)}
+                      className="w-3.5 h-3.5 rounded text-indigo-600 focus:ring-indigo-500"
+                    />
+                    <span className="font-bold truncate">{opt.label}</span>
+                    {disabledByView && (
+                      <span className="text-[9px] font-mono text-amber-700 dark:text-amber-400 mr-auto">
+                        EDIT
+                      </span>
+                    )}
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between text-[11px] pt-1 border-t border-slate-200 dark:border-slate-700">
+            <span className="text-slate-600 dark:text-slate-400">
+              التبويبات المفعّلة حالياً:{' '}
+              <strong className="font-mono text-slate-900 dark:text-white">
+                {effectiveAllowedCount}
+              </strong>
+              {' '}من {options.length} (مع بقاء «ملفي الشخصي» متاحاً دائماً)
+            </span>
+            {effectiveAllowedCount === 0 && (
+              <span className="text-rose-600 dark:text-rose-400 font-bold">
+                اختر تبويباً واحداً على الأقل
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
 
 interface Props {
   users: UserProfile[];
@@ -57,6 +293,8 @@ export const AdminUsersView: React.FC<Props> = ({
   const [accessMode, setAccessMode] = useState<UserAccessMode>('edit');
   const [allProjects, setAllProjects] = useState<boolean>(false);
   const [canAccessExecutedWorks, setCanAccessExecutedWorks] = useState<boolean>(true);
+  const [restrictCreateTabs, setRestrictCreateTabs] = useState<boolean>(false);
+  const [createAllowedTabs, setCreateAllowedTabs] = useState<AppTabId[]>([]);
   const [assignedProjects, setAssignedProjects] = useState<string[]>(
     projects[0]?.id ? [projects[0].id] : []
   );
@@ -83,6 +321,8 @@ export const AdminUsersView: React.FC<Props> = ({
     setAccessMode('edit');
     setAllProjects(false);
     setCanAccessExecutedWorks(true);
+    setRestrictCreateTabs(false);
+    setCreateAllowedTabs([]);
     setAssignedProjects(projects[0]?.id ? [projects[0].id] : []);
     setPhone('');
     setCreateError(null);
@@ -114,6 +354,22 @@ export const AdminUsersView: React.FC<Props> = ({
       return;
     }
 
+    let resolvedAllowedTabs: AppTabId[] | undefined = undefined;
+    if (restrictCreateTabs) {
+      const roleOpts = getTabOptionsForRole(role);
+      const filteredTabs = createAllowedTabs.filter((id) => {
+        const opt = roleOpts.find((o) => o.id === id);
+        if (!opt) return false;
+        if (accessMode === 'view' && opt.editOnly) return false;
+        return true;
+      });
+      if (filteredTabs.length === 0) {
+        setCreateError('يرجى اختيار تبويب واحد على الأقل عند تفعيل تخصيص التبويبات.');
+        return;
+      }
+      resolvedAllowedTabs = filteredTabs;
+    }
+
     setIsSubmittingCreate(true);
     try {
       await dataService.createUserWithAuth({
@@ -124,8 +380,13 @@ export const AdminUsersView: React.FC<Props> = ({
         role,
         accessMode,
         allProjects: role === 'admin' ? true : allProjects,
-        canAccessExecutedWorks: role === 'admin' ? true : canAccessExecutedWorks,
+        canAccessExecutedWorks: resolvedAllowedTabs
+          ? resolvedAllowedTabs.includes('executed-works')
+          : role === 'admin'
+            ? true
+            : canAccessExecutedWorks,
         canAccessSiteDeliverables: true,
+        allowedTabs: resolvedAllowedTabs,
         assignedProjects: role === 'admin' || allProjects ? projects.map((p) => p.id) : assignedProjects,
         phone: phone.trim()
       });
@@ -164,10 +425,26 @@ export const AdminUsersView: React.FC<Props> = ({
       return;
     }
 
+    const isSuperTarget = isSuperAdminEmail(editingUser.email);
+    const isSelfTarget = editingUser.id === currentUser.id;
     const resolvedAccessMode: UserAccessMode =
-      isSuperAdminEmail(editingUser.email) || editingUser.id === currentUser.id
-        ? 'edit'
-        : getUserAccessMode(editingUser);
+      isSuperTarget || isSelfTarget ? 'edit' : getUserAccessMode(editingUser);
+
+    let resolvedAllowedTabs: AppTabId[] | undefined = undefined;
+    if (!isSuperTarget && !isSelfTarget && Array.isArray(editingUser.allowedTabs)) {
+      const roleOpts = getTabOptionsForRole(editingUser.role);
+      const filteredTabs = editingUser.allowedTabs.filter((id) => {
+        const opt = roleOpts.find((o) => o.id === id);
+        if (!opt) return false;
+        if (resolvedAccessMode === 'view' && opt.editOnly) return false;
+        return true;
+      });
+      if (filteredTabs.length === 0) {
+        setEditError('يرجى اختيار تبويب واحد على الأقل أو اختيار "كافة التبويبات".');
+        return;
+      }
+      resolvedAllowedTabs = filteredTabs;
+    }
 
     setIsSubmittingEdit(true);
     try {
@@ -177,9 +454,13 @@ export const AdminUsersView: React.FC<Props> = ({
         role: editingUser.role,
         accessMode: resolvedAccessMode,
         allProjects: isAll,
-        canAccessExecutedWorks:
-          editingUser.role === 'admin' ? true : editingUser.canAccessExecutedWorks !== false,
+        canAccessExecutedWorks: resolvedAllowedTabs
+          ? resolvedAllowedTabs.includes('executed-works')
+          : editingUser.role === 'admin'
+            ? true
+            : editingUser.canAccessExecutedWorks !== false,
         canAccessSiteDeliverables: true,
+        allowedTabs: resolvedAllowedTabs,
         assignedProjects: isAll ? projects.map((p) => p.id) : editingUser.assignedProjects,
         phone: (editingUser.phone || '').trim() || undefined
       });
@@ -476,35 +757,43 @@ export const AdminUsersView: React.FC<Props> = ({
                 <div className="space-y-1.5 pt-1">
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-slate-600 dark:text-slate-400 font-medium flex items-center gap-1">
-                      <Hammer className="w-3.5 h-3.5 text-amber-600" />
-                      <span>تبويب الأعمال المنفذة:</span>
+                      <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                      <span>التبويبات المصرح بها:</span>
                     </span>
-                    {user.role === 'admin' || isSuper || user.canAccessExecutedWorks !== false ? (
-                      <span className="text-[11px] px-2 py-0.5 rounded-md font-bold bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                        مصرح بالوصول
+                    {!isSuper && Array.isArray(user.allowedTabs) ? (
+                      <span className="text-[11px] px-2 py-0.5 rounded-md font-bold bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                        مخصص ({user.allowedTabs.length} تبويب)
                       </span>
                     ) : (
-                      <span className="text-[11px] px-2 py-0.5 rounded-md font-bold bg-rose-50 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
-                        محجوب
+                      <span className="text-[11px] px-2 py-0.5 rounded-md font-bold bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                        كافة التبويبات
                       </span>
                     )}
                   </div>
 
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-slate-600 dark:text-slate-400 font-medium flex items-center gap-1">
-                      <FileUp className="w-3.5 h-3.5 text-blue-600" />
-                      <span>تبويب تسليمات الموقع:</span>
-                    </span>
-                    {userAccessMode === 'view' ? (
-                      <span className="text-[11px] px-2 py-0.5 rounded-md font-bold bg-amber-50 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
-                        عرض وتحميل فقط (VIEW)
-                      </span>
-                    ) : (
-                      <span className="text-[11px] px-2 py-0.5 rounded-md font-bold bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                        مصرح بالرفع والوصول
-                      </span>
-                    )}
-                  </div>
+                  {!isSuper && Array.isArray(user.allowedTabs) ? (
+                    <div className="flex flex-wrap gap-1 pt-0.5">
+                      {user.allowedTabs.map((tabId) => (
+                        <span
+                          key={tabId}
+                          className="text-[10.5px] px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 font-semibold"
+                        >
+                          {getTabLabel(tabId)}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    user.role === 'site' &&
+                    !isSuper &&
+                    user.canAccessExecutedWorks === false && (
+                      <div className="flex items-center justify-between text-[11px] text-rose-600 dark:text-rose-400">
+                        <span className="flex items-center gap-1">
+                          <Hammer className="w-3 h-3" />
+                          <span>الأعمال المنفذة محجوبة</span>
+                        </span>
+                      </div>
+                    )
+                  )}
                 </div>
               </div>
 
@@ -682,13 +971,26 @@ export const AdminUsersView: React.FC<Props> = ({
                       </label>
                       <select
                         value={editingUser.role}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          const nextRole = e.target.value as UserRole;
+                          let nextAllowedTabs = editingUser.allowedTabs;
+                          if (Array.isArray(nextAllowedTabs)) {
+                            const validIds = new Set(getTabOptionsForRole(nextRole).map((o) => o.id));
+                            const kept = nextAllowedTabs.filter((t) => validIds.has(t));
+                            nextAllowedTabs =
+                              kept.length > 0
+                                ? kept
+                                : getTabOptionsForRole(nextRole)
+                                    .filter((o) => !(getUserAccessMode(editingUser) === 'view' && o.editOnly))
+                                    .map((o) => o.id);
+                          }
                           setEditingUser({
                             ...editingUser,
-                            role: e.target.value as UserRole,
-                            allProjects: e.target.value === 'admin' ? true : editingUser.allProjects
-                          })
-                        }
+                            role: nextRole,
+                            allProjects: nextRole === 'admin' ? true : editingUser.allProjects,
+                            allowedTabs: nextAllowedTabs
+                          });
+                        }}
                         className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white font-bold"
                       >
                         <option value="site">مهندس / مراقب موقع (Site)</option>
@@ -771,53 +1073,70 @@ export const AdminUsersView: React.FC<Props> = ({
                       </div>
                     </div>
                   )}
+                  {/* Granular Tab Access Control (All General & Project Sub-Tabs) */}
+                  {editingUser.id !== currentUser.id && (
+                    <TabPermissionsPicker
+                      role={editingUser.role}
+                      accessMode={getUserAccessMode(editingUser)}
+                      isCustomTabs={Array.isArray(editingUser.allowedTabs)}
+                      selectedTabs={editingUser.allowedTabs || []}
+                      onToggleCustomMode={(custom) => {
+                        if (!custom) {
+                          setEditingUser({ ...editingUser, allowedTabs: undefined });
+                        } else {
+                          const mode = getUserAccessMode(editingUser);
+                          const defaults = getTabOptionsForRole(editingUser.role)
+                            .filter((o) => {
+                              if (mode === 'view' && o.editOnly) return false;
+                              if (editingUser.role === 'site' && o.id === 'submittal-tracker') return false;
+                              if (
+                                editingUser.role === 'site' &&
+                                o.id === 'executed-works' &&
+                                editingUser.canAccessExecutedWorks === false
+                              ) {
+                                return false;
+                              }
+                              return true;
+                            })
+                            .map((o) => o.id);
+                          setEditingUser({ ...editingUser, allowedTabs: defaults });
+                        }
+                      }}
+                      onChangeTabs={(nextTabs) =>
+                        setEditingUser({ ...editingUser, allowedTabs: nextTabs })
+                      }
+                    />
+                  )}
                 </>
               )}
 
-              {/* Tab & Projects Access Permissions */}
+              {/* Projects Access Permissions */}
               {editingUser.role === 'site' && (
                 <div className="space-y-2.5">
-                  <label className="flex items-center gap-2.5 p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={editingUser.canAccessExecutedWorks !== false}
-                      onChange={(e) =>
-                        setEditingUser({
-                          ...editingUser,
-                          canAccessExecutedWorks: e.target.checked
-                        })
-                      }
-                      className="w-4 h-4 rounded text-amber-600 focus:ring-amber-500"
-                    />
-                    <div>
-                      <span className="font-bold text-amber-900 dark:text-amber-200 text-xs flex items-center gap-1.5">
-                        <Hammer className="w-3.5 h-3.5" />
-                        <span>صلاحية الوصول إلى تبويب «الأعمال المنفذة بالموقع»</span>
-                      </span>
-                      <span className="text-[11px] text-amber-700 dark:text-amber-400">
-                        يتيح للمستخدم عرض وتسجيل بنود الأعمال المنفذة للمشاريع المسندة إليه
-                      </span>
-                    </div>
-                  </label>
-
-                  <div className="flex items-center gap-2.5 p-3 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800">
-                    <input
-                      type="checkbox"
-                      checked
-                      readOnly
-                      disabled
-                      className="w-4 h-4 rounded text-blue-600"
-                    />
-                    <div>
-                      <span className="font-bold text-blue-900 dark:text-blue-200 text-xs flex items-center gap-1.5">
-                        <FileUp className="w-3.5 h-3.5" />
-                        <span>صلاحية رفع الملفات في تبويب «تسليمات الموقع»</span>
-                      </span>
-                      <span className="text-[11px] text-blue-700 dark:text-blue-400">
-                        مفعّلة تلقائياً لجميع الإيميلات النشطة لإرسال ملفات PDF و Excel للإدارة
-                      </span>
-                    </div>
-                  </div>
+                  {!Array.isArray(editingUser.allowedTabs) && (
+                    <label className="flex items-center gap-2.5 p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={editingUser.canAccessExecutedWorks !== false}
+                        onChange={(e) =>
+                          setEditingUser({
+                            ...editingUser,
+                            canAccessExecutedWorks: e.target.checked
+                          })
+                        }
+                        className="w-4 h-4 rounded text-amber-600 focus:ring-amber-500"
+                      />
+                      <div>
+                        <span className="font-bold text-amber-900 dark:text-amber-200 text-xs flex items-center gap-1.5">
+                          <Hammer className="w-3.5 h-3.5" />
+                          <span>صلاحية الوصول إلى تبويب «الأعمال المنفذة بالموقع»</span>
+                        </span>
+                        <span className="text-[11px] text-amber-700 dark:text-amber-400">
+                          يتيح للمستخدم عرض وتسجيل بنود الأعمال المنفذة للمشاريع المسندة إليه
+                        </span>
+                      </div>
+                    </label>
+                  )}
 
                   <label className="flex items-center gap-2.5 p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 cursor-pointer">
                     <input
@@ -1005,7 +1324,21 @@ export const AdminUsersView: React.FC<Props> = ({
                   </label>
                   <select
                     value={role}
-                    onChange={(e) => setRole(e.target.value as UserRole)}
+                    onChange={(e) => {
+                      const nextRole = e.target.value as UserRole;
+                      setRole(nextRole);
+                      if (restrictCreateTabs) {
+                        const validIds = new Set(getTabOptionsForRole(nextRole).map((o) => o.id));
+                        const kept = createAllowedTabs.filter((t) => validIds.has(t));
+                        setCreateAllowedTabs(
+                          kept.length > 0
+                            ? kept
+                            : getTabOptionsForRole(nextRole)
+                                .filter((o) => !(accessMode === 'view' && o.editOnly))
+                                .map((o) => o.id)
+                        );
+                      }
+                    }}
                     className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white font-bold"
                   >
                     <option value="site">مهندس / مراقب موقع (مقيد بمشاريع)</option>
@@ -1082,39 +1415,49 @@ export const AdminUsersView: React.FC<Props> = ({
                 </div>
               </div>
 
-              {/* Projects & Tab Access Assignment (if site role) */}
+              {/* Granular Tab Access Control (All General & Project Sub-Tabs) */}
+              <TabPermissionsPicker
+                role={role}
+                accessMode={accessMode}
+                isCustomTabs={restrictCreateTabs}
+                selectedTabs={createAllowedTabs}
+                onToggleCustomMode={(custom) => {
+                  setRestrictCreateTabs(custom);
+                  if (custom && createAllowedTabs.length === 0) {
+                    const defaults = getTabOptionsForRole(role)
+                      .filter((o) => {
+                        if (accessMode === 'view' && o.editOnly) return false;
+                        if (role === 'site' && o.id === 'submittal-tracker') return false;
+                        return true;
+                      })
+                      .map((o) => o.id);
+                    setCreateAllowedTabs(defaults);
+                  }
+                }}
+                onChangeTabs={setCreateAllowedTabs}
+              />
+
+              {/* Projects Assignment (if site role) */}
               {role === 'site' && (
                 <div className="space-y-2.5">
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                    صلاحيات الوصول للأقسام والمشاريع:
+                    المشاريع والمواقع المصرح بها:
                   </label>
 
-                  <label className="flex items-center gap-2.5 p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={canAccessExecutedWorks}
-                      onChange={(e) => setCanAccessExecutedWorks(e.target.checked)}
-                      className="w-4 h-4 rounded text-amber-600 focus:ring-amber-500"
-                    />
-                    <span className="font-bold text-amber-900 dark:text-amber-200 text-xs flex items-center gap-1.5">
-                      <Hammer className="w-3.5 h-3.5" />
-                      <span>السماح بالوصول إلى تبويب «الأعمال المنفذة بالموقع»</span>
-                    </span>
-                  </label>
-
-                  <div className="flex items-center gap-2.5 p-3 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800">
-                    <input
-                      type="checkbox"
-                      checked
-                      readOnly
-                      disabled
-                      className="w-4 h-4 rounded text-blue-600"
-                    />
-                    <span className="font-bold text-blue-900 dark:text-blue-200 text-xs flex items-center gap-1.5">
-                      <FileUp className="w-3.5 h-3.5" />
-                      <span>رفع الملفات في تبويب «تسليمات الموقع» متاح تلقائياً لجميع الإيميلات</span>
-                    </span>
-                  </div>
+                  {!restrictCreateTabs && (
+                    <label className="flex items-center gap-2.5 p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={canAccessExecutedWorks}
+                        onChange={(e) => setCanAccessExecutedWorks(e.target.checked)}
+                        className="w-4 h-4 rounded text-amber-600 focus:ring-amber-500"
+                      />
+                      <span className="font-bold text-amber-900 dark:text-amber-200 text-xs flex items-center gap-1.5">
+                        <Hammer className="w-3.5 h-3.5" />
+                        <span>السماح بالوصول إلى تبويب «الأعمال المنفذة بالموقع»</span>
+                      </span>
+                    </label>
+                  )}
 
                   <label className="flex items-center gap-2.5 p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 cursor-pointer">
                     <input

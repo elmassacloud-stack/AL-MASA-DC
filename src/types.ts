@@ -1,6 +1,25 @@
 export type UserRole = 'admin' | 'site';
 export type UserAccessMode = 'edit' | 'view';
 
+export type AppTabId =
+  | 'daily-report'
+  | 'reports'
+  | 'executed-works'
+  | 'site-deliverables'
+  | 'submittal-tracker'
+  | 'my-submissions'
+  | 'excel-logs'
+  | 'dashboard'
+  | 'issues'
+  | 'report-issue'
+  | 'tasks'
+  | 'my-tasks'
+  | 'personal-notes'
+  | 'my-expenses'
+  | 'export-center'
+  | 'projects'
+  | 'users';
+
 export type SubmittalStatusCode = 'W' | 'A' | 'B' | 'C' | 'D' | 'H';
 
 export interface SubmittalStatusMeta {
@@ -173,6 +192,7 @@ export interface UserProfile {
   allProjects?: boolean;
   canAccessExecutedWorks?: boolean;
   canAccessSiteDeliverables?: boolean;
+  allowedTabs?: AppTabId[];
   assignedProjects: string[]; // array of project IDs
   status: 'active' | 'disabled';
   phone?: string;
@@ -339,6 +359,20 @@ export interface PersonalNote {
   reminderDate?: string; // YYYY-MM-DD for scheduled reminder
   reminderTime?: string; // HH:mm optional reminder time
   reminderDismissed?: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PersonalExpense {
+  id: string;
+  userId: string;
+  userName: string;
+  expenseDate: string; // YYYY-MM-DD
+  description: string;
+  amount: number;
+  receipt?: ReportAttachment;
+  isSettled?: boolean;
+  settledAt?: string;
   createdAt: string;
   updatedAt: string;
 }

@@ -46,6 +46,9 @@ const SiteDeliverablesView = lazy(() =>
 const PersonalNotesView = lazy(() =>
   import('./components/common/PersonalNotesView').then((m) => ({ default: m.PersonalNotesView }))
 );
+const MyExpensesView = lazy(() =>
+  import('./components/common/MyExpensesView').then((m) => ({ default: m.MyExpensesView }))
+);
 const AdminReportsView = lazy(() =>
   import('./components/admin/AdminReportsView').then((m) => ({ default: m.AdminReportsView }))
 );
@@ -73,6 +76,9 @@ import {
   canAccessProject,
   canAccessExecutedWorksTab,
   canAccessSiteDeliverablesTab,
+  canAccessTab,
+  getDefaultLandingTab,
+  isProjectScopedTab,
   isViewOnlyUser
 } from './utils/accessControl';
 import {
@@ -91,7 +97,8 @@ import {
   ExecutedWork,
   BoqWorkItem,
   SiteDeliverable,
-  PersonalNote
+  PersonalNote,
+  PersonalExpense
 } from './types';
 import { getTodayDateStr } from './seedData';
 
@@ -119,6 +126,12 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<string>('daily-report');
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [projectSelectionTick, setProjectSelectionTick] = useState<number>(0);
+  const [pendingOpenReport, setPendingOpenReport] = useState<{
+    reportId: string;
+    projectId: string;
+    submittalNumber?: string;
+    tick: number;
+  } | null>(null);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem('dc_sidebar_collapsed') === '1';
@@ -148,6 +161,9 @@ export default function App() {
   );
   const [personalNotes, setPersonalNotes] = useState<PersonalNote[]>(() =>
     dataService.getPersonalNotes()
+  );
+  const [personalExpenses, setPersonalExpenses] = useState<PersonalExpense[]>(() =>
+    dataService.getPersonalExpenses()
   );
   const [stalledDays, setStalledDays] = useState<number>(() =>
     dataService.getStalledDaysThreshold()
@@ -243,13 +259,7 @@ export default function App() {
         setAuthError(null);
         setAuthTimedOut(false);
         setCurrentUser(resolvedProfile);
-        if (resolvedProfile.role === 'admin') {
-          setActiveTab('dashboard');
-        } else if (isViewOnlyUser(resolvedProfile)) {
-          setActiveTab('reports');
-        } else {
-          setActiveTab('daily-report');
-        }
+        setActiveTab(getDefaultLandingTab(resolvedProfile));
       } catch (err) {
         if (!active) return;
         const code = err instanceof Error ? err.message : '';
@@ -317,6 +327,7 @@ export default function App() {
       setUsers(dataService.getUsers());
       setNotifications(dataService.getNotifications(activeUser));
       setPersonalNotes(dataService.getPersonalNotes(activeUser?.id));
+      setPersonalExpenses(dataService.getPersonalExpenses(activeUser));
       setStalledDays(dataService.getStalledDaysThreshold());
       setCutoffHour(dataService.getCutoffHour());
       setBrandColor(dataService.getBrandColor());
@@ -341,35 +352,34 @@ export default function App() {
     return unsubscribe;
   }, []);
 
-  // Redirect away from removed or restricted tabs immediately if needed
+  // Redirect away from removed or restricted tabs immediately if permissions change
   useEffect(() => {
     if (!currentUser) return;
-    const siteFallbackTab = isViewOnlyUser(currentUser) ? 'reports' : 'daily-report';
-
-    if (activeTab === 'activity-log' || activeTab === 'announcements') {
-      setActiveTab(currentUser.role === 'admin' ? 'dashboard' : siteFallbackTab);
-    } else if (
-      currentUser.role === 'site' &&
-      isViewOnlyUser(currentUser) &&
-      (activeTab === 'daily-report' || activeTab === 'report-issue')
-    ) {
-      setActiveTab(siteFallbackTab);
-    } else if (!canAccessExecutedWorksTab(currentUser) && activeTab === 'executed-works') {
-      setActiveTab(currentUser.role === 'admin' ? 'dashboard' : siteFallbackTab);
-    } else if (!canAccessSiteDeliverablesTab(currentUser) && activeTab === 'site-deliverables') {
-      setActiveTab(currentUser.role === 'admin' ? 'dashboard' : siteFallbackTab);
-    }
-  }, [currentUser, activeTab]);
-
-  // Auto-select the first assigned project on initial login for site engineers so the sidebar highlights their project sub-tab cleanly
-  useEffect(() => {
-    if (!currentUser || currentUser.role !== 'site') {
-      if (!currentUser) {
-        autoInitSiteProjectUidRef.current = null;
+    if (!canAccessTab(currentUser, activeTab)) {
+      const nextTab = getDefaultLandingTab(currentUser);
+      setActiveTab(nextTab);
+      if (isProjectScopedTab(nextTab) && !selectedProjectId) {
+        const accessible = projects
+          .filter((p) => canAccessProject(currentUser, p.id))
+          .sort((a, b) => {
+            if (a.status !== b.status) return a.status === 'active' ? -1 : 1;
+            return a.name.localeCompare(b.name, 'ar');
+          });
+        if (accessible.length > 0) {
+          setSelectedProjectId(accessible[0].id);
+        }
       }
+    }
+  }, [currentUser, activeTab, projects, selectedProjectId]);
+
+  // Auto-select the first assigned project on initial login when landing on a project-scoped tab
+  useEffect(() => {
+    if (!currentUser) {
+      autoInitSiteProjectUidRef.current = null;
       return;
     }
     if (autoInitSiteProjectUidRef.current === currentUser.id) return;
+    if (currentUser.role !== 'site' && !isProjectScopedTab(activeTab)) return;
     const accessible = projects
       .filter((p) => canAccessProject(currentUser, p.id))
       .sort((a, b) => {
@@ -379,7 +389,7 @@ export default function App() {
     if (accessible.length === 0) return;
     autoInitSiteProjectUidRef.current = currentUser.id;
     setSelectedProjectId((prev) => prev || accessible[0].id);
-  }, [currentUser, projects]);
+  }, [currentUser, projects, activeTab]);
 
   // Real-time live notifications (in-app toast + chime + Web Notification)
   useEffect(() => {
@@ -440,12 +450,14 @@ export default function App() {
   };
 
   const handleNavigateGlobalTab = (tabId: string) => {
+    if (currentUser && !canAccessTab(currentUser, tabId)) return;
     setSelectedProjectId(null);
     setProjectSelectionTick((prev) => prev + 1);
     setActiveTab(tabId);
   };
 
   const handleSelectProjectTab = (projectId: string, tabId: ProjectScopedTabId) => {
+    if (currentUser && !canAccessTab(currentUser, tabId)) return;
     setSelectedProjectId(projectId);
     setProjectSelectionTick((prev) => prev + 1);
     setActiveTab(tabId);
@@ -588,6 +600,7 @@ export default function App() {
     users: 'إدارة المستخدمين',
     'export-center': 'مركز التصدير',
     'personal-notes': 'مهامي الشخصية',
+    'my-expenses': 'مصاريفي',
     profile: 'ملفي الشخصي',
     'daily-report': 'التقرير اليومي',
     'report-issue': 'إبلاغ عن عائق',
@@ -603,6 +616,7 @@ export default function App() {
     <div className="min-h-[100dvh] flex flex-col overflow-x-clip bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 transition-colors font-sans antialiased">
       {/* Right Vertical Collapsible Sidebar (RTL) */}
       <AppSidebar
+        currentUser={currentUser}
         role={currentUser.role}
         activeTab={activeTab}
         selectedProjectId={effectiveProjectId}
@@ -730,7 +744,7 @@ export default function App() {
           {/* SITE USER SCREENS */}
           {currentUser.role === 'site' && (
             <>
-              {activeTab === 'daily-report' && (
+              {activeTab === 'daily-report' && canAccessTab(currentUser, 'daily-report') && (
                 <DailyReportForm
                   currentUser={currentUser}
                   projects={projects}
@@ -738,16 +752,18 @@ export default function App() {
                   initialProjectId={effectiveProjectId || undefined}
                   projectSelectionTick={projectSelectionTick}
                   onReportSubmitted={() => {
-                    if (effectiveProjectId) {
-                      handleSelectProjectTab(effectiveProjectId, 'my-submissions');
-                    } else {
-                      handleNavigateGlobalTab('my-submissions');
+                    if (canAccessTab(currentUser, 'my-submissions')) {
+                      if (effectiveProjectId) {
+                        handleSelectProjectTab(effectiveProjectId, 'my-submissions');
+                      } else {
+                        handleNavigateGlobalTab('my-submissions');
+                      }
                     }
                   }}
                 />
               )}
 
-              {activeTab === 'reports' && (
+              {activeTab === 'reports' && canAccessTab(currentUser, 'reports') && (
                 <AdminReportsView
                   reports={reports.filter((r) => canAccessProject(currentUser, r.projectId))}
                   projects={sidebarProjects}
@@ -755,6 +771,10 @@ export default function App() {
                   currentUser={currentUser}
                   selectedProjectId={effectiveProjectId || undefined}
                   projectSelectionTick={projectSelectionTick}
+                  initialOpenReportId={pendingOpenReport?.reportId}
+                  initialHighlightSubmittal={pendingOpenReport?.submittalNumber}
+                  openReportTick={pendingOpenReport?.tick}
+                  onConsumeOpenReport={() => setPendingOpenReport(null)}
                 />
               )}
 
@@ -779,7 +799,7 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'my-submissions' && (
+              {activeTab === 'my-submissions' && canAccessTab(currentUser, 'my-submissions') && (
                 <MySubmissionsView
                   currentUser={currentUser}
                   projects={projects}
@@ -790,7 +810,34 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'excel-logs' && (
+              {activeTab === 'submittal-tracker' && canAccessTab(currentUser, 'submittal-tracker') && (
+                <SubmittalTrackerView
+                  reports={reports.filter((r) => canAccessProject(currentUser, r.projectId))}
+                  projects={sidebarProjects}
+                  stalledDaysThreshold={stalledDays}
+                  canEdit={!isViewOnly}
+                  onOpenReport={
+                    canAccessTab(currentUser, 'reports')
+                      ? (reportId, projectId, submittalNumber) => {
+                          setSelectedProjectId(projectId);
+                          setProjectSelectionTick((t) => t + 1);
+                          setPendingOpenReport({
+                            reportId,
+                            projectId,
+                            submittalNumber,
+                            tick: Date.now()
+                          });
+                          setActiveTab('reports');
+                          setIsMobileSidebarOpen(false);
+                        }
+                      : undefined
+                  }
+                  selectedProjectId={effectiveProjectId || undefined}
+                  projectSelectionTick={projectSelectionTick}
+                />
+              )}
+
+              {activeTab === 'excel-logs' && canAccessTab(currentUser, 'excel-logs') && (
                 <AdminExcelLogsView
                   currentUser={currentUser}
                   projects={projects}
@@ -801,15 +848,19 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'report-issue' && (
+              {activeTab === 'report-issue' && canAccessTab(currentUser, 'report-issue') && (
                 <IssueReportForm
                   currentUser={currentUser}
                   projects={projects}
-                  onIssueReported={() => handleNavigateGlobalTab('my-submissions')}
+                  onIssueReported={() => {
+                    if (canAccessTab(currentUser, 'my-submissions')) {
+                      handleNavigateGlobalTab('my-submissions');
+                    }
+                  }}
                 />
               )}
 
-              {activeTab === 'my-tasks' && (
+              {activeTab === 'my-tasks' && canAccessTab(currentUser, 'my-tasks') && (
                 <MyTasksView currentUser={currentUser} tasks={tasks} />
               )}
             </>
@@ -818,7 +869,7 @@ export default function App() {
           {/* ADMIN (DC MANAGER) SCREENS */}
           {currentUser.role === 'admin' && (
             <>
-              {activeTab === 'dashboard' && (
+              {activeTab === 'dashboard' && canAccessTab(currentUser, 'dashboard') && (
                 <AdminDashboard
                   projects={projects}
                   reports={reports}
@@ -828,7 +879,7 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'reports' && (
+              {activeTab === 'reports' && canAccessTab(currentUser, 'reports') && (
                 <AdminReportsView
                   reports={reports}
                   projects={projects}
@@ -836,10 +887,14 @@ export default function App() {
                   currentUser={currentUser}
                   selectedProjectId={effectiveProjectId || undefined}
                   projectSelectionTick={projectSelectionTick}
+                  initialOpenReportId={pendingOpenReport?.reportId}
+                  initialHighlightSubmittal={pendingOpenReport?.submittalNumber}
+                  openReportTick={pendingOpenReport?.tick}
+                  onConsumeOpenReport={() => setPendingOpenReport(null)}
                 />
               )}
 
-              {activeTab === 'site-deliverables' && (
+              {activeTab === 'site-deliverables' && canAccessTab(currentUser, 'site-deliverables') && (
                 <SiteDeliverablesView
                   currentUser={currentUser}
                   projects={projects}
@@ -850,7 +905,7 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'executed-works' && (
+              {activeTab === 'executed-works' && canAccessTab(currentUser, 'executed-works') && (
                 <ExecutedWorksView
                   currentUser={currentUser}
                   projects={projects}
@@ -862,18 +917,35 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'submittal-tracker' && (
+              {activeTab === 'submittal-tracker' && canAccessTab(currentUser, 'submittal-tracker') && (
                 <SubmittalTrackerView
                   reports={reports}
                   projects={projects}
                   stalledDaysThreshold={stalledDays}
                   onUpdateStalledDays={isViewOnly ? undefined : handleUpdateStalledDays}
+                  canEdit={!isViewOnly}
+                  onOpenReport={
+                    canAccessTab(currentUser, 'reports')
+                      ? (reportId, projectId, submittalNumber) => {
+                          setSelectedProjectId(projectId);
+                          setProjectSelectionTick((t) => t + 1);
+                          setPendingOpenReport({
+                            reportId,
+                            projectId,
+                            submittalNumber,
+                            tick: Date.now()
+                          });
+                          setActiveTab('reports');
+                          setIsMobileSidebarOpen(false);
+                        }
+                      : undefined
+                  }
                   selectedProjectId={effectiveProjectId || undefined}
                   projectSelectionTick={projectSelectionTick}
                 />
               )}
 
-              {activeTab === 'excel-logs' && (
+              {activeTab === 'excel-logs' && canAccessTab(currentUser, 'excel-logs') && (
                 <AdminExcelLogsView
                   currentUser={currentUser}
                   projects={projects}
@@ -884,7 +956,7 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'issues' && (
+              {activeTab === 'issues' && canAccessTab(currentUser, 'issues') && (
                 <AdminIssuesView
                   issues={issues}
                   projects={projects}
@@ -893,7 +965,7 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'tasks' && (
+              {activeTab === 'tasks' && canAccessTab(currentUser, 'tasks') && (
                 <AdminTasksView
                   tasks={tasks}
                   projects={projects}
@@ -901,7 +973,7 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'projects' && (
+              {activeTab === 'projects' && canAccessTab(currentUser, 'projects') && (
                 <AdminProjectsView
                   projects={projects}
                   reports={reports}
@@ -915,7 +987,7 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'users' && (
+              {activeTab === 'users' && canAccessTab(currentUser, 'users') && (
                 <AdminUsersView
                   users={users}
                   projects={projects}
@@ -923,7 +995,7 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'export-center' && (
+              {activeTab === 'export-center' && canAccessTab(currentUser, 'export-center') && (
                 <ExportCenterView
                   reports={reports}
                   issues={issues}
@@ -933,11 +1005,20 @@ export default function App() {
             </>
           )}
 
-          {/* SHARED PRIVATE PERSONAL NOTES SCREEN (FOR EVERY USER) */}
-          {activeTab === 'personal-notes' && (
+          {/* SHARED PRIVATE PERSONAL NOTES SCREEN (FOR EVERY USER WITH ACCESS) */}
+          {activeTab === 'personal-notes' && canAccessTab(currentUser, 'personal-notes') && (
             <PersonalNotesView
               currentUser={currentUser}
               personalNotes={personalNotes}
+            />
+          )}
+
+          {/* SHARED MY EXPENSES SCREEN (FOR EVERY USER WITH ACCESS) */}
+          {activeTab === 'my-expenses' && canAccessTab(currentUser, 'my-expenses') && (
+            <MyExpensesView
+              currentUser={currentUser}
+              expenses={personalExpenses}
+              users={users}
             />
           )}
 

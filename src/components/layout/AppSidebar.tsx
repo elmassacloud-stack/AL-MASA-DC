@@ -21,9 +21,11 @@ import {
   X,
   ClipboardPlus,
   History,
-  FolderArchive
+  FolderArchive,
+  Wallet
 } from 'lucide-react';
-import { Project, UserRole } from '../../types';
+import { Project, UserProfile, UserRole } from '../../types';
+import { canAccessTab } from '../../utils/accessControl';
 
 export type ProjectScopedTabId =
   | 'reports'
@@ -57,10 +59,12 @@ export const SITE_PROJECT_SUB_TABS: Array<{
   { id: 'executed-works', label: 'الأعمال المنفذة', icon: Hammer },
   { id: 'site-deliverables', label: 'استلامات الموقع', icon: FileUp },
   { id: 'my-submissions', label: 'تقديماتي', icon: History },
+  { id: 'submittal-tracker', label: 'تتبع التقديمات', icon: Search },
   { id: 'excel-logs', label: 'شيت اللوج', icon: FileSpreadsheet }
 ];
 
 interface AppSidebarProps {
+  currentUser: UserProfile;
   role: UserRole;
   activeTab: string;
   selectedProjectId: string | null;
@@ -82,6 +86,7 @@ interface AppSidebarProps {
 }
 
 export const AppSidebar: React.FC<AppSidebarProps> = ({
+  currentUser,
   role,
   activeTab,
   selectedProjectId,
@@ -97,8 +102,6 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
   pendingDeliverablesCount,
   pendingDeliverablesByProject = {},
   personalNotesPendingCount,
-  canAccessExecutedWorks,
-  canAccessSiteDeliverables,
   isViewOnly = false
 }) => {
   const [isProjectsGroupOpen, setIsProjectsGroupOpen] = useState<boolean>(true);
@@ -139,14 +142,9 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
   }, [sortedProjects, projectSearch]);
 
   const visibleSubTabs = useMemo(() => {
-    if (role === 'admin') return PROJECT_SUB_TABS;
-    return SITE_PROJECT_SUB_TABS.filter((sub) => {
-      if (sub.id === 'daily-report' && isViewOnly) return false;
-      if (sub.id === 'site-deliverables') return canAccessSiteDeliverables;
-      if (sub.id === 'executed-works') return canAccessExecutedWorks;
-      return true;
-    });
-  }, [role, isViewOnly, canAccessSiteDeliverables, canAccessExecutedWorks]);
+    const baseTabs = role === 'admin' ? PROJECT_SUB_TABS : SITE_PROJECT_SUB_TABS;
+    return baseTabs.filter((sub) => canAccessTab(currentUser, sub.id));
+  }, [role, currentUser]);
 
   const isAnyProjectSubTabActive = useMemo(() => {
     const activeSet = role === 'admin' ? PROJECT_SUB_TABS : SITE_PROJECT_SUB_TABS;
@@ -312,13 +310,15 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
         {/* ADMIN MAIN TABS */}
         {role === 'admin' && (
           <>
-            {renderMainNavButton({
-              id: 'dashboard',
-              label: 'المؤشرات',
-              icon: LayoutDashboard
-            })}
+            {canAccessTab(currentUser, 'dashboard') &&
+              renderMainNavButton({
+                id: 'dashboard',
+                label: 'المؤشرات',
+                icon: LayoutDashboard
+              })}
 
             {/* LEVEL 1: PROJECTS 3-LEVEL NESTED ACCORDION */}
+            {visibleSubTabs.length > 0 && (
             <div className="pt-0.5">
               <button
                 type="button"
@@ -491,36 +491,48 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                 </div>
               )}
             </div>
+            )}
 
-            {renderMainNavButton({
-              id: 'issues',
-              label: 'المشكلات',
-              icon: AlertTriangle,
-              badge: urgentIssuesCount,
-              badgeTone: 'rose'
-            })}
+            {canAccessTab(currentUser, 'issues') &&
+              renderMainNavButton({
+                id: 'issues',
+                label: 'المشكلات',
+                icon: AlertTriangle,
+                badge: urgentIssuesCount,
+                badgeTone: 'rose'
+              })}
 
-            {renderMainNavButton({
-              id: 'tasks',
-              label: 'المهام',
-              icon: CheckSquare,
-              badge: openTasksCount,
-              badgeTone: 'blue'
-            })}
+            {canAccessTab(currentUser, 'tasks') &&
+              renderMainNavButton({
+                id: 'tasks',
+                label: 'المهام',
+                icon: CheckSquare,
+                badge: openTasksCount,
+                badgeTone: 'blue'
+              })}
 
-            {renderMainNavButton({
-              id: 'personal-notes',
-              label: 'مهامي الشخصية',
-              icon: StickyNote,
-              badge: personalNotesPendingCount,
-              badgeTone: 'amber'
-            })}
+            {canAccessTab(currentUser, 'personal-notes') &&
+              renderMainNavButton({
+                id: 'personal-notes',
+                label: 'مهامي الشخصية',
+                icon: StickyNote,
+                badge: personalNotesPendingCount,
+                badgeTone: 'amber'
+              })}
 
-            {renderMainNavButton({
-              id: 'export-center',
-              label: 'مركز التصدير',
-              icon: Download
-            })}
+            {canAccessTab(currentUser, 'my-expenses') &&
+              renderMainNavButton({
+                id: 'my-expenses',
+                label: 'مصاريفي',
+                icon: Wallet
+              })}
+
+            {canAccessTab(currentUser, 'export-center') &&
+              renderMainNavButton({
+                id: 'export-center',
+                label: 'مركز التصدير',
+                icon: Download
+              })}
           </>
         )}
 
@@ -528,6 +540,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
         {role === 'site' && (
           <>
             {/* LEVEL 1: PROJECTS 3-LEVEL NESTED ACCORDION */}
+            {visibleSubTabs.length > 0 && (
             <div className="pt-0.5">
               <button
                 type="button"
@@ -701,29 +714,39 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                 </div>
               )}
             </div>
+            )}
 
-            {!isViewOnly &&
+            {canAccessTab(currentUser, 'report-issue') &&
               renderMainNavButton({
                 id: 'report-issue',
                 label: 'إبلاغ عن عائق',
                 icon: AlertTriangle
               })}
 
-            {renderMainNavButton({
-              id: 'my-tasks',
-              label: 'المهام',
-              icon: CheckSquare,
-              badge: openTasksCount,
-              badgeTone: 'blue'
-            })}
+            {canAccessTab(currentUser, 'my-tasks') &&
+              renderMainNavButton({
+                id: 'my-tasks',
+                label: 'المهام',
+                icon: CheckSquare,
+                badge: openTasksCount,
+                badgeTone: 'blue'
+              })}
 
-            {renderMainNavButton({
-              id: 'personal-notes',
-              label: 'مهامي الشخصية',
-              icon: StickyNote,
-              badge: personalNotesPendingCount,
-              badgeTone: 'amber'
-            })}
+            {canAccessTab(currentUser, 'personal-notes') &&
+              renderMainNavButton({
+                id: 'personal-notes',
+                label: 'مهامي الشخصية',
+                icon: StickyNote,
+                badge: personalNotesPendingCount,
+                badgeTone: 'amber'
+              })}
+
+            {canAccessTab(currentUser, 'my-expenses') &&
+              renderMainNavButton({
+                id: 'my-expenses',
+                label: 'مصاريفي',
+                icon: Wallet
+              })}
           </>
         )}
       </nav>
@@ -737,6 +760,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
         )}
 
         {role === 'admin' &&
+          canAccessTab(currentUser, 'projects') &&
           renderMainNavButton({
             id: 'projects',
             label: 'إدارة المشاريع',
@@ -744,6 +768,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
           })}
 
         {role === 'admin' &&
+          canAccessTab(currentUser, 'users') &&
           renderMainNavButton({
             id: 'users',
             label: 'إدارة المستخدمين',

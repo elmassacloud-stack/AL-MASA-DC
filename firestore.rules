@@ -618,6 +618,93 @@ service cloud.firestore {
         || (userDocExists() && userDataCanCreateActivityLog(currentUserData(), inc));
     }
 
+    function userDataCanReadExpense(u, expData) {
+      return userDataIsAdmin(u) || (
+        userDataIsActive(u) && 'userId' in expData && expData.userId == request.auth.uid
+      );
+    }
+
+    function canReadExpense(expData) {
+      return isSuperAdmin() || (userDocExists() && userDataCanReadExpense(currentUserData(), expData));
+    }
+
+    function userDataCanUpdateExpense(u, inc, ext) {
+      return (
+        userDataIsAdminEditor(u)
+        && inc.diff(ext).affectedKeys().hasOnly(['expenseDate', 'description', 'amount', 'receipt', 'isSettled', 'settledAt', 'userName', 'updatedAt'])
+      ) || (
+        userDataCanEdit(u)
+        && ext.userId == request.auth.uid
+        && (!('isSettled' in ext) || ext.isSettled != true)
+        && inc.diff(ext).affectedKeys().hasOnly(['expenseDate', 'description', 'amount', 'receipt', 'userName', 'updatedAt'])
+      );
+    }
+
+    function canUpdateExpense(inc, ext) {
+      return (
+        isSuperAdmin()
+        && inc.diff(ext).affectedKeys().hasOnly(['expenseDate', 'description', 'amount', 'receipt', 'isSettled', 'settledAt', 'userName', 'updatedAt'])
+      ) || (userDocExists() && userDataCanUpdateExpense(currentUserData(), inc, ext));
+    }
+
+    function userDataCanDeleteExpense(u, ext) {
+      return userDataIsAdminEditor(u) || (
+        userDataCanEdit(u)
+        && ext.userId == request.auth.uid
+        && (!('isSettled' in ext) || ext.isSettled != true)
+      );
+    }
+
+    function canDeleteExpense(ext) {
+      return isSuperAdmin() || (userDocExists() && userDataCanDeleteExpense(currentUserData(), ext));
+    }
+
+    function canReadExpenseChunks(expenseId) {
+      return exists(/databases/$(database)/documents/expenses/$(expenseId)) && (
+        isSuperAdmin() || (
+          userDocExists() &&
+          userDataCanReadExpense(
+            currentUserData(),
+            get(/databases/$(database)/documents/expenses/$(expenseId)).data
+          )
+        )
+      );
+    }
+
+    function userDataCanWriteExpenseChunk(u, expData) {
+      return userDataIsAdminEditor(u) || (
+        userDataCanEdit(u)
+        && expData.userId == request.auth.uid
+        && (!('isSettled' in expData) || expData.isSettled != true)
+      );
+    }
+
+    function canWriteExpenseChunks(expenseId) {
+      return exists(/databases/$(database)/documents/expenses/$(expenseId)) && (
+        isSuperAdmin() || (
+          userDocExists() &&
+          userDataCanWriteExpenseChunk(
+            currentUserData(),
+            get(/databases/$(database)/documents/expenses/$(expenseId)).data
+          )
+        )
+      );
+    }
+
+    function canDeleteExpenseChunk(expenseId) {
+      return isSuperAdmin() || (
+        userDocExists() && userDataCanEdit(currentUserData()) && (
+          userDataIsAdminEditor(currentUserData()) || (
+            exists(/databases/$(database)/documents/expenses/$(expenseId)) &&
+            userDataCanWriteExpenseChunk(
+              currentUserData(),
+              get(/databases/$(database)/documents/expenses/$(expenseId)).data
+            )
+          )
+        )
+      );
+    }
+
     // Schema validation blueprints (pure, 0 DB calls)
     function isAllowedUploadMimeType(mime) {
       return mime is string && mime in [
@@ -646,7 +733,7 @@ service cloud.firestore {
 
     function isValidUserProfile(data) {
       return data.keys().hasAll(['id', 'email', 'displayName', 'role', 'assignedProjects', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'email', 'displayName', 'jobTitle', 'role', 'accessMode', 'allProjects', 'canAccessExecutedWorks', 'canAccessSiteDeliverables', 'assignedProjects', 'status', 'phone', 'photoUrl', 'notificationPreferences', 'sessionNonce', 'sessionsRevokedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'email', 'displayName', 'jobTitle', 'role', 'accessMode', 'allProjects', 'canAccessExecutedWorks', 'canAccessSiteDeliverables', 'allowedTabs', 'assignedProjects', 'status', 'phone', 'photoUrl', 'notificationPreferences', 'sessionNonce', 'sessionsRevokedAt', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 150
@@ -656,6 +743,16 @@ service cloud.firestore {
         && (!('allProjects' in data) || data.allProjects == null || data.allProjects is bool)
         && (!('canAccessExecutedWorks' in data) || data.canAccessExecutedWorks == null || data.canAccessExecutedWorks is bool)
         && (!('canAccessSiteDeliverables' in data) || data.canAccessSiteDeliverables == null || data.canAccessSiteDeliverables is bool)
+        && (!('allowedTabs' in data) || data.allowedTabs == null || (
+          data.allowedTabs is list
+          && data.allowedTabs.size() <= 20
+          && data.allowedTabs.hasOnly([
+            'daily-report', 'reports', 'executed-works', 'site-deliverables',
+            'submittal-tracker', 'my-submissions', 'excel-logs',
+            'dashboard', 'issues', 'report-issue', 'tasks', 'my-tasks',
+            'personal-notes', 'my-expenses', 'export-center', 'projects', 'users'
+          ])
+        ))
         && data.assignedProjects is list && data.assignedProjects.size() <= 100
         && (data.status == 'active' || data.status == 'disabled')
         && (!('phone' in data) || data.phone == null || (data.phone is string && data.phone.size() <= 40))
@@ -1365,6 +1462,69 @@ service cloud.firestore {
         && incoming().value == existing().value + 1
         && isActiveEditor();
       allow delete: if false;
+    }
+
+    // Personal Expenses (My Expenses) with optional invoice/receipt chunks
+    function isValidPersonalExpense(data) {
+      return data.keys().hasAll(['id', 'userId', 'userName', 'expenseDate', 'description', 'amount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'userName', 'expenseDate', 'description', 'amount', 'receipt', 'isSettled', 'settledAt', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 150
+        && data.expenseDate is string && data.expenseDate.size() == 10 && data.expenseDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 300
+        && data.amount is number && data.amount > 0 && data.amount <= 10000000
+        && (!('receipt' in data) || data.receipt == null || (
+          data.receipt is map
+          && data.receipt.keys().hasOnly(['id', 'name', 'url', 'size', 'type', 'chunkCount', 'storageMode', 'uploadedAt'])
+          && data.receipt.name is string && data.receipt.name.size() >= 1 && data.receipt.name.size() <= 260
+          && data.receipt.url is string && data.receipt.url.size() <= 1000
+          && (!('id' in data.receipt) || isValidId(data.receipt.id))
+          && (!('type' in data.receipt) || isAllowedUploadMimeType(data.receipt.type))
+          && (!('size' in data.receipt) || (data.receipt.size is number && data.receipt.size >= 0 && data.receipt.size <= 10000000))
+          && (!('chunkCount' in data.receipt) || (data.receipt.chunkCount is int && data.receipt.chunkCount >= 1 && data.receipt.chunkCount <= 20))
+          && (!('storageMode' in data.receipt) || data.receipt.storageMode == 'firestore_chunks')
+          && (!('uploadedAt' in data.receipt) || (data.receipt.uploadedAt is string && data.receipt.uploadedAt.size() <= 64))
+        ))
+        && (!('isSettled' in data) || data.isSettled is bool)
+        && (!('settledAt' in data) || (data.settledAt is string && data.settledAt.size() <= 64))
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    match /expenses/{expenseId} {
+      allow get: if isValidId(expenseId) && canReadExpense(existing());
+      allow list: if canReadExpense(resource.data);
+      allow create: if isValidId(expenseId)
+        && isSignedIn()
+        && isValidPersonalExpense(incoming())
+        && incoming().id == expenseId
+        && incoming().userId == request.auth.uid
+        && (!('isSettled' in incoming()) || incoming().isSettled == false)
+        && !('settledAt' in incoming())
+        && isActiveEditor();
+      allow update: if isValidId(expenseId)
+        && isValidPersonalExpense(incoming())
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && canUpdateExpense(incoming(), existing());
+      allow delete: if isValidId(expenseId) && canDeleteExpense(existing());
+
+      match /chunks/{chunkId} {
+        allow get: if isValidId(expenseId)
+          && isValidId(chunkId)
+          && canReadExpenseChunks(expenseId);
+        allow list: if isValidId(expenseId)
+          && canReadExpenseChunks(expenseId);
+        allow create: if isValidId(expenseId)
+          && isValidId(chunkId)
+          && isValidReportAttachmentChunk(incoming())
+          && canWriteExpenseChunks(expenseId);
+        allow delete: if isValidId(expenseId)
+          && isValidId(chunkId)
+          && canDeleteExpenseChunk(expenseId);
+      }
     }
   }
 }

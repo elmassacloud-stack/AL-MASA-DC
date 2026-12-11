@@ -1,5 +1,105 @@
-import { Project, UserProfile, UserAccessMode } from '../types';
+import { AppTabId, Project, UserProfile, UserAccessMode, UserRole } from '../types';
 import { isSuperAdminEmail } from '../config';
+
+export interface TabPermissionOption {
+  id: AppTabId;
+  label: string;
+  group: 'project' | 'general';
+  editOnly?: boolean;
+}
+
+export const ALL_VALID_APP_TAB_IDS: readonly AppTabId[] = [
+  'daily-report',
+  'reports',
+  'executed-works',
+  'site-deliverables',
+  'submittal-tracker',
+  'my-submissions',
+  'excel-logs',
+  'dashboard',
+  'issues',
+  'report-issue',
+  'tasks',
+  'my-tasks',
+  'personal-notes',
+  'my-expenses',
+  'export-center',
+  'projects',
+  'users'
+] as const;
+
+export const PROJECT_SCOPED_TAB_IDS: readonly AppTabId[] = [
+  'daily-report',
+  'reports',
+  'executed-works',
+  'site-deliverables',
+  'submittal-tracker',
+  'my-submissions',
+  'excel-logs'
+] as const;
+
+export const ADMIN_TAB_OPTIONS: readonly TabPermissionOption[] = [
+  // Project sub-tabs
+  { id: 'reports', label: 'التقارير', group: 'project' },
+  { id: 'site-deliverables', label: 'استلامات الموقع', group: 'project' },
+  { id: 'executed-works', label: 'الأعمال المنفذة', group: 'project' },
+  { id: 'submittal-tracker', label: 'تتبع التقديمات', group: 'project' },
+  { id: 'excel-logs', label: 'شيت اللوج', group: 'project' },
+  // General tabs
+  { id: 'dashboard', label: 'المؤشرات', group: 'general' },
+  { id: 'issues', label: 'المشكلات', group: 'general' },
+  { id: 'tasks', label: 'المهام', group: 'general' },
+  { id: 'personal-notes', label: 'مهامي الشخصية', group: 'general' },
+  { id: 'my-expenses', label: 'مصاريفي', group: 'general' },
+  { id: 'export-center', label: 'مركز التصدير', group: 'general' },
+  { id: 'projects', label: 'إدارة المشاريع', group: 'general' },
+  { id: 'users', label: 'إدارة المستخدمين', group: 'general' }
+] as const;
+
+export const SITE_TAB_OPTIONS: readonly TabPermissionOption[] = [
+  // Project sub-tabs
+  { id: 'daily-report', label: 'التقرير اليومي', group: 'project', editOnly: true },
+  { id: 'reports', label: 'التقارير', group: 'project' },
+  { id: 'executed-works', label: 'الأعمال المنفذة', group: 'project' },
+  { id: 'site-deliverables', label: 'استلامات الموقع', group: 'project' },
+  { id: 'my-submissions', label: 'تقديماتي', group: 'project' },
+  { id: 'submittal-tracker', label: 'تتبع التقديمات', group: 'project' },
+  { id: 'excel-logs', label: 'شيت اللوج', group: 'project' },
+  // General tabs
+  { id: 'report-issue', label: 'إبلاغ عن عائق', group: 'general', editOnly: true },
+  { id: 'my-tasks', label: 'المهام', group: 'general' },
+  { id: 'personal-notes', label: 'مهامي الشخصية', group: 'general' },
+  { id: 'my-expenses', label: 'مصاريفي', group: 'general' }
+] as const;
+
+export function getTabOptionsForRole(role: UserRole): readonly TabPermissionOption[] {
+  return role === 'admin' ? ADMIN_TAB_OPTIONS : SITE_TAB_OPTIONS;
+}
+
+export function getTabLabel(tabId: AppTabId): string {
+  const found =
+    ADMIN_TAB_OPTIONS.find((t) => t.id === tabId) ||
+    SITE_TAB_OPTIONS.find((t) => t.id === tabId);
+  return found ? found.label : tabId;
+}
+
+export function isProjectScopedTab(tabId: string): boolean {
+  return (PROJECT_SCOPED_TAB_IDS as readonly string[]).includes(tabId);
+}
+
+/**
+ * Returns a deduplicated list of valid AppTabId values, or undefined if not restricted.
+ */
+export function normalizeAllowedTabs(raw?: unknown): AppTabId[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const validSet = new Set<string>(ALL_VALID_APP_TAB_IDS);
+  const cleaned = Array.from(
+    new Set(
+      raw.filter((id): id is AppTabId => typeof id === 'string' && validSet.has(id))
+    )
+  ).slice(0, 20);
+  return cleaned;
+}
 
 /**
  * Resolves the effective access mode ('edit' or 'view') for a user.
@@ -42,7 +142,10 @@ export function hasAllProjectsAccess(user?: UserProfile | null): boolean {
 /**
  * Returns ONLY the projects the user is permitted to view and submit against.
  */
-export function getAccessibleProjects(user: UserProfile | null | undefined, projects: Project[]): Project[] {
+export function getAccessibleProjects(
+  user: UserProfile | null | undefined,
+  projects: Project[]
+): Project[] {
   if (!user) return [];
   if (hasAllProjectsAccess(user)) {
     return projects;
@@ -54,7 +157,10 @@ export function getAccessibleProjects(user: UserProfile | null | undefined, proj
 /**
  * Checks whether a user is allowed to access a specific project ID.
  */
-export function canAccessProject(user: UserProfile | null | undefined, projectId?: string | null): boolean {
+export function canAccessProject(
+  user: UserProfile | null | undefined,
+  projectId?: string | null
+): boolean {
   if (!user || !projectId) return false;
   if (hasAllProjectsAccess(user)) return true;
   const assigned = Array.isArray(user.assignedProjects) ? user.assignedProjects : [];
@@ -62,19 +168,99 @@ export function canAccessProject(user: UserProfile | null | undefined, projectId
 }
 
 /**
+ * Checks whether a user is allowed to view/navigate to a specific general or project sub-tab.
+ * - `profile` is always allowed for active users.
+ * - Super Admin always has full access to all tabs.
+ * - When `user.allowedTabs` is defined (array), ONLY tabs in that list are permitted.
+ * - Write-only tabs (`daily-report`, `report-issue`) are always blocked for VIEW-only users.
+ */
+export function canAccessTab(
+  user: UserProfile | null | undefined,
+  tabId: string
+): boolean {
+  if (!user || user.status === 'disabled') return false;
+  if (tabId === 'profile') return true;
+  if (isSuperAdminEmail(user.email)) return true;
+
+  const isViewOnly = isViewOnlyUser(user);
+  if (isViewOnly && (tabId === 'daily-report' || tabId === 'report-issue')) {
+    return false;
+  }
+
+  const roleOptions = getTabOptionsForRole(user.role);
+  if (!roleOptions.some((opt) => opt.id === tabId)) {
+    return false;
+  }
+
+  if (Array.isArray(user.allowedTabs)) {
+    return user.allowedTabs.includes(tabId as AppTabId);
+  }
+
+  // Unrestricted legacy default behavior by role
+  if (user.role === 'admin') return true;
+
+  if (tabId === 'submittal-tracker') return false;
+  if (tabId === 'executed-works') return user.canAccessExecutedWorks !== false;
+  if (tabId === 'site-deliverables') return true;
+  return true;
+}
+
+/**
  * Checks whether a user is allowed to access the "الأعمال المنفذة بالموقع" tab.
  */
 export function canAccessExecutedWorksTab(user: UserProfile | null | undefined): boolean {
   if (!user) return false;
-  if (user.role === 'admin' || isSuperAdminEmail(user.email)) return true;
-  return user.canAccessExecutedWorks !== false;
+  return canAccessTab(user, 'executed-works');
 }
 
 /**
  * Checks whether a user is allowed to access the "تسليمات الموقع" tab.
- * Enabled for all active authenticated user emails.
  */
 export function canAccessSiteDeliverablesTab(user: UserProfile | null | undefined): boolean {
   if (!user) return false;
-  return user.status !== 'disabled';
+  return canAccessTab(user, 'site-deliverables');
+}
+
+/**
+ * Picks the best default landing tab for a user based on their role, accessMode, and allowedTabs.
+ */
+export function getDefaultLandingTab(user: UserProfile | null | undefined): string {
+  if (!user) return 'profile';
+  const priorityOrder: AppTabId[] =
+    user.role === 'admin'
+      ? [
+          'dashboard',
+          'reports',
+          'excel-logs',
+          'submittal-tracker',
+          'site-deliverables',
+          'executed-works',
+          'issues',
+          'tasks',
+          'export-center',
+          'personal-notes',
+          'my-expenses',
+          'projects',
+          'users'
+        ]
+      : [
+          'daily-report',
+          'reports',
+          'excel-logs',
+          'executed-works',
+          'site-deliverables',
+          'my-submissions',
+          'submittal-tracker',
+          'my-tasks',
+          'report-issue',
+          'personal-notes',
+          'my-expenses'
+        ];
+
+  for (const tabId of priorityOrder) {
+    if (canAccessTab(user, tabId)) {
+      return tabId;
+    }
+  }
+  return 'profile';
 }

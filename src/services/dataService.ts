@@ -43,6 +43,7 @@ import {
   SiteDeliverable,
   SiteDeliverableStatus,
   PersonalNote,
+  PersonalExpense,
   AppBrandingSettings,
   ActivityLogEntry,
   ActivityEntityType,
@@ -148,6 +149,7 @@ import * as usersDomain from './data/users';
 import * as notificationsDomain from './data/notifications';
 import * as deliverablesDomain from './data/deliverables';
 import * as excelLogsDomain from './data/excelLogs';
+import * as expensesDomain from './data/expenses';
 import {
   clearFreshDeviceLogin,
   clearLocalDeviceSessionNonce,
@@ -337,6 +339,7 @@ class DataService {
     localStorage.removeItem(STORAGE_KEYS.USERS);
     localStorage.removeItem(STORAGE_KEYS.NOTIFICATIONS);
     localStorage.removeItem(STORAGE_KEYS.PERSONAL_NOTES);
+    safeStorage.removeItem(STORAGE_KEYS.PERSONAL_EXPENSES);
     localStorage.removeItem(STORAGE_KEYS.ACTIVITY_LOGS);
     localStorage.removeItem(STORAGE_KEYS.EXCEL_LOGS);
     this.notify();
@@ -1049,6 +1052,52 @@ class DataService {
         'core'
       );
 
+      // 11. Personal Expenses sync (owner sees own expenses; admin sees all, bounded to 200)
+      if (isAdmin) {
+        this.subscribeSnapshotWithFallback(
+          query(collection(db, 'expenses'), orderBy('expenseDate', 'desc'), limit(200)),
+          query(collection(db, 'expenses'), limit(200)),
+          (snap) => {
+            const list = snap.docs
+              .map((d) => ({ ...(d.data() as PersonalExpense), id: d.id }))
+              .sort((a, b) => {
+                const dateCmp = (b.expenseDate || '').localeCompare(a.expenseDate || '');
+                return dateCmp !== 0 ? dateCmp : (b.createdAt || '').localeCompare(a.createdAt || '');
+              });
+            safeStorage.setJson(STORAGE_KEYS.PERSONAL_EXPENSES, list);
+            this.notify();
+          },
+          'expenses',
+          'core'
+        );
+      } else {
+        this.subscribeSnapshotWithFallback(
+          query(
+            collection(db, 'expenses'),
+            where('userId', '==', user.id),
+            orderBy('expenseDate', 'desc'),
+            limit(200)
+          ),
+          query(
+            collection(db, 'expenses'),
+            where('userId', '==', user.id),
+            limit(200)
+          ),
+          (snap) => {
+            const list = snap.docs
+              .map((d) => ({ ...(d.data() as PersonalExpense), id: d.id }))
+              .sort((a, b) => {
+                const dateCmp = (b.expenseDate || '').localeCompare(a.expenseDate || '');
+                return dateCmp !== 0 ? dateCmp : (b.createdAt || '').localeCompare(a.createdAt || '');
+              });
+            safeStorage.setJson(STORAGE_KEYS.PERSONAL_EXPENSES, list);
+            this.notify();
+          },
+          'expenses',
+          'core'
+        );
+      }
+
       // Schedule a single throttled (6h) 48-hour auto-cleanup sweep using live user scope
       startFirebaseDeliverablesAutoCleanupScheduler(
         () => {
@@ -1398,6 +1447,117 @@ class DataService {
     }
 
     return addedCount;
+  }
+
+  /**
+   * Loads latest and all older daily reports from Firestore so the Submittal Tracker
+   * has complete cross-report visibility of every submitted and received status code.
+   */
+  public async syncAllReportsForTracker(options?: {
+    forceRefreshLatest?: boolean;
+    maxPages?: number;
+  }): Promise<{ loadedNew: number; totalReports: number; quotaLimited: boolean }> {
+    const user = this.getCurrentUser();
+    if (!user) {
+      return { loadedNew: 0, totalReports: this.getReports().length, quotaLimited: false };
+    }
+    if (isFirestoreQuotaExhausted()) {
+      return { loadedNew: 0, totalReports: this.getReports().length, quotaLimited: true };
+    }
+
+    let loadedNew = 0;
+    const maxPages = Math.max(1, Math.min(20, options?.maxPages ?? 10));
+
+    if (options?.forceRefreshLatest) {
+      const allProjAccess = hasAllProjectsAccess(user);
+      const assigned = normalizeAssignedProjectsList(user.assignedProjects);
+      const latestDocs: Array<{ id: string; createdAt?: string }> = [];
+
+      try {
+        if (allProjAccess) {
+          const snap = await getDocs(
+            query(collection(db, 'reports'), orderBy('createdAt', 'desc'), limit(60))
+          );
+          snap.docs.forEach((d) => {
+            latestDocs.push({ ...(d.data() as { createdAt?: string }), id: d.id });
+          });
+        } else if (assigned.length > 0) {
+          const batches = chunkArray(assigned, 30);
+          for (const batchIds of batches) {
+            const snap = await getDocs(
+              query(
+                collection(db, 'reports'),
+                where('projectId', 'in', batchIds),
+                orderBy('createdAt', 'desc'),
+                limit(60)
+              )
+            );
+            snap.docs.forEach((d) => {
+              latestDocs.push({ ...(d.data() as { createdAt?: string }), id: d.id });
+            });
+          }
+        }
+      } catch (error) {
+        const code = getFirestoreErrorCode(error);
+        if (code === 'resource-exhausted') {
+          markFirestoreQuotaExhausted();
+          return { loadedNew: 0, totalReports: this.getReports().length, quotaLimited: true };
+        }
+      }
+
+      if (latestDocs.length > 0) {
+        let existingItems: Array<{ id: string; createdAt?: string }> = [];
+        try {
+          const raw = localStorage.getItem(STORAGE_KEYS.REPORTS);
+          existingItems = raw ? JSON.parse(raw) : [];
+        } catch {
+          existingItems = [];
+        }
+
+        const byId = new Map<string, { id: string; createdAt?: string }>();
+        existingItems.forEach((item) => {
+          if (item?.id) byId.set(item.id, item);
+        });
+
+        let olderMap = this.olderLoadedByCollection.get('reports');
+        if (!olderMap) {
+          olderMap = new Map<string, unknown>();
+          this.olderLoadedByCollection.set('reports', olderMap);
+        }
+
+        latestDocs.forEach((docItem) => {
+          if (!docItem.id) return;
+          if (!byId.has(docItem.id)) {
+            loadedNew += 1;
+          }
+          byId.set(docItem.id, docItem);
+          if (olderMap!.has(docItem.id)) {
+            olderMap!.set(docItem.id, docItem);
+          }
+        });
+
+        const merged = Array.from(byId.values()).sort((a, b) =>
+          (b.createdAt || '').localeCompare(a.createdAt || '')
+        );
+        safeStorage.setJson(STORAGE_KEYS.REPORTS, merged);
+        this.notify();
+      }
+    }
+
+    for (let page = 0; page < maxPages; page += 1) {
+      if (isFirestoreQuotaExhausted()) {
+        return { loadedNew, totalReports: this.getReports().length, quotaLimited: true };
+      }
+      const added = await this.loadOlderCollectionItems('reports', 50);
+      loadedNew += added;
+      if (added === 0) break;
+    }
+
+    return {
+      loadedNew,
+      totalReports: this.getReports().length,
+      quotaLimited: isFirestoreQuotaExhausted()
+    };
   }
 
   public stopRealtimeSync() {
@@ -3159,8 +3319,17 @@ class DataService {
       });
     }
 
-    reports[idx] = { ...updatedReport, id: savedReportId };
+    const finalUpdatedReport: DailyReport = { ...updatedReport, id: savedReportId };
+    reports[idx] = finalUpdatedReport;
     localStorage.setItem(STORAGE_KEYS.REPORTS, JSON.stringify(reports));
+
+    const olderReportsMap = this.olderLoadedByCollection.get('reports');
+    if (olderReportsMap && (olderReportsMap.has(reportId) || olderReportsMap.has(savedReportId))) {
+      if (savedReportId !== reportId) {
+        olderReportsMap.delete(reportId);
+      }
+      olderReportsMap.set(savedReportId, finalUpdatedReport);
+    }
 
     const activeUser = this.getCurrentUser();
     this.addNotification({
@@ -4056,6 +4225,7 @@ class DataService {
       sanitizedUpdates.allProjects = true;
       sanitizedUpdates.canAccessExecutedWorks = true;
       sanitizedUpdates.canAccessSiteDeliverables = true;
+      sanitizedUpdates.allowedTabs = undefined;
     }
 
     const normalizedBefore = normalizeUserProfile(target, userId, target.email);
@@ -5213,6 +5383,337 @@ class DataService {
     );
 
     return toDelete.length;
+  }
+
+  // --- Personal Expenses (مصاريفي) ---
+  public getPersonalExpenses(user?: UserProfile | null): PersonalExpense[] {
+    const all = expensesDomain.getPersonalExpenses();
+    const active = user ?? this.getCurrentUser();
+    if (!active) return [];
+    if (active.role === 'admin' || isSuperAdminEmail(active.email)) {
+      return all;
+    }
+    return all.filter((e) => e.userId === active.id);
+  }
+
+  public async addPersonalExpense(
+    payload: {
+      expenseDate: string;
+      description: string;
+      amount: number;
+      receiptFile?: PreparedReportAttachment | null;
+    },
+    onProgress?: (percent: number) => void
+  ): Promise<PersonalExpense> {
+    assertFirestoreWriteAvailable();
+    const activeUser = this.getCurrentUser();
+    const uid = auth.currentUser?.uid || activeUser?.id;
+    if (!activeUser || !uid) {
+      throw new Error('يرجى تسجيل الدخول أولاً.');
+    }
+    if (!canUserEdit(activeUser)) {
+      throw new Error('حسابك في وضع القراءة فقط (VIEW) ولا يسمح بإضافة مصاريف.');
+    }
+
+    const cleanDescription = payload.description.trim().slice(0, 300);
+    if (!cleanDescription) {
+      throw new Error('يرجى كتابة بيان المصروف.');
+    }
+    const cleanAmount = Math.round(Number(payload.amount) * 100) / 100;
+    if (!Number.isFinite(cleanAmount) || cleanAmount <= 0 || cleanAmount > 10000000) {
+      throw new Error('يرجى إدخال مبلغ صحيح أكبر من صفر.');
+    }
+    const validDate = /^\d{4}-\d{2}-\d{2}$/.test(payload.expenseDate)
+      ? payload.expenseDate
+      : getTodayDateStr();
+
+    const now = new Date().toISOString();
+    const id = `exp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+
+    let receiptMeta: ReportAttachment | undefined;
+    let receiptChunks: string[] = [];
+    if (payload.receiptFile) {
+      receiptChunks = splitBase64IntoChunks(
+        payload.receiptFile.base64,
+        REPORT_ATTACHMENT_CHUNK_SIZE_CHARS
+      );
+      if (receiptChunks.length === 0 || receiptChunks.length > 20) {
+        throw new Error('حجم ملف الفاتورة يتجاوز الحد المسموح به (5 ميجابايت).');
+      }
+      receiptMeta = {
+        id: payload.receiptFile.attachmentId,
+        name: payload.receiptFile.name.slice(0, 260),
+        url: '',
+        size: payload.receiptFile.size,
+        type: payload.receiptFile.type,
+        chunkCount: receiptChunks.length,
+        storageMode: 'firestore_chunks',
+        uploadedAt: now
+      };
+    }
+
+    const expense: PersonalExpense = stripUndefined({
+      id,
+      userId: uid,
+      userName: (activeUser.displayName || activeUser.email || 'مستخدم').trim().slice(0, 150),
+      expenseDate: validDate,
+      description: cleanDescription,
+      amount: cleanAmount,
+      receipt: receiptMeta,
+      isSettled: false,
+      createdAt: now,
+      updatedAt: now
+    });
+
+    onProgress?.(10);
+
+    try {
+      await setDoc(doc(db, 'expenses', id), expense);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, `expenses/${id}`);
+      throw error;
+    }
+
+    if (payload.receiptFile && receiptChunks.length > 0) {
+      let writtenChunkIds: string[] = [];
+      try {
+        writtenChunkIds = await expensesDomain.uploadExpenseReceiptChunks(
+          id,
+          payload.receiptFile,
+          receiptChunks,
+          onProgress
+        );
+      } catch (error) {
+        if (writtenChunkIds.length > 0) {
+          await expensesDomain.deleteExpenseChunksByIds(id, writtenChunkIds);
+        }
+        await deleteDoc(doc(db, 'expenses', id)).catch(() => undefined);
+        handleFirestoreError(error, OperationType.CREATE, `expenses/${id}/chunks`);
+        throw error;
+      }
+    }
+
+    onProgress?.(100);
+
+    const list = expensesDomain.getPersonalExpenses();
+    list.unshift(expense);
+    list.sort((a, b) => {
+      const dateCmp = (b.expenseDate || '').localeCompare(a.expenseDate || '');
+      return dateCmp !== 0 ? dateCmp : (b.createdAt || '').localeCompare(a.createdAt || '');
+    });
+    safeStorage.setJson(STORAGE_KEYS.PERSONAL_EXPENSES, list);
+    this.notify();
+
+    return expense;
+  }
+
+  public async updatePersonalExpense(
+    expenseId: string,
+    updates: {
+      expenseDate: string;
+      description: string;
+      amount: number;
+      newReceiptFile?: PreparedReportAttachment | null;
+      removeReceipt?: boolean;
+    },
+    onProgress?: (percent: number) => void
+  ): Promise<void> {
+    assertFirestoreWriteAvailable();
+    const activeUser = this.getCurrentUser();
+    if (!activeUser || !canUserEdit(activeUser)) {
+      throw new Error('لا تملك صلاحية تعديل هذا المصروف.');
+    }
+
+    const list = expensesDomain.getPersonalExpenses();
+    const idx = list.findIndex((e) => e.id === expenseId);
+    if (idx === -1) return;
+    const existing = list[idx];
+
+    const isAdmin = activeUser.role === 'admin' || isSuperAdminEmail(activeUser.email);
+    if (!isAdmin && existing.isSettled) {
+      throw new Error('تمت تسوية هذا المصروف ولا يمكن تعديله.');
+    }
+
+    const cleanDescription = updates.description.trim().slice(0, 300);
+    if (!cleanDescription) {
+      throw new Error('يرجى كتابة بيان المصروف.');
+    }
+    const cleanAmount = Math.round(Number(updates.amount) * 100) / 100;
+    if (!Number.isFinite(cleanAmount) || cleanAmount <= 0 || cleanAmount > 10000000) {
+      throw new Error('يرجى إدخال مبلغ صحيح أكبر من صفر.');
+    }
+    const validDate = /^\d{4}-\d{2}-\d{2}$/.test(updates.expenseDate)
+      ? updates.expenseDate
+      : existing.expenseDate;
+    const now = new Date().toISOString();
+
+    let nextReceipt: ReportAttachment | undefined = existing.receipt;
+    let uploadedChunkIds: string[] = [];
+
+    if (updates.newReceiptFile) {
+      const chunks = splitBase64IntoChunks(
+        updates.newReceiptFile.base64,
+        REPORT_ATTACHMENT_CHUNK_SIZE_CHARS
+      );
+      if (chunks.length === 0 || chunks.length > 20) {
+        throw new Error('حجم ملف الفاتورة يتجاوز الحد المسموح به (5 ميجابايت).');
+      }
+      onProgress?.(10);
+      try {
+        uploadedChunkIds = await expensesDomain.uploadExpenseReceiptChunks(
+          expenseId,
+          updates.newReceiptFile,
+          chunks,
+          onProgress
+        );
+      } catch (error) {
+        if (uploadedChunkIds.length > 0) {
+          await expensesDomain.deleteExpenseChunksByIds(expenseId, uploadedChunkIds);
+        }
+        handleFirestoreError(error, OperationType.CREATE, `expenses/${expenseId}/chunks`);
+        throw error;
+      }
+
+      nextReceipt = {
+        id: updates.newReceiptFile.attachmentId,
+        name: updates.newReceiptFile.name.slice(0, 260),
+        url: '',
+        size: updates.newReceiptFile.size,
+        type: updates.newReceiptFile.type,
+        chunkCount: chunks.length,
+        storageMode: 'firestore_chunks',
+        uploadedAt: now
+      };
+    } else if (updates.removeReceipt) {
+      nextReceipt = undefined;
+    }
+
+    const firestorePatch: Record<string, unknown> = {
+      expenseDate: validDate,
+      description: cleanDescription,
+      amount: cleanAmount,
+      updatedAt: now
+    };
+    if (updates.newReceiptFile && nextReceipt) {
+      firestorePatch.receipt = nextReceipt;
+    } else if (updates.removeReceipt) {
+      firestorePatch.receipt = deleteField();
+    }
+
+    try {
+      await updateDoc(doc(db, 'expenses', expenseId), firestorePatch);
+    } catch (error) {
+      if (uploadedChunkIds.length > 0) {
+        await expensesDomain.deleteExpenseChunksByIds(expenseId, uploadedChunkIds);
+      }
+      handleFirestoreError(error, OperationType.UPDATE, `expenses/${expenseId}`);
+      throw error;
+    }
+
+    if ((updates.newReceiptFile || updates.removeReceipt) && existing.receipt?.id) {
+      void expensesDomain.deleteExpenseReceiptChunks(
+        expenseId,
+        existing.receipt.id,
+        existing.receipt.chunkCount
+      );
+    }
+
+    onProgress?.(100);
+
+    list[idx] = stripUndefined({
+      ...existing,
+      expenseDate: validDate,
+      description: cleanDescription,
+      amount: cleanAmount,
+      receipt: nextReceipt,
+      updatedAt: now
+    });
+    list.sort((a, b) => {
+      const dateCmp = (b.expenseDate || '').localeCompare(a.expenseDate || '');
+      return dateCmp !== 0 ? dateCmp : (b.createdAt || '').localeCompare(a.createdAt || '');
+    });
+    safeStorage.setJson(STORAGE_KEYS.PERSONAL_EXPENSES, list);
+    this.notify();
+  }
+
+  public async togglePersonalExpenseSettled(expenseId: string): Promise<void> {
+    assertFirestoreWriteAvailable();
+    const activeUser = this.getCurrentUser();
+    const isAdmin =
+      activeUser && (activeUser.role === 'admin' || isSuperAdminEmail(activeUser.email));
+    if (!isAdmin || !canUserEdit(activeUser)) {
+      throw new Error('فقط مسؤول النظام (EDIT) يمكنه تحديث حالة التسوية.');
+    }
+
+    const list = expensesDomain.getPersonalExpenses();
+    const idx = list.findIndex((e) => e.id === expenseId);
+    if (idx === -1) return;
+
+    const now = new Date().toISOString();
+    const nextSettled = !list[idx].isSettled;
+    const patch: Record<string, unknown> = {
+      isSettled: nextSettled,
+      settledAt: nextSettled ? now : deleteField(),
+      updatedAt: now
+    };
+
+    try {
+      await updateDoc(doc(db, 'expenses', expenseId), patch);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `expenses/${expenseId}`);
+      throw error;
+    }
+
+    list[idx] = stripUndefined({
+      ...list[idx],
+      isSettled: nextSettled,
+      settledAt: nextSettled ? now : undefined,
+      updatedAt: now
+    });
+    safeStorage.setJson(STORAGE_KEYS.PERSONAL_EXPENSES, list);
+    this.notify();
+  }
+
+  public async deletePersonalExpense(expenseId: string): Promise<void> {
+    assertFirestoreWriteAvailable();
+    const activeUser = this.getCurrentUser();
+    if (!activeUser || !canUserEdit(activeUser)) {
+      throw new Error('لا تملك صلاحية حذف هذا المصروف.');
+    }
+
+    const list = expensesDomain.getPersonalExpenses();
+    const target = list.find((e) => e.id === expenseId);
+    const isAdmin = activeUser.role === 'admin' || isSuperAdminEmail(activeUser.email);
+    if (target && !isAdmin && target.isSettled) {
+      throw new Error('تمت تسوية هذا المصروف ولا يمكن حذفه.');
+    }
+
+    // Delete receipt chunks FIRST while parent doc still exists (required by chunk security rules)
+    if (target?.receipt?.id) {
+      await expensesDomain.deleteExpenseReceiptChunks(
+        expenseId,
+        target.receipt.id,
+        target.receipt.chunkCount
+      );
+    }
+
+    try {
+      await deleteDoc(doc(db, 'expenses', expenseId));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `expenses/${expenseId}`);
+      throw error;
+    }
+
+    const remaining = list.filter((e) => e.id !== expenseId);
+    safeStorage.setJson(STORAGE_KEYS.PERSONAL_EXPENSES, remaining);
+    this.notify();
+  }
+
+  public async fetchExpenseReceiptUrl(
+    expenseId: string,
+    receipt: ReportAttachment
+  ): Promise<string> {
+    return expensesDomain.fetchExpenseReceiptUrl(expenseId, receipt);
   }
 
   // --- Settings (Stalled days, Cutoff) ---

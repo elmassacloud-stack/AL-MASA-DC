@@ -1,7 +1,8 @@
-import { UserProfile, UserRole, UserAccessMode } from '../../types';
+import { AppTabId, UserProfile, UserRole, UserAccessMode } from '../../types';
 import { isSuperAdminEmail } from '../../config';
 import { stripUndefined } from '../firebase';
 import { normalizeNotificationPreferences } from '../../utils/notificationPreferences';
+import { normalizeAllowedTabs } from '../../utils/accessControl';
 
 export { stripUndefined };
 
@@ -164,6 +165,7 @@ export const STORAGE_KEYS = {
   USERS: 'dc_users_v2',
   NOTIFICATIONS: 'dc_notifications_v2',
   PERSONAL_NOTES: 'dc_personal_notes_v2',
+  PERSONAL_EXPENSES: 'dc_personal_expenses_v1',
   ACTIVITY_LOGS: 'dc_activity_logs_v2',
   EXCEL_LOGS: 'dc_shared_excel_logs_v2',
   CURRENT_USER: 'dc_active_user_v2',
@@ -205,6 +207,17 @@ export function normalizeUserProfile(
     : raw.accessMode === 'view'
       ? 'view'
       : 'edit';
+  const normalizedTabs = isSuperAdminEmail(email)
+    ? undefined
+    : normalizeAllowedTabs(raw.allowedTabs);
+  const resolvedExecutedWorks =
+    role === 'admin'
+      ? normalizedTabs
+        ? normalizedTabs.includes('executed-works')
+        : true
+      : normalizedTabs
+        ? normalizedTabs.includes('executed-works')
+        : raw.canAccessExecutedWorks !== false;
   const now = new Date().toISOString();
   return stripUndefined({
     id: docId,
@@ -214,8 +227,9 @@ export function normalizeUserProfile(
     role,
     accessMode,
     allProjects: role === 'admin' ? true : raw.allProjects === true,
-    canAccessExecutedWorks: role === 'admin' ? true : raw.canAccessExecutedWorks !== false,
+    canAccessExecutedWorks: resolvedExecutedWorks,
     canAccessSiteDeliverables: true,
+    allowedTabs: normalizedTabs,
     assignedProjects: normalizeAssignedProjectsList(raw.assignedProjects),
     status: raw.status === 'disabled' ? 'disabled' : 'active',
     phone: raw.phone ? String(raw.phone).trim().slice(0, 40) : undefined,
@@ -249,6 +263,7 @@ export interface CreateUserPayload {
   allProjects: boolean;
   canAccessExecutedWorks: boolean;
   canAccessSiteDeliverables: boolean;
+  allowedTabs?: AppTabId[];
   assignedProjects: string[];
   phone?: string;
 }
