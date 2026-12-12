@@ -64,6 +64,9 @@ const ExportCenterView = lazy(() =>
 const AdminExcelLogsView = lazy(() =>
   import('./components/admin/AdminExcelLogsView').then((m) => ({ default: m.AdminExcelLogsView }))
 );
+const ProjectReviewsView = lazy(() =>
+  import('./components/common/ProjectReviewsView').then((m) => ({ default: m.ProjectReviewsView }))
+);
 
 import { dataService } from './services/dataService';
 import {
@@ -98,7 +101,9 @@ import {
   BoqWorkItem,
   SiteDeliverable,
   PersonalNote,
-  PersonalExpense
+  PersonalExpense,
+  ProjectReviewItem,
+  ReviewOnlyProject
 } from './types';
 import { getTodayDateStr } from './seedData';
 
@@ -164,6 +169,12 @@ export default function App() {
   );
   const [personalExpenses, setPersonalExpenses] = useState<PersonalExpense[]>(() =>
     dataService.getPersonalExpenses()
+  );
+  const [reviewProjects, setReviewProjects] = useState<ReviewOnlyProject[]>(() =>
+    dataService.getReviewProjects()
+  );
+  const [projectReviews, setProjectReviews] = useState<ProjectReviewItem[]>(() =>
+    dataService.getProjectReviews()
   );
   const [stalledDays, setStalledDays] = useState<number>(() =>
     dataService.getStalledDaysThreshold()
@@ -328,6 +339,8 @@ export default function App() {
       setNotifications(dataService.getNotifications(activeUser));
       setPersonalNotes(dataService.getPersonalNotes(activeUser?.id));
       setPersonalExpenses(dataService.getPersonalExpenses(activeUser));
+      setReviewProjects(dataService.getReviewProjects());
+      setProjectReviews(dataService.getProjectReviews());
       setStalledDays(dataService.getStalledDaysThreshold());
       setCutoffHour(dataService.getCutoffHour());
       setBrandColor(dataService.getBrandColor());
@@ -613,6 +626,7 @@ export default function App() {
     'executed-works': 'الأعمال المنفذة',
     'submittal-tracker': 'تتبع التقديمات',
     'excel-logs': 'شيت اللوج',
+    'project-reviews': 'المراجعة والتقارير',
     issues: 'المشكلات',
     tasks: 'المهام',
     projects: 'إدارة المشاريع',
@@ -1010,6 +1024,7 @@ export default function App() {
                 <AdminUsersView
                   users={users}
                   projects={projects}
+                  reviewProjects={reviewProjects}
                   currentUser={currentUser}
                 />
               )}
@@ -1022,6 +1037,17 @@ export default function App() {
                 />
               )}
             </>
+          )}
+
+          {/* SHARED TOP-LEVEL REVIEWS & REPORTS WORKSPACE (MULTI-PROJECT + REVIEW-ONLY PROJECTS) */}
+          {activeTab === 'project-reviews' && canAccessTab(currentUser, 'project-reviews') && (
+            <ProjectReviewsView
+              currentUser={currentUser}
+              projects={projects}
+              reviewProjects={reviewProjects}
+              reviewItems={projectReviews}
+              users={users}
+            />
           )}
 
           {/* SHARED PRIVATE PERSONAL NOTES SCREEN (FOR EVERY USER WITH ACCESS) */}

@@ -23,9 +23,10 @@ import {
   FileUp,
   SlidersHorizontal,
   FolderKanban,
-  LayoutGrid
+  LayoutGrid,
+  ClipboardCheck
 } from 'lucide-react';
-import { AppTabId, UserProfile, Project, UserRole, UserAccessMode } from '../../types';
+import { AppTabId, UserProfile, Project, ReviewOnlyProject, UserRole, UserAccessMode } from '../../types';
 import { dataService, formatFirestoreError } from '../../services/dataService';
 import { translateFirebaseAuthError } from '../../services/firebase';
 import { isSuperAdminEmail } from '../../config';
@@ -268,12 +269,14 @@ const TabPermissionsPicker: React.FC<TabPermissionsPickerProps> = ({
 interface Props {
   users: UserProfile[];
   projects: Project[];
+  reviewProjects: ReviewOnlyProject[];
   currentUser: UserProfile;
 }
 
 export const AdminUsersView: React.FC<Props> = ({
   users,
   projects,
+  reviewProjects,
   currentUser
 }) => {
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -299,6 +302,8 @@ export const AdminUsersView: React.FC<Props> = ({
   const [assignedProjects, setAssignedProjects] = useState<string[]>(
     projects[0]?.id ? [projects[0].id] : []
   );
+  const [reviewAllProjects, setReviewAllProjects] = useState<boolean>(false);
+  const [reviewAssignedProjects, setReviewAssignedProjects] = useState<string[]>([]);
   const [phone, setPhone] = useState<string>('');
   const [createError, setCreateError] = useState<string | null>(null);
   const [isSubmittingCreate, setIsSubmittingCreate] = useState<boolean>(false);
@@ -306,6 +311,24 @@ export const AdminUsersView: React.FC<Props> = ({
   // Edit user state
   const [editError, setEditError] = useState<string | null>(null);
   const [isSubmittingEdit, setIsSubmittingEdit] = useState<boolean>(false);
+
+  const allReviewSelectableProjects = React.useMemo(
+    () => [
+      ...projects.map((p) => ({
+        id: p.id,
+        name: p.name,
+        code: p.code,
+        isReviewOnly: false as const
+      })),
+      ...reviewProjects.map((p) => ({
+        id: p.id,
+        name: p.name,
+        code: p.code,
+        isReviewOnly: true as const
+      }))
+    ],
+    [projects, reviewProjects]
+  );
 
   const showToast = (msg: string) => {
     setActionFeedback(msg);
@@ -325,6 +348,8 @@ export const AdminUsersView: React.FC<Props> = ({
     setRestrictCreateTabs(false);
     setCreateAllowedTabs([]);
     setAssignedProjects(projects[0]?.id ? [projects[0].id] : []);
+    setReviewAllProjects(false);
+    setReviewAssignedProjects([]);
     setPhone('');
     setCreateError(null);
   };
@@ -389,6 +414,9 @@ export const AdminUsersView: React.FC<Props> = ({
         canAccessSiteDeliverables: true,
         allowedTabs: resolvedAllowedTabs,
         assignedProjects: role === 'admin' || allProjects ? projects.map((p) => p.id) : assignedProjects,
+        reviewAllProjects: role === 'admin' ? true : reviewAllProjects,
+        reviewAssignedProjects:
+          role === 'admin' || reviewAllProjects ? [] : reviewAssignedProjects,
         phone: phone.trim()
       });
 
@@ -463,6 +491,14 @@ export const AdminUsersView: React.FC<Props> = ({
         canAccessSiteDeliverables: true,
         allowedTabs: resolvedAllowedTabs,
         assignedProjects: isAll ? projects.map((p) => p.id) : editingUser.assignedProjects,
+        reviewAllProjects:
+          editingUser.role === 'admin' || isSuperTarget
+            ? true
+            : Boolean(editingUser.reviewAllProjects),
+        reviewAssignedProjects:
+          editingUser.role === 'admin' || isSuperTarget || editingUser.reviewAllProjects
+            ? []
+            : editingUser.reviewAssignedProjects || [],
         phone: (editingUser.phone || '').trim() || undefined
       });
       setEditingUser(null);
@@ -531,6 +567,21 @@ export const AdminUsersView: React.FC<Props> = ({
       ? current.filter((id) => id !== projId)
       : [...current, projId];
     setEditingUser({ ...editingUser, assignedProjects: updated });
+  };
+
+  const toggleReviewProjectInCreate = (projId: string) => {
+    setReviewAssignedProjects((prev) =>
+      prev.includes(projId) ? prev.filter((id) => id !== projId) : [...prev, projId]
+    );
+  };
+
+  const toggleReviewProjectInEdit = (projId: string) => {
+    if (!editingUser) return;
+    const current = editingUser.reviewAssignedProjects || [];
+    const updated = current.includes(projId)
+      ? current.filter((id) => id !== projId)
+      : [...current, projId];
+    setEditingUser({ ...editingUser, reviewAssignedProjects: updated });
   };
 
   const filteredUsers = users.filter((u) => {
@@ -785,6 +836,45 @@ export const AdminUsersView: React.FC<Props> = ({
                       ))
                     )}
                   </div>
+                </div>
+
+                {/* Independent Review Projects Indicator */}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-slate-600 dark:text-slate-400 font-medium flex items-center gap-1">
+                      <ClipboardCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                      <span>مشاريع المراجعة والتقارير:</span>
+                    </span>
+                    {user.role === 'admin' || isSuper || user.reviewAllProjects ? (
+                      <span className="text-[11px] px-2 py-0.5 rounded-md font-bold bg-teal-50 dark:bg-teal-950/70 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
+                        كل المشاريع
+                      </span>
+                    ) : (user.reviewAssignedProjects || []).length === 0 ? (
+                      <span className="text-[11px] text-slate-400 dark:text-slate-500 font-semibold">
+                        غير مخصص
+                      </span>
+                    ) : (
+                      <span className="text-[11px] px-2 py-0.5 rounded-md font-bold bg-teal-50 dark:bg-teal-950/70 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 font-mono">
+                        {(user.reviewAssignedProjects || []).length} مشروع
+                      </span>
+                    )}
+                  </div>
+                  {!(user.role === 'admin' || isSuper || user.reviewAllProjects) &&
+                    (user.reviewAssignedProjects || []).length > 0 && (
+                      <div className="flex flex-wrap gap-1 pt-0.5">
+                        {allReviewSelectableProjects
+                          .filter((p) => (user.reviewAssignedProjects || []).includes(p.id))
+                          .map((p) => (
+                            <span
+                              key={p.id}
+                              className="text-[10.5px] px-2 py-0.5 rounded-md bg-teal-50/70 dark:bg-teal-950/40 text-teal-800 dark:text-teal-200 border border-teal-200/80 dark:border-teal-800/80 font-semibold"
+                            >
+                              {p.name}
+                              {p.isReviewOnly ? ' • مراجعة' : ''}
+                            </span>
+                          ))}
+                      </div>
+                    )}
                 </div>
 
                 {/* Tab Permissions Indicator */}
@@ -1220,6 +1310,118 @@ export const AdminUsersView: React.FC<Props> = ({
                       })}
                     </div>
                   )}
+
+                  {/* Independent Review & Reports Projects Access */}
+                  <div className="p-3.5 rounded-xl bg-teal-50/60 dark:bg-teal-950/25 border border-teal-200/90 dark:border-teal-800/80 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-teal-900 dark:text-teal-200 text-xs flex items-center gap-1.5">
+                        <ClipboardCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                        <span>مشاريع تبويب «المراجعة والتقارير» (قائمة مستقلة)</span>
+                      </span>
+                      {!editingUser.reviewAllProjects && (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditingUser({
+                                ...editingUser,
+                                reviewAssignedProjects: editingUser.allProjects
+                                  ? projects.map((p) => p.id)
+                                  : [...(editingUser.assignedProjects || [])]
+                              })
+                            }
+                            className="px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-white dark:bg-slate-800 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-700 hover:bg-teal-100/70 cursor-pointer"
+                          >
+                            نسخ مشاريع الموقع
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditingUser({
+                                ...editingUser,
+                                reviewAssignedProjects: allReviewSelectableProjects.map((p) => p.id)
+                              })
+                            }
+                            className="px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 cursor-pointer"
+                          >
+                            الكل
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditingUser({ ...editingUser, reviewAssignedProjects: [] })
+                            }
+                            className="px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-white dark:bg-slate-800 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800 hover:bg-rose-50 cursor-pointer"
+                          >
+                            مسح
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    <label className="flex items-center gap-2.5 p-2.5 rounded-lg bg-white/80 dark:bg-slate-900/70 border border-teal-200/80 dark:border-teal-800/70 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(editingUser.reviewAllProjects)}
+                        onChange={(e) =>
+                          setEditingUser({ ...editingUser, reviewAllProjects: e.target.checked })
+                        }
+                        className="w-4 h-4 rounded text-teal-600 focus:ring-teal-500"
+                      />
+                      <div>
+                        <span className="font-bold text-slate-900 dark:text-white text-xs block">
+                          كل مشاريع المراجعة والتقارير (المسجلة + الخاصة بالمراجعة)
+                        </span>
+                        <span className="text-[11px] text-slate-600 dark:text-slate-400">
+                          صلاحية مستقلة لا تؤثر على مشاريع التقرير اليومي أو التبويبات الأخرى
+                        </span>
+                      </div>
+                    </label>
+
+                    {!editingUser.reviewAllProjects && (
+                      <div className="space-y-1.5 max-h-48 overflow-y-auto p-1">
+                        {allReviewSelectableProjects.length === 0 ? (
+                          <p className="text-xs text-slate-500">لا توجد مشاريع متاحة حالياً.</p>
+                        ) : (
+                          allReviewSelectableProjects.map((p) => {
+                            const isChecked = (editingUser.reviewAssignedProjects || []).includes(p.id);
+                            return (
+                              <label
+                                key={p.id}
+                                className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-teal-400 cursor-pointer"
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <input
+                                    type="checkbox"
+                                    checked={isChecked}
+                                    onChange={() => toggleReviewProjectInEdit(p.id)}
+                                    className="w-4 h-4 rounded-md text-teal-600 focus:ring-teal-500 shrink-0"
+                                  />
+                                  <div className="min-w-0">
+                                    <span className="font-bold text-slate-800 dark:text-slate-200 block text-xs truncate">
+                                      {p.name}
+                                    </span>
+                                    <span className="text-[10.5px] text-slate-500 font-mono">
+                                      {p.code}
+                                    </span>
+                                  </div>
+                                </div>
+                                {p.isReviewOnly ? (
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-teal-100 dark:bg-teal-950 text-teal-800 dark:text-teal-300 border border-teal-200 dark:border-teal-800 shrink-0">
+                                    خاص بالمراجعة
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 shrink-0">
+                                    مشروع بالتطبيق
+                                  </span>
+                                )}
+                              </label>
+                            );
+                          })
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -1529,6 +1731,100 @@ export const AdminUsersView: React.FC<Props> = ({
                       )}
                     </div>
                   )}
+
+                  {/* Independent Review & Reports Projects Access (Create Modal) */}
+                  <div className="p-3.5 rounded-xl bg-teal-50/60 dark:bg-teal-950/25 border border-teal-200/90 dark:border-teal-800/80 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-teal-900 dark:text-teal-200 text-xs flex items-center gap-1.5">
+                        <ClipboardCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                        <span>مشاريع تبويب «المراجعة والتقارير» (قائمة مستقلة)</span>
+                      </span>
+                      {!reviewAllProjects && (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setReviewAssignedProjects(
+                                allProjects ? projects.map((p) => p.id) : [...assignedProjects]
+                              )
+                            }
+                            className="px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-white dark:bg-slate-800 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-700 hover:bg-teal-100/70 cursor-pointer"
+                          >
+                            نسخ مشاريع الموقع
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setReviewAssignedProjects(
+                                allReviewSelectableProjects.map((p) => p.id)
+                              )
+                            }
+                            className="px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 cursor-pointer"
+                          >
+                            الكل
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setReviewAssignedProjects([])}
+                            className="px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-white dark:bg-slate-800 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800 hover:bg-rose-50 cursor-pointer"
+                          >
+                            مسح
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    <label className="flex items-center gap-2.5 p-2.5 rounded-lg bg-white/80 dark:bg-slate-900/70 border border-teal-200/80 dark:border-teal-800/70 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={reviewAllProjects}
+                        onChange={(e) => setReviewAllProjects(e.target.checked)}
+                        className="w-4 h-4 rounded text-teal-600 focus:ring-teal-500"
+                      />
+                      <span className="font-bold text-slate-900 dark:text-white text-xs">
+                        كل مشاريع المراجعة والتقارير (المسجلة + الخاصة بالمراجعة)
+                      </span>
+                    </label>
+
+                    {!reviewAllProjects && (
+                      <div className="space-y-1.5 max-h-40 overflow-y-auto p-1">
+                        {allReviewSelectableProjects.length === 0 ? (
+                          <p className="text-xs text-slate-500">لا توجد مشاريع متاحة حالياً.</p>
+                        ) : (
+                          allReviewSelectableProjects.map((p) => {
+                            const isChecked = reviewAssignedProjects.includes(p.id);
+                            return (
+                              <label
+                                key={p.id}
+                                className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-teal-400 cursor-pointer"
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <input
+                                    type="checkbox"
+                                    checked={isChecked}
+                                    onChange={() => toggleReviewProjectInCreate(p.id)}
+                                    className="w-4 h-4 rounded-md text-teal-600 focus:ring-teal-500 shrink-0"
+                                  />
+                                  <span className="text-slate-800 dark:text-slate-200 font-semibold text-xs truncate">
+                                    {p.name} ({p.code})
+                                  </span>
+                                </div>
+                                {p.isReviewOnly ? (
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-teal-100 dark:bg-teal-950 text-teal-800 dark:text-teal-300 shrink-0">
+                                    خاص بالمراجعة
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 shrink-0">
+                                    مشروع بالتطبيق
+                                  </span>
+                                )}
+                              </label>
+                            );
+                          })
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 

@@ -20,6 +20,7 @@ import {
   PanelRightOpen,
   X,
   ClipboardPlus,
+  ClipboardCheck,
   History,
   FolderArchive,
   Wallet
@@ -435,7 +436,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                             </div>
                           </button>
 
-                          {/* LEVEL 3: 5 SUB-TABS FOR THIS PROJECT */}
+                          {/* LEVEL 3: SUB-TABS FOR THIS PROJECT */}
                           {isProjectExpanded && (
                             <div className="mr-2.5 pr-2.5 border-r border-slate-200 dark:border-slate-700/80 space-y-0.5 py-0.5">
                               {visibleSubTabs.map((sub) => {
@@ -492,6 +493,13 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
               )}
             </div>
             )}
+
+            {canAccessTab(currentUser, 'project-reviews') &&
+              renderMainNavButton({
+                id: 'project-reviews',
+                label: 'المراجعة والتقارير',
+                icon: ClipboardCheck
+              })}
 
             {canAccessTab(currentUser, 'issues') &&
               renderMainNavButton({
@@ -715,6 +723,13 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
               )}
             </div>
             )}
+
+            {canAccessTab(currentUser, 'project-reviews') &&
+              renderMainNavButton({
+                id: 'project-reviews',
+                label: 'المراجعة والتقارير',
+                icon: ClipboardCheck
+              })}
 
             {canAccessTab(currentUser, 'report-issue') &&
               renderMainNavButton({

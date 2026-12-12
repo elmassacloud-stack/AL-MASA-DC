@@ -78,6 +78,12 @@ export async function createUserWithAuth(
       isAdminUser || payload.allProjects
         ? ctx.getProjects().map((p) => p.id)
         : payload.assignedProjects,
+    reviewAllProjects: isAdminUser ? true : Boolean(payload.reviewAllProjects),
+    reviewAssignedProjects: isAdminUser
+      ? []
+      : Array.isArray(payload.reviewAssignedProjects)
+        ? Array.from(new Set(payload.reviewAssignedProjects.filter((id) => typeof id === 'string' && id.trim().length > 0)))
+        : [],
     status: 'active',
     phone: payload.phone?.trim() || undefined,
     createdAt: now,

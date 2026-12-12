@@ -9,6 +9,7 @@ export type AppTabId =
   | 'submittal-tracker'
   | 'my-submissions'
   | 'excel-logs'
+  | 'project-reviews'
   | 'dashboard'
   | 'issues'
   | 'report-issue'
@@ -194,6 +195,8 @@ export interface UserProfile {
   canAccessSiteDeliverables?: boolean;
   allowedTabs?: AppTabId[];
   assignedProjects: string[]; // array of project IDs
+  reviewAllProjects?: boolean; // independent full access to all projects inside Reviews & Reports tab
+  reviewAssignedProjects?: string[]; // independent list of project IDs (app + review-only) accessible in Reviews & Reports tab
   status: 'active' | 'disabled';
   phone?: string;
   photoUrl?: string;
@@ -441,6 +444,49 @@ export interface SharedExcelLogChunk {
   index: number;
   data: string;
 }
+
+export type ProjectReviewExecutionStatus =
+  | 'not_started'
+  | 'in_progress'
+  | 'under_review'
+  | 'completed';
+
+export interface ProjectReviewItem {
+  id: string;
+  projectId: string;
+  projectName: string;
+  category: string; // النوع (اللوج، الصبات، حصر كميات المخزن، موقف الحصر والكميات، أو مخصص)
+  itemName: string; // البند
+  defaultKey?: string; // معرف ثابت للبنود الـ 13 الأساسية
+  isCustom: boolean;
+  sortOrder: number;
+  executionStatus?: ProjectReviewExecutionStatus; // الحالة التنفيذية
+  currentStatus: string; // الموقف الحالي
+  actionRequired: string; // الإجراء
+  startDate: string; // تاريخ البداية (YYYY-MM-DD أو فارغ)
+  endDate: string; // تاريخ الانتهاء (YYYY-MM-DD أو فارغ)
+  reportAttachment?: ReportAttachment; // مرفق تقرير واحد (PDF أو Excel)
+  updatedBy: string;
+  updatedByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ReviewOnlyProject {
+  id: string;
+  name: string;
+  code: string;
+  description?: string;
+  location?: string;
+  clientName?: string;
+  status: 'active' | 'completed';
+  isReviewOnly: true;
+  createdBy: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 
 
 

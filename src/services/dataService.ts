@@ -49,7 +49,10 @@ import {
   ActivityLogEntry,
   ActivityEntityType,
   ActivityActionType,
-  SharedExcelLogFile
+  SharedExcelLogFile,
+  ProjectReviewItem,
+  ProjectReviewExecutionStatus,
+  ReviewOnlyProject
 } from '../types';
 import {
   SEED_PROJECTS,
@@ -108,6 +111,9 @@ export {
 };
 import {
   hasAllProjectsAccess,
+  hasAllReviewProjectsAccess,
+  canAccessReviewProject,
+  canAccessTab,
   canAccessExecutedWorksTab,
   canAccessSiteDeliverablesTab,
   canUserEdit
@@ -151,6 +157,7 @@ import * as notificationsDomain from './data/notifications';
 import * as deliverablesDomain from './data/deliverables';
 import * as excelLogsDomain from './data/excelLogs';
 import * as expensesDomain from './data/expenses';
+import * as projectReviewsDomain from './data/projectReviews';
 import {
   clearFreshDeviceLogin,
   clearLocalDeviceSessionNonce,
@@ -192,8 +199,8 @@ class DataService {
   private liveNotificationListeners: Set<(notif: AppNotification) => void> = new Set();
   private seenNotificationIds: Set<string> = new Set();
   private notificationsInitialized = false;
-  private syncGroupUnsubs: Map<'core' | 'projectScoped' | 'executedWorks' | 'deliverables', Unsubscribe[]> = new Map();
-  private syncGroupSignatures: Map<'core' | 'projectScoped' | 'executedWorks' | 'deliverables', string> = new Map();
+  private syncGroupUnsubs: Map<'core' | 'projectScoped' | 'executedWorks' | 'deliverables' | 'projectReviews', Unsubscribe[]> = new Map();
+  private syncGroupSignatures: Map<'core' | 'projectScoped' | 'executedWorks' | 'deliverables' | 'projectReviews', string> = new Map();
   private currentSyncSignature: string | null = null;
   private autoIdentitySyncRunning = false;
   private autoIdentitySyncTimer: ReturnType<typeof setTimeout> | null = null;
@@ -341,6 +348,8 @@ class DataService {
     localStorage.removeItem(STORAGE_KEYS.NOTIFICATIONS);
     localStorage.removeItem(STORAGE_KEYS.PERSONAL_NOTES);
     safeStorage.removeItem(STORAGE_KEYS.PERSONAL_EXPENSES);
+    safeStorage.removeItem(STORAGE_KEYS.REVIEW_PROJECTS);
+    safeStorage.removeItem(STORAGE_KEYS.PROJECT_REVIEWS);
     localStorage.removeItem(STORAGE_KEYS.ACTIVITY_LOGS);
     localStorage.removeItem(STORAGE_KEYS.EXCEL_LOGS);
     this.notify();
@@ -573,7 +582,7 @@ class DataService {
   }
 
   private registerGroupUnsub(
-    group: 'core' | 'projectScoped' | 'executedWorks' | 'deliverables',
+    group: 'core' | 'projectScoped' | 'executedWorks' | 'deliverables' | 'projectReviews',
     unsub: Unsubscribe
   ): void {
     let list = this.syncGroupUnsubs.get(group);
@@ -585,7 +594,7 @@ class DataService {
   }
 
   private disposeSyncGroup(
-    group: 'core' | 'projectScoped' | 'executedWorks' | 'deliverables'
+    group: 'core' | 'projectScoped' | 'executedWorks' | 'deliverables' | 'projectReviews'
   ): void {
     const list = this.syncGroupUnsubs.get(group);
     if (list) {
@@ -606,7 +615,7 @@ class DataService {
     fallbackQuery: Query<DocumentData> | null,
     onNext: (snap: QuerySnapshot<DocumentData>) => void,
     path: string,
-    group: 'core' | 'projectScoped' | 'executedWorks' | 'deliverables' = 'core'
+    group: 'core' | 'projectScoped' | 'executedWorks' | 'deliverables' | 'projectReviews' = 'core'
   ): void {
     let activeUnsub: Unsubscribe | null = null;
     let disposed = false;
@@ -655,7 +664,7 @@ class DataService {
       cutoffIso?: string;
       orderByField?: string;
       maxDocs?: number;
-      group?: 'core' | 'projectScoped' | 'executedWorks' | 'deliverables';
+      group?: 'core' | 'projectScoped' | 'executedWorks' | 'deliverables' | 'projectReviews';
     }
   ) {
     const group = options?.group ?? 'projectScoped';
@@ -754,9 +763,12 @@ class DataService {
   private buildSyncSignature(user: UserProfile): string {
     const canExecWorks = canAccessExecutedWorksTab(user);
     const canDeliverables = canAccessSiteDeliverablesTab(user);
+    const canReviews = canAccessTab(user, 'project-reviews');
     const assigned = normalizeAssignedProjectsList(user.assignedProjects);
     const allProjAccess = hasAllProjectsAccess(user);
-    return `${user.id}:${user.role}:${allProjAccess ? 'all' : assigned.join(',')}:${canExecWorks ? '1' : '0'}:${canDeliverables ? '1' : '0'}`;
+    const reviewAllAccess = hasAllReviewProjectsAccess(user);
+    const reviewAssigned = normalizeAssignedProjectsList(user.reviewAssignedProjects);
+    return `${user.id}:${user.role}:${allProjAccess ? 'all' : assigned.join(',')}:${canExecWorks ? '1' : '0'}:${canDeliverables ? '1' : '0'}:${canReviews ? '1' : '0'}:${reviewAllAccess ? 'rall' : reviewAssigned.join(',')}`;
   }
 
   public startRealtimeSync(user: UserProfile) {
@@ -764,7 +776,10 @@ class DataService {
     const allProjAccess = hasAllProjectsAccess(user);
     const canExecWorks = canAccessExecutedWorksTab(user);
     const canDeliverables = canAccessSiteDeliverablesTab(user);
+    const canReviews = canAccessTab(user, 'project-reviews') || isAdmin;
     const assigned = normalizeAssignedProjectsList(user.assignedProjects);
+    const reviewAllAccess = hasAllReviewProjectsAccess(user);
+    const reviewAssigned = normalizeAssignedProjectsList(user.reviewAssignedProjects);
     const signature = this.buildSyncSignature(user);
 
     const hasActiveListeners = Array.from(this.syncGroupUnsubs.values()).some(
@@ -779,6 +794,8 @@ class DataService {
     const projectScopedSig = `${user.id}:${projectScopeKey}`;
     const executedWorksSig = `${user.id}:${canExecWorks ? projectScopeKey : 'off'}`;
     const deliverablesSig = `${user.id}:${canDeliverables ? projectScopeKey : 'off'}`;
+    const reviewScopeKey = reviewAllAccess ? 'all' : reviewAssigned.join(',');
+    const projectReviewsSig = `${user.id}:${canReviews ? reviewScopeKey : 'off'}`;
 
     const prevCoreSig = this.syncGroupSignatures.get('core');
     const prevUserId = prevCoreSig ? prevCoreSig.split(':')[0] : null;
@@ -1182,6 +1199,60 @@ class DataService {
         (a, b) => b.createdAt.localeCompare(a.createdAt),
         { cutoffIso: cutoffIso45d, orderByField: 'createdAt', maxDocs: 50, group: 'projectScoped' }
       );
+    }
+
+    // =========================================================================
+    // GROUP 2B: PROJECT REVIEWS & REVIEW-ONLY PROJECTS (Independent permissions)
+    // Driven exclusively by reviewAllProjects / reviewAssignedProjects (and Admin).
+    // =========================================================================
+    if (this.syncGroupSignatures.get('projectReviews') !== projectReviewsSig) {
+      this.disposeSyncGroup('projectReviews');
+      this.syncGroupSignatures.set('projectReviews', projectReviewsSig);
+
+      if (!canReviews) {
+        safeStorage.setJson(STORAGE_KEYS.REVIEW_PROJECTS, []);
+        safeStorage.setJson(STORAGE_KEYS.PROJECT_REVIEWS, []);
+        this.notify();
+      } else {
+        this.subscribeToScopedCollection<ReviewOnlyProject>(
+          'reviewProjects',
+          'id',
+          reviewAllAccess,
+          reviewAssigned,
+          STORAGE_KEYS.REVIEW_PROJECTS,
+          (list) => {
+            safeStorage.setJson(
+              STORAGE_KEYS.REVIEW_PROJECTS,
+              list.map((p) => ({ ...p, isReviewOnly: true }))
+            );
+            this.notify();
+          },
+          (a, b) => {
+            if (a.status !== b.status) return a.status === 'active' ? -1 : 1;
+            return (a.name || '').localeCompare(b.name || '', 'ar');
+          },
+          { maxDocs: 100, group: 'projectReviews' }
+        );
+
+        this.subscribeToScopedCollection<ProjectReviewItem>(
+          'projectReviews',
+          'projectId',
+          reviewAllAccess,
+          reviewAssigned,
+          STORAGE_KEYS.PROJECT_REVIEWS,
+          (list) => {
+            safeStorage.setJson(STORAGE_KEYS.PROJECT_REVIEWS, list);
+            this.notify();
+          },
+          (a, b) => {
+            const ordA = typeof a.sortOrder === 'number' ? a.sortOrder : Number.MAX_SAFE_INTEGER;
+            const ordB = typeof b.sortOrder === 'number' ? b.sortOrder : Number.MAX_SAFE_INTEGER;
+            if (ordA !== ordB) return ordA - ordB;
+            return (a.createdAt || '').localeCompare(b.createdAt || '');
+          },
+          { maxDocs: 500, group: 'projectReviews' }
+        );
+      }
     }
 
     // =========================================================================
@@ -1762,17 +1833,30 @@ class DataService {
       handleFirestoreError(error, OperationType.DELETE, `projects/${projectId}`);
     }
 
-    // Remove deleted projectId from any user's assignedProjects list
+    // Remove deleted projectId from any user's assignedProjects & reviewAssignedProjects lists
     const users = this.getUsers();
     const now = new Date().toISOString();
     const updatedUsers = users.map((u) => {
-      if (u.assignedProjects?.includes(projectId)) {
-        const nextAssigned = u.assignedProjects.filter((id) => id !== projectId);
-        updateDoc(doc(db, 'users', u.id), {
+      const hasInAssigned = u.assignedProjects?.includes(projectId);
+      const hasInReview = u.reviewAssignedProjects?.includes(projectId);
+      if (hasInAssigned || hasInReview) {
+        const nextAssigned = hasInAssigned
+          ? u.assignedProjects.filter((id) => id !== projectId)
+          : u.assignedProjects;
+        const nextReviewAssigned = hasInReview
+          ? (u.reviewAssignedProjects || []).filter((id) => id !== projectId)
+          : u.reviewAssignedProjects;
+        updateDoc(doc(db, 'users', u.id), stripUndefined({
           assignedProjects: nextAssigned,
+          reviewAssignedProjects: nextReviewAssigned,
           updatedAt: now
-        }).catch(() => undefined);
-        return { ...u, assignedProjects: nextAssigned, updatedAt: now };
+        })).catch(() => undefined);
+        return {
+          ...u,
+          assignedProjects: nextAssigned,
+          reviewAssignedProjects: nextReviewAssigned,
+          updatedAt: now
+        };
       }
       return u;
     });
@@ -4224,6 +4308,7 @@ class DataService {
       sanitizedUpdates.accessMode = 'edit';
       sanitizedUpdates.status = 'active';
       sanitizedUpdates.allProjects = true;
+      sanitizedUpdates.reviewAllProjects = true;
       sanitizedUpdates.canAccessExecutedWorks = true;
       sanitizedUpdates.canAccessSiteDeliverables = true;
       sanitizedUpdates.allowedTabs = undefined;
@@ -5968,6 +6053,506 @@ class DataService {
     }
 
     this.notify();
+  }
+
+  // --- Review-Only Projects (مشاريع خاصة بتبويب المراجعة والتقارير فقط — يُديرها الأدمن فقط) ---
+
+  public getReviewProjects(): ReviewOnlyProject[] {
+    return projectReviewsDomain.getReviewProjects();
+  }
+
+  public async createReviewProject(payload: {
+    name: string;
+    code?: string;
+    description?: string;
+    location?: string;
+    clientName?: string;
+  }): Promise<ReviewOnlyProject> {
+    assertFirestoreWriteAvailable();
+    const user = this.getCurrentUser();
+    if (!user || user.role !== 'admin' || !canUserEdit(user)) {
+      throw new Error('إضافة مشاريع خاصة بتبويب المراجعة والتقارير متاحة لمدير النظام فقط.');
+    }
+
+    const cleanName = payload.name.trim().slice(0, 200);
+    if (!cleanName) {
+      throw new Error('يرجى إدخال اسم المشروع.');
+    }
+
+    const existing = this.getReviewProjects();
+    const fallbackCode = `REV-${String(existing.length + 1).padStart(3, '0')}`;
+    const cleanCode = (payload.code || '').trim().slice(0, 80) || fallbackCode;
+    const now = new Date().toISOString();
+    const id = `revproj-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 6)}`;
+
+    const newProject: ReviewOnlyProject = stripUndefined({
+      id,
+      name: cleanName,
+      code: cleanCode,
+      description: payload.description?.trim().slice(0, 1000) || undefined,
+      location: payload.location?.trim().slice(0, 200) || undefined,
+      clientName: payload.clientName?.trim().slice(0, 200) || undefined,
+      status: 'active',
+      isReviewOnly: true,
+      createdBy: user.id,
+      createdByName: (user.displayName || user.email || 'مدير النظام').slice(0, 150),
+      createdAt: now,
+      updatedAt: now
+    });
+
+    try {
+      await setDoc(doc(db, 'reviewProjects', id), newProject);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, `reviewProjects/${id}`);
+      throw error;
+    }
+
+    const nextList = [...existing, newProject].sort((a, b) => {
+      if (a.status !== b.status) return a.status === 'active' ? -1 : 1;
+      return a.name.localeCompare(b.name, 'ar');
+    });
+    safeStorage.setJson(STORAGE_KEYS.REVIEW_PROJECTS, nextList);
+    this.notify();
+    return newProject;
+  }
+
+  public async updateReviewProject(
+    projectId: string,
+    updates: {
+      name?: string;
+      code?: string;
+      description?: string;
+      location?: string;
+      clientName?: string;
+      status?: 'active' | 'completed';
+    }
+  ): Promise<ReviewOnlyProject> {
+    assertFirestoreWriteAvailable();
+    const user = this.getCurrentUser();
+    if (!user || user.role !== 'admin' || !canUserEdit(user)) {
+      throw new Error('تعديل مشاريع المراجعة الخاصة متاح لمدير النظام فقط.');
+    }
+
+    const list = this.getReviewProjects();
+    const existing = list.find((p) => p.id === projectId);
+    if (!existing) {
+      throw new Error('لم يتم العثور على مشروع المراجعة المطلوب.');
+    }
+
+    const cleanName = (updates.name !== undefined ? updates.name : existing.name).trim().slice(0, 200);
+    const cleanCode = (updates.code !== undefined ? updates.code : existing.code).trim().slice(0, 80);
+    if (!cleanName) throw new Error('يرجى إدخال اسم المشروع.');
+    if (!cleanCode) throw new Error('يرجى إدخال كود المشروع.');
+
+    const now = new Date().toISOString();
+    const updatedProject: ReviewOnlyProject = stripUndefined({
+      ...existing,
+      name: cleanName,
+      code: cleanCode,
+      description:
+        updates.description !== undefined
+          ? updates.description.trim().slice(0, 1000) || undefined
+          : existing.description,
+      location:
+        updates.location !== undefined
+          ? updates.location.trim().slice(0, 200) || undefined
+          : existing.location,
+      clientName:
+        updates.clientName !== undefined
+          ? updates.clientName.trim().slice(0, 200) || undefined
+          : existing.clientName,
+      status: updates.status || existing.status,
+      isReviewOnly: true,
+      updatedAt: now
+    });
+
+    try {
+      await setDoc(doc(db, 'reviewProjects', projectId), updatedProject);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `reviewProjects/${projectId}`);
+      throw error;
+    }
+
+    const nextList = list
+      .map((p) => (p.id === projectId ? updatedProject : p))
+      .sort((a, b) => {
+        if (a.status !== b.status) return a.status === 'active' ? -1 : 1;
+        return a.name.localeCompare(b.name, 'ar');
+      });
+    safeStorage.setJson(STORAGE_KEYS.REVIEW_PROJECTS, nextList);
+    this.notify();
+    return updatedProject;
+  }
+
+  public async deleteReviewProject(projectId: string): Promise<void> {
+    assertFirestoreWriteAvailable();
+    const user = this.getCurrentUser();
+    if (!user || user.role !== 'admin' || !canUserEdit(user)) {
+      throw new Error('حذف مشاريع المراجعة الخاصة متاح لمدير النظام فقط.');
+    }
+
+    // 1. Delete all review items & their attachment chunks belonging to this review-only project
+    const relatedItems = projectReviewsDomain
+      .getProjectReviews()
+      .filter((item) => item.projectId === projectId);
+    for (const item of relatedItems) {
+      if (item.reportAttachment?.id) {
+        await projectReviewsDomain.deleteProjectReviewAttachmentChunks(
+          item.id,
+          item.reportAttachment.id,
+          item.reportAttachment.chunkCount
+        );
+      }
+      await deleteDoc(doc(db, 'projectReviews', item.id)).catch(() => undefined);
+    }
+
+    // 2. Delete the review project document itself
+    try {
+      await deleteDoc(doc(db, 'reviewProjects', projectId));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `reviewProjects/${projectId}`);
+      throw error;
+    }
+
+    // 3. Remove deleted review project ID from any user's reviewAssignedProjects list
+    const users = this.getUsers();
+    const now = new Date().toISOString();
+    const updatedUsers = users.map((u) => {
+      if (u.reviewAssignedProjects?.includes(projectId)) {
+        const nextReviewAssigned = u.reviewAssignedProjects.filter((id) => id !== projectId);
+        updateDoc(doc(db, 'users', u.id), {
+          reviewAssignedProjects: nextReviewAssigned,
+          updatedAt: now
+        }).catch(() => undefined);
+        return { ...u, reviewAssignedProjects: nextReviewAssigned, updatedAt: now };
+      }
+      return u;
+    });
+    localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(updatedUsers));
+
+    // 4. Update local caches
+    const remainingReviewProjects = this.getReviewProjects().filter((p) => p.id !== projectId);
+    safeStorage.setJson(STORAGE_KEYS.REVIEW_PROJECTS, remainingReviewProjects);
+    const remainingReviewItems = projectReviewsDomain
+      .getProjectReviews()
+      .filter((item) => item.projectId !== projectId);
+    safeStorage.setJson(STORAGE_KEYS.PROJECT_REVIEWS, remainingReviewItems);
+    this.notify();
+  }
+
+  // --- Project Reviews & Reports (المراجعة والتقارير — سجل متابعة البنود والموقف التنفيذي) ---
+
+  public getProjectReviews(projectId?: string): ProjectReviewItem[] {
+    const all = projectReviewsDomain.getProjectReviews();
+    if (!projectId) return all;
+    return all.filter((item) => item.projectId === projectId);
+  }
+
+  public async upsertProjectReviewItem(
+    payload: {
+      id?: string;
+      defaultKey?: string;
+      isCustom: boolean;
+      projectId: string;
+      projectName: string;
+      category: string;
+      itemName: string;
+      sortOrder?: number;
+      executionStatus?: ProjectReviewExecutionStatus | 'auto';
+      currentStatus: string;
+      actionRequired: string;
+      startDate: string;
+      endDate: string;
+      newReportFile?: PreparedReportAttachment;
+      removeReportAttachment?: boolean;
+    },
+    onProgress?: (percent: number) => void
+  ): Promise<ProjectReviewItem> {
+    assertFirestoreWriteAvailable();
+    const user = this.getCurrentUser();
+    if (!user || !canUserEdit(user)) {
+      throw new Error('ليس لديك صلاحية إضافة أو تعديل بنود المراجعة والتقارير.');
+    }
+    if (!canAccessReviewProject(user, payload.projectId)) {
+      throw new Error('ليس لديك صلاحية الوصول لهذا المشروع داخل تبويب المراجعة والتقارير.');
+    }
+    const isAdminUser = user.role === 'admin';
+
+    const cleanCategory = payload.category.trim().slice(0, 120);
+    const cleanItemName = payload.itemName.trim().slice(0, 200);
+    const cleanProjectName = payload.projectName.trim().slice(0, 200);
+    if (!cleanCategory) {
+      throw new Error('يرجى تحديد النوع / التصنيف.');
+    }
+    if (!cleanItemName) {
+      throw new Error('يرجى كتابة اسم البند.');
+    }
+    if (!payload.projectId) {
+      throw new Error('يرجى تحديد المشروع.');
+    }
+
+    const cleanStatus = payload.currentStatus.trim().slice(0, 2000);
+    const cleanAction = payload.actionRequired.trim().slice(0, 2000);
+    const cleanStartDate = /^\d{4}-\d{2}-\d{2}$/.test(payload.startDate.trim())
+      ? payload.startDate.trim()
+      : '';
+    const cleanEndDate = /^\d{4}-\d{2}-\d{2}$/.test(payload.endDate.trim())
+      ? payload.endDate.trim()
+      : '';
+
+    const newFile = payload.newReportFile;
+    if (newFile && newFile.kind !== 'pdf' && newFile.kind !== 'excel') {
+      throw new Error('يُسمح بإرفاق ملفات PDF أو Excel فقط في عمود التقرير.');
+    }
+
+    const allExisting = projectReviewsDomain.getProjectReviews();
+    const targetId =
+      payload.id ||
+      (payload.defaultKey
+        ? projectReviewsDomain.buildDefaultReviewDocId(payload.projectId, payload.defaultKey)
+        : `rev-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 7)}`);
+
+    const existing = allExisting.find((item) => item.id === targetId);
+    const now = new Date().toISOString();
+
+    let preparedChunks: string[] = [];
+    let nextAttachment: ReportAttachment | undefined = existing?.reportAttachment;
+
+    if (newFile) {
+      preparedChunks = splitBase64IntoChunks(newFile.base64, REPORT_ATTACHMENT_CHUNK_SIZE_CHARS);
+      if (preparedChunks.length === 0 || preparedChunks.length > 20) {
+        throw new Error('حجم ملف التقرير يتجاوز الحد المسموح به (5 ميجابايت).');
+      }
+      nextAttachment = {
+        id: newFile.attachmentId,
+        name: newFile.name.slice(0, 260),
+        url: '',
+        size: newFile.size,
+        type: newFile.type,
+        chunkCount: preparedChunks.length,
+        storageMode: 'firestore_chunks',
+        uploadedAt: now
+      };
+    } else if (payload.removeReportAttachment) {
+      nextAttachment = undefined;
+    }
+
+    const isExplicitExecStatus = (
+      val: unknown
+    ): val is ProjectReviewExecutionStatus =>
+      val === 'not_started' ||
+      val === 'in_progress' ||
+      val === 'under_review' ||
+      val === 'completed';
+
+    if (!existing) {
+      // CREATE new Firestore document (first write for a built-in item or new custom item)
+      const defaultOrder =
+        typeof payload.sortOrder === 'number'
+          ? payload.sortOrder
+          : allExisting
+              .filter((r) => r.projectId === payload.projectId)
+              .reduce((max, r) => Math.max(max, r.sortOrder || 0), 400) + 10;
+
+      // Only Admin can explicitly store executionStatus; non-admin writes leave it omitted
+      // so the status is computed automatically from startDate / endDate.
+      const createExecStatus: ProjectReviewExecutionStatus | undefined =
+        isAdminUser && isExplicitExecStatus(payload.executionStatus)
+          ? payload.executionStatus
+          : undefined;
+
+      const newDoc: ProjectReviewItem = stripUndefined({
+        id: targetId,
+        projectId: payload.projectId,
+        projectName: cleanProjectName,
+        category: cleanCategory,
+        itemName: cleanItemName,
+        defaultKey: payload.defaultKey,
+        isCustom: payload.isCustom,
+        sortOrder: Math.max(0, Math.min(100000, defaultOrder)),
+        executionStatus: createExecStatus,
+        currentStatus: cleanStatus,
+        actionRequired: cleanAction,
+        startDate: cleanStartDate,
+        endDate: cleanEndDate,
+        reportAttachment: nextAttachment,
+        updatedBy: user.id,
+        updatedByName: (user.displayName || user.email || 'مستخدم').slice(0, 150),
+        createdAt: now,
+        updatedAt: now
+      });
+
+      onProgress?.(10);
+      try {
+        await setDoc(doc(db, 'projectReviews', targetId), newDoc);
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, `projectReviews/${targetId}`);
+        throw error;
+      }
+
+      if (newFile && preparedChunks.length > 0) {
+        let writtenChunkIds: string[] = [];
+        try {
+          writtenChunkIds = await projectReviewsDomain.uploadProjectReviewReportChunks(
+            targetId,
+            newFile,
+            preparedChunks,
+            onProgress
+          );
+        } catch (error) {
+          if (writtenChunkIds.length > 0) {
+            await projectReviewsDomain.deleteProjectReviewChunksByIds(targetId, writtenChunkIds);
+          }
+          await deleteDoc(doc(db, 'projectReviews', targetId)).catch(() => undefined);
+          handleFirestoreError(error, OperationType.CREATE, `projectReviews/${targetId}/chunks`);
+          throw error;
+        }
+      }
+
+      onProgress?.(100);
+      const nextList = allExisting.filter((item) => item.id !== targetId);
+      nextList.push(newDoc);
+      nextList.sort((a, b) => (a.sortOrder - b.sortOrder) || a.createdAt.localeCompare(b.createdAt));
+      safeStorage.setJson(STORAGE_KEYS.PROJECT_REVIEWS, nextList);
+      this.notify();
+      return newDoc;
+    }
+
+    // UPDATE existing Firestore document
+    let uploadedChunkIds: string[] = [];
+    if (newFile && preparedChunks.length > 0) {
+      onProgress?.(10);
+      try {
+        uploadedChunkIds = await projectReviewsDomain.uploadProjectReviewReportChunks(
+          targetId,
+          newFile,
+          preparedChunks,
+          onProgress
+        );
+      } catch (error) {
+        if (uploadedChunkIds.length > 0) {
+          await projectReviewsDomain.deleteProjectReviewChunksByIds(targetId, uploadedChunkIds);
+        }
+        handleFirestoreError(error, OperationType.CREATE, `projectReviews/${targetId}/chunks`);
+        throw error;
+      }
+    }
+
+    const firestorePatch: Record<string, unknown> = {
+      projectName: cleanProjectName,
+      category: cleanCategory,
+      itemName: cleanItemName,
+      sortOrder:
+        typeof payload.sortOrder === 'number'
+          ? Math.max(0, Math.min(100000, payload.sortOrder))
+          : existing.sortOrder,
+      currentStatus: cleanStatus,
+      actionRequired: cleanAction,
+      startDate: cleanStartDate,
+      endDate: cleanEndDate,
+      updatedBy: user.id,
+      updatedByName: (user.displayName || user.email || 'مستخدم').slice(0, 150),
+      updatedAt: now
+    };
+
+    let nextLocalExecStatus: ProjectReviewExecutionStatus | undefined = existing.executionStatus;
+    if (isAdminUser && payload.executionStatus !== undefined) {
+      if (payload.executionStatus === 'auto') {
+        firestorePatch.executionStatus = deleteField();
+        nextLocalExecStatus = undefined;
+      } else if (isExplicitExecStatus(payload.executionStatus)) {
+        firestorePatch.executionStatus = payload.executionStatus;
+        nextLocalExecStatus = payload.executionStatus;
+      }
+    }
+
+    if (newFile && nextAttachment) {
+      firestorePatch.reportAttachment = nextAttachment;
+    } else if (payload.removeReportAttachment) {
+      firestorePatch.reportAttachment = deleteField();
+    }
+
+    try {
+      await updateDoc(doc(db, 'projectReviews', targetId), firestorePatch);
+    } catch (error) {
+      if (uploadedChunkIds.length > 0) {
+        await projectReviewsDomain.deleteProjectReviewChunksByIds(targetId, uploadedChunkIds);
+      }
+      handleFirestoreError(error, OperationType.UPDATE, `projectReviews/${targetId}`);
+      throw error;
+    }
+
+    if ((newFile || payload.removeReportAttachment) && existing.reportAttachment?.id) {
+      void projectReviewsDomain.deleteProjectReviewAttachmentChunks(
+        targetId,
+        existing.reportAttachment.id,
+        existing.reportAttachment.chunkCount
+      );
+    }
+
+    onProgress?.(100);
+    const updatedItem: ProjectReviewItem = stripUndefined({
+      ...existing,
+      projectName: cleanProjectName,
+      category: cleanCategory,
+      itemName: cleanItemName,
+      sortOrder:
+        typeof payload.sortOrder === 'number'
+          ? Math.max(0, Math.min(100000, payload.sortOrder))
+          : existing.sortOrder,
+      executionStatus: nextLocalExecStatus,
+      currentStatus: cleanStatus,
+      actionRequired: cleanAction,
+      startDate: cleanStartDate,
+      endDate: cleanEndDate,
+      reportAttachment: nextAttachment,
+      updatedBy: user.id,
+      updatedByName: (user.displayName || user.email || 'مستخدم').slice(0, 150),
+      updatedAt: now
+    });
+
+    const nextList = allExisting.map((item) => (item.id === targetId ? updatedItem : item));
+    nextList.sort((a, b) => (a.sortOrder - b.sortOrder) || a.createdAt.localeCompare(b.createdAt));
+    safeStorage.setJson(STORAGE_KEYS.PROJECT_REVIEWS, nextList);
+    this.notify();
+    return updatedItem;
+  }
+
+  public async deleteProjectReviewItem(reviewId: string): Promise<void> {
+    assertFirestoreWriteAvailable();
+    const user = this.getCurrentUser();
+    if (!user || !canUserEdit(user)) {
+      throw new Error('ليس لديك صلاحية حذف بنود المراجعة والتقارير.');
+    }
+
+    const list = projectReviewsDomain.getProjectReviews();
+    const existing = list.find((item) => item.id === reviewId);
+
+    if (existing?.reportAttachment?.id) {
+      await projectReviewsDomain.deleteProjectReviewAttachmentChunks(
+        reviewId,
+        existing.reportAttachment.id,
+        existing.reportAttachment.chunkCount
+      );
+    }
+
+    try {
+      await deleteDoc(doc(db, 'projectReviews', reviewId));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `projectReviews/${reviewId}`);
+      throw error;
+    }
+
+    const nextList = list.filter((item) => item.id !== reviewId);
+    safeStorage.setJson(STORAGE_KEYS.PROJECT_REVIEWS, nextList);
+    this.notify();
+  }
+
+  public async fetchProjectReviewReportUrl(
+    reviewId: string,
+    attachment: ReportAttachment
+  ): Promise<string> {
+    return projectReviewsDomain.fetchProjectReviewReportUrl(reviewId, attachment);
   }
 
   // Export full JSON backup of all application data

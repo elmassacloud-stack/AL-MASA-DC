@@ -166,6 +166,8 @@ export const STORAGE_KEYS = {
   NOTIFICATIONS: 'dc_notifications_v2',
   PERSONAL_NOTES: 'dc_personal_notes_v2',
   PERSONAL_EXPENSES: 'dc_personal_expenses_v1',
+  REVIEW_PROJECTS: 'dc_review_projects_v1',
+  PROJECT_REVIEWS: 'dc_project_reviews_v1',
   ACTIVITY_LOGS: 'dc_activity_logs_v2',
   EXCEL_LOGS: 'dc_shared_excel_logs_v2',
   CURRENT_USER: 'dc_active_user_v2',
@@ -231,6 +233,8 @@ export function normalizeUserProfile(
     canAccessSiteDeliverables: true,
     allowedTabs: normalizedTabs,
     assignedProjects: normalizeAssignedProjectsList(raw.assignedProjects),
+    reviewAllProjects: role === 'admin' ? true : raw.reviewAllProjects === true,
+    reviewAssignedProjects: normalizeAssignedProjectsList(raw.reviewAssignedProjects),
     status: raw.status === 'disabled' ? 'disabled' : 'active',
     phone: raw.phone ? String(raw.phone).trim().slice(0, 40) : undefined,
     photoUrl:
@@ -265,6 +269,8 @@ export interface CreateUserPayload {
   canAccessSiteDeliverables: boolean;
   allowedTabs?: AppTabId[];
   assignedProjects: string[];
+  reviewAllProjects?: boolean;
+  reviewAssignedProjects?: string[];
   phone?: string;
 }
 

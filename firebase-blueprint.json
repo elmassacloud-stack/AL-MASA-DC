@@ -19,6 +19,11 @@
           "description": "Optional explicit allow-list of general and project sub-tab IDs accessible to the user."
         },
         "assignedProjects": { "type": "array" },
+        "reviewAllProjects": { "type": "boolean" },
+        "reviewAssignedProjects": {
+          "type": "array",
+          "description": "Independent list of project IDs (registered app projects and review-only projects) accessible in the Reviews & Reports tab."
+        },
         "status": { "type": "string", "enum": ["active", "disabled"] },
         "phone": { "type": "string", "maxLength": 40 },
         "photoUrl": { "type": "string", "maxLength": 350000 },
@@ -480,6 +485,52 @@
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["value", "updatedAt"]
+    },
+    "ProjectReviewItem": {
+      "title": "ProjectReviewItem",
+      "description": "Item row in the Reviews & Reports execution tracking table (سجل متابعة البنود والموقف التنفيذي) with optional single PDF or Excel report attachment.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "itemName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "defaultKey": { "type": "string", "maxLength": 64, "pattern": "^[a-z0-9_\\-]+$" },
+        "isCustom": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "executionStatus": { "type": "string", "enum": ["not_started", "in_progress", "under_review", "completed"] },
+        "currentStatus": { "type": "string", "maxLength": 2000 },
+        "actionRequired": { "type": "string", "maxLength": 2000 },
+        "startDate": { "type": "string", "maxLength": 10 },
+        "endDate": { "type": "string", "maxLength": 10 },
+        "reportAttachment": { "type": "object" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedByName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "projectId", "projectName", "category", "itemName", "isCustom", "sortOrder", "currentStatus", "actionRequired", "startDate", "endDate", "updatedBy", "updatedByName", "createdAt", "updatedAt"]
+    },
+    "ReviewOnlyProject": {
+      "title": "ReviewOnlyProject",
+      "description": "Project created by Admin exclusively for the Reviews & Reports tab (not shown in general project tabs).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "code": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "location": { "type": "string", "maxLength": 200 },
+        "clientName": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["active", "completed"] },
+        "isReviewOnly": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "name", "code", "status", "isReviewOnly", "createdBy", "createdByName", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -570,6 +621,18 @@
     "/expenses/{expenseId}/chunks/{chunkId}": {
       "schema": { "$ref": "#/entities/ReportAttachmentChunk" },
       "description": "Chunked Base64 invoice/receipt attachment payload belonging to a PersonalExpense."
+    },
+    "/reviewProjects/{projectId}": {
+      "schema": { "$ref": "#/entities/ReviewOnlyProject" },
+      "description": "Projects created by Admin exclusively for the Reviews & Reports tab."
+    },
+    "/projectReviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/ProjectReviewItem" },
+      "description": "Project Reviews & Reports item tracking rows across all app and review-only projects with optional PDF/Excel report attachment."
+    },
+    "/projectReviews/{reviewId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/ReportAttachmentChunk" },
+      "description": "Chunked Base64 PDF or Excel report attachment payload belonging to a ProjectReviewItem."
     }
   }
 }

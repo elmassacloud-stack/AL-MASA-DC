@@ -78,6 +78,23 @@ service cloud.firestore {
       );
     }
 
+    function userDataHasReviewAllProjects(u) {
+      return 'reviewAllProjects' in u && u.reviewAllProjects == true;
+    }
+
+    function userDataHasReviewAssignedProject(u, projectId) {
+      return 'reviewAssignedProjects' in u
+        && u.reviewAssignedProjects is list
+        && projectId in u.reviewAssignedProjects;
+    }
+
+    function userDataHasReviewProjectAccess(u, projectId) {
+      return userDataIsAdmin(u) || (
+        userDataIsActive(u) &&
+        (userDataHasReviewAllProjects(u) || userDataHasReviewAssignedProject(u, projectId))
+      );
+    }
+
     function userDataHasExecutedWorksAccess(u) {
       return userDataIsAdmin(u) || (
         userDataIsActive(u) &&
@@ -108,6 +125,10 @@ service cloud.firestore {
 
     function hasProjectAccess(projectId) {
       return isSuperAdmin() || (userDocExists() && userDataHasProjectAccess(currentUserData(), projectId));
+    }
+
+    function hasReviewProjectAccess(projectId) {
+      return isSuperAdmin() || (userDocExists() && userDataHasReviewProjectAccess(currentUserData(), projectId));
     }
 
     // Composite single-fetch permission gates (prevent repeated get() calls per rule)
@@ -736,7 +757,7 @@ service cloud.firestore {
 
     function isValidUserProfile(data) {
       return data.keys().hasAll(['id', 'email', 'displayName', 'role', 'assignedProjects', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'email', 'displayName', 'jobTitle', 'role', 'accessMode', 'allProjects', 'canAccessExecutedWorks', 'canAccessSiteDeliverables', 'allowedTabs', 'assignedProjects', 'status', 'phone', 'photoUrl', 'notificationPreferences', 'sessionNonce', 'sessionsRevokedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'email', 'displayName', 'jobTitle', 'role', 'accessMode', 'allProjects', 'canAccessExecutedWorks', 'canAccessSiteDeliverables', 'allowedTabs', 'assignedProjects', 'reviewAllProjects', 'reviewAssignedProjects', 'status', 'phone', 'photoUrl', 'notificationPreferences', 'sessionNonce', 'sessionsRevokedAt', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 150
@@ -751,12 +772,14 @@ service cloud.firestore {
           && data.allowedTabs.size() <= 20
           && data.allowedTabs.hasOnly([
             'daily-report', 'reports', 'executed-works', 'site-deliverables',
-            'submittal-tracker', 'my-submissions', 'excel-logs',
+            'submittal-tracker', 'my-submissions', 'excel-logs', 'project-reviews',
             'dashboard', 'issues', 'report-issue', 'tasks', 'my-tasks',
             'personal-notes', 'my-expenses', 'export-center', 'projects', 'users'
           ])
         ))
         && data.assignedProjects is list && data.assignedProjects.size() <= 100
+        && (!('reviewAllProjects' in data) || data.reviewAllProjects == null || data.reviewAllProjects is bool)
+        && (!('reviewAssignedProjects' in data) || data.reviewAssignedProjects == null || (data.reviewAssignedProjects is list && data.reviewAssignedProjects.size() <= 150))
         && (data.status == 'active' || data.status == 'disabled')
         && (!('phone' in data) || data.phone == null || (data.phone is string && data.phone.size() <= 40))
         && (!('photoUrl' in data) || data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 350000))
@@ -1535,6 +1558,223 @@ service cloud.firestore {
         allow delete: if isValidId(expenseId)
           && isValidId(chunkId)
           && canDeleteExpenseChunk(expenseId);
+      }
+    }
+
+    // Review-Only Projects (مشاريع خاصة بتبويب المراجعة والتقارير فقط — يُديرها مدير النظام فقط)
+    function isValidReviewOnlyProject(data) {
+      return data.keys().hasAll(['id', 'name', 'code', 'status', 'isReviewOnly', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'code', 'description', 'location', 'clientName', 'status', 'isReviewOnly', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 80
+        && (!('description' in data) || data.description == null || (data.description is string && data.description.size() <= 1000))
+        && (!('location' in data) || data.location == null || (data.location is string && data.location.size() <= 200))
+        && (!('clientName' in data) || data.clientName == null || (data.clientName is string && data.clientName.size() <= 200))
+        && (data.status == 'active' || data.status == 'completed')
+        && data.isReviewOnly == true
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 150
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    match /reviewProjects/{projectId} {
+      allow get: if isValidId(projectId) && hasReviewProjectAccess(projectId);
+      allow list: if hasReviewProjectAccess(resource.data.id);
+      allow create: if isValidId(projectId)
+        && isSignedIn()
+        && isValidReviewOnlyProject(incoming())
+        && incoming().id == projectId
+        && incoming().createdBy == request.auth.uid
+        && isAdminEditor();
+      allow update: if isValidId(projectId)
+        && isSignedIn()
+        && isValidReviewOnlyProject(incoming())
+        && incoming().id == existing().id
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && isAdminEditor();
+      allow delete: if isValidId(projectId) && isAdminEditor();
+    }
+
+    // Project Reviews & Reports (سجل متابعة البنود والموقف التنفيذي) with single PDF/Excel report attachment chunks
+    function userDataCanWriteProjectReview(u, projectId) {
+      return userDataIsAdminEditor(u) || (
+        userDataCanEdit(u) && userDataHasReviewProjectAccess(u, projectId)
+      );
+    }
+
+    function canWriteProjectReview(projectId) {
+      return isSuperAdmin() || (userDocExists() && userDataCanWriteProjectReview(currentUserData(), projectId));
+    }
+
+    function userDataCanCreateProjectReview(u, inc) {
+      return userDataIsAdminEditor(u) || (
+        userDataCanEdit(u)
+        && userDataHasReviewProjectAccess(u, inc.projectId)
+        && (!('executionStatus' in inc) || inc.executionStatus == null)
+      );
+    }
+
+    function canCreateProjectReview(inc) {
+      return isSuperAdmin() || (userDocExists() && userDataCanCreateProjectReview(currentUserData(), inc));
+    }
+
+    function userDataCanUpdateProjectReview(u, inc, ext) {
+      return (
+        userDataIsAdminEditor(u)
+        && inc.diff(ext).affectedKeys().hasOnly([
+          'projectName', 'category', 'itemName', 'sortOrder',
+          'executionStatus', 'currentStatus', 'actionRequired', 'startDate', 'endDate', 'reportAttachment',
+          'updatedBy', 'updatedByName', 'updatedAt'
+        ])
+      ) || (
+        userDataCanEdit(u)
+        && userDataHasReviewProjectAccess(u, ext.projectId)
+        && inc.diff(ext).affectedKeys().hasOnly([
+          'projectName', 'category', 'itemName', 'sortOrder',
+          'currentStatus', 'actionRequired', 'startDate', 'endDate', 'reportAttachment',
+          'updatedBy', 'updatedByName', 'updatedAt'
+        ])
+      );
+    }
+
+    function canUpdateProjectReview(inc, ext) {
+      return (
+        isSuperAdmin()
+        && inc.diff(ext).affectedKeys().hasOnly([
+          'projectName', 'category', 'itemName', 'sortOrder',
+          'executionStatus', 'currentStatus', 'actionRequired', 'startDate', 'endDate', 'reportAttachment',
+          'updatedBy', 'updatedByName', 'updatedAt'
+        ])
+      ) || (userDocExists() && userDataCanUpdateProjectReview(currentUserData(), inc, ext));
+    }
+
+    function canReadProjectReviewChunks(reviewId) {
+      return exists(/databases/$(database)/documents/projectReviews/$(reviewId)) && (
+        isSuperAdmin() || (
+          userDocExists() &&
+          userDataHasReviewProjectAccess(
+            currentUserData(),
+            get(/databases/$(database)/documents/projectReviews/$(reviewId)).data.projectId
+          )
+        )
+      );
+    }
+
+    function canWriteProjectReviewChunks(reviewId) {
+      return exists(/databases/$(database)/documents/projectReviews/$(reviewId)) && (
+        isSuperAdmin() || (
+          userDocExists() &&
+          userDataCanWriteProjectReview(
+            currentUserData(),
+            get(/databases/$(database)/documents/projectReviews/$(reviewId)).data.projectId
+          )
+        )
+      );
+    }
+
+    function canDeleteProjectReviewChunk(reviewId) {
+      return isSuperAdmin() || (
+        userDocExists() && userDataCanEdit(currentUserData()) && (
+          userDataIsAdminEditor(currentUserData()) || (
+            exists(/databases/$(database)/documents/projectReviews/$(reviewId)) &&
+            userDataCanWriteProjectReview(
+              currentUserData(),
+              get(/databases/$(database)/documents/projectReviews/$(reviewId)).data.projectId
+            )
+          )
+        )
+      );
+    }
+
+    function isAllowedReviewReportMimeType(mime) {
+      return mime is string && mime in [
+        'application/pdf',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'application/vnd.ms-excel'
+      ];
+    }
+
+    function isValidProjectReviewItem(data) {
+      return data.keys().hasAll([
+          'id', 'projectId', 'projectName', 'category', 'itemName', 'isCustom', 'sortOrder',
+          'currentStatus', 'actionRequired', 'startDate', 'endDate',
+          'updatedBy', 'updatedByName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'projectId', 'projectName', 'category', 'itemName', 'defaultKey', 'isCustom', 'sortOrder',
+          'executionStatus', 'currentStatus', 'actionRequired', 'startDate', 'endDate', 'reportAttachment',
+          'updatedBy', 'updatedByName', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.projectId)
+        && data.projectName is string && data.projectName.size() >= 1 && data.projectName.size() <= 200
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 120
+        && data.itemName is string && data.itemName.size() >= 1 && data.itemName.size() <= 200
+        && (!('defaultKey' in data) || data.defaultKey == null || (data.defaultKey is string && data.defaultKey.size() >= 1 && data.defaultKey.size() <= 64 && data.defaultKey.matches('^[a-z0-9_\\-]+$')))
+        && data.isCustom is bool
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 100000
+        && (!('executionStatus' in data) || data.executionStatus == null || data.executionStatus in ['not_started', 'in_progress', 'under_review', 'completed'])
+        && data.currentStatus is string && data.currentStatus.size() <= 2000
+        && data.actionRequired is string && data.actionRequired.size() <= 2000
+        && data.startDate is string && (data.startDate == '' || (data.startDate.size() == 10 && data.startDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
+        && data.endDate is string && (data.endDate == '' || (data.endDate.size() == 10 && data.endDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
+        && (!('reportAttachment' in data) || data.reportAttachment == null || (
+          data.reportAttachment is map
+          && data.reportAttachment.keys().hasOnly(['id', 'name', 'url', 'size', 'type', 'chunkCount', 'storageMode', 'uploadedAt'])
+          && data.reportAttachment.name is string && data.reportAttachment.name.size() >= 1 && data.reportAttachment.name.size() <= 260
+          && data.reportAttachment.url is string && data.reportAttachment.url.size() <= 1000
+          && (!('id' in data.reportAttachment) || isValidId(data.reportAttachment.id))
+          && (!('type' in data.reportAttachment) || isAllowedReviewReportMimeType(data.reportAttachment.type))
+          && (!('size' in data.reportAttachment) || (data.reportAttachment.size is number && data.reportAttachment.size >= 0 && data.reportAttachment.size <= 10000000))
+          && (!('chunkCount' in data.reportAttachment) || (data.reportAttachment.chunkCount is int && data.reportAttachment.chunkCount >= 1 && data.reportAttachment.chunkCount <= 20))
+          && (!('storageMode' in data.reportAttachment) || data.reportAttachment.storageMode == 'firestore_chunks')
+          && (!('uploadedAt' in data.reportAttachment) || (data.reportAttachment.uploadedAt is string && data.reportAttachment.uploadedAt.size() <= 64))
+        ))
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 && data.updatedBy == request.auth.uid
+        && data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 150
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    match /projectReviews/{reviewId} {
+      allow get: if isValidId(reviewId) && hasReviewProjectAccess(existing().projectId);
+      allow list: if hasReviewProjectAccess(resource.data.projectId);
+      allow create: if isValidId(reviewId)
+        && isSignedIn()
+        && isValidProjectReviewItem(incoming())
+        && incoming().id == reviewId
+        && (
+          exists(/databases/$(database)/documents/projects/$(incoming().projectId)) ||
+          exists(/databases/$(database)/documents/reviewProjects/$(incoming().projectId))
+        )
+        && canCreateProjectReview(incoming());
+      allow update: if isValidId(reviewId)
+        && isSignedIn()
+        && isValidProjectReviewItem(incoming())
+        && incoming().id == existing().id
+        && incoming().projectId == existing().projectId
+        && incoming().createdAt == existing().createdAt
+        && incoming().isCustom == existing().isCustom
+        && (!('defaultKey' in existing()) || ('defaultKey' in incoming() && incoming().defaultKey == existing().defaultKey))
+        && canUpdateProjectReview(incoming(), existing());
+      allow delete: if isValidId(reviewId) && canWriteProjectReview(existing().projectId);
+
+      match /chunks/{chunkId} {
+        allow get: if isValidId(reviewId)
+          && isValidId(chunkId)
+          && canReadProjectReviewChunks(reviewId);
+        allow list: if isValidId(reviewId)
+          && canReadProjectReviewChunks(reviewId);
+        allow create: if isValidId(reviewId)
+          && isValidId(chunkId)
+          && isValidReportAttachmentChunk(incoming())
+          && canWriteProjectReviewChunks(reviewId);
+        allow delete: if isValidId(reviewId)
+          && isValidId(chunkId)
+          && canDeleteProjectReviewChunk(reviewId);
       }
     }
   }
