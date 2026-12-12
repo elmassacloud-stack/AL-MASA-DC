@@ -631,11 +631,12 @@ service cloud.firestore {
     function userDataCanUpdateExpense(u, inc, ext) {
       return (
         userDataIsAdminEditor(u)
-        && inc.diff(ext).affectedKeys().hasOnly(['expenseDate', 'description', 'amount', 'receipt', 'isSettled', 'settledAt', 'userName', 'updatedAt'])
+        && inc.diff(ext).affectedKeys().hasOnly(['expenseDate', 'description', 'amount', 'receipt', 'isSettled', 'settledAt', 'reviewStatus', 'reviewNote', 'reviewedBy', 'reviewedAt', 'userName', 'updatedAt'])
       ) || (
         userDataCanEdit(u)
         && ext.userId == request.auth.uid
         && (!('isSettled' in ext) || ext.isSettled != true)
+        && (!('reviewStatus' in ext) || ext.reviewStatus != 'approved')
         && inc.diff(ext).affectedKeys().hasOnly(['expenseDate', 'description', 'amount', 'receipt', 'userName', 'updatedAt'])
       );
     }
@@ -643,7 +644,7 @@ service cloud.firestore {
     function canUpdateExpense(inc, ext) {
       return (
         isSuperAdmin()
-        && inc.diff(ext).affectedKeys().hasOnly(['expenseDate', 'description', 'amount', 'receipt', 'isSettled', 'settledAt', 'userName', 'updatedAt'])
+        && inc.diff(ext).affectedKeys().hasOnly(['expenseDate', 'description', 'amount', 'receipt', 'isSettled', 'settledAt', 'reviewStatus', 'reviewNote', 'reviewedBy', 'reviewedAt', 'userName', 'updatedAt'])
       ) || (userDocExists() && userDataCanUpdateExpense(currentUserData(), inc, ext));
     }
 
@@ -652,6 +653,7 @@ service cloud.firestore {
         userDataCanEdit(u)
         && ext.userId == request.auth.uid
         && (!('isSettled' in ext) || ext.isSettled != true)
+        && (!('reviewStatus' in ext) || ext.reviewStatus != 'approved')
       );
     }
 
@@ -676,6 +678,7 @@ service cloud.firestore {
         userDataCanEdit(u)
         && expData.userId == request.auth.uid
         && (!('isSettled' in expData) || expData.isSettled != true)
+        && (!('reviewStatus' in expData) || expData.reviewStatus != 'approved')
       );
     }
 
@@ -1467,7 +1470,7 @@ service cloud.firestore {
     // Personal Expenses (My Expenses) with optional invoice/receipt chunks
     function isValidPersonalExpense(data) {
       return data.keys().hasAll(['id', 'userId', 'userName', 'expenseDate', 'description', 'amount', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'userId', 'userName', 'expenseDate', 'description', 'amount', 'receipt', 'isSettled', 'settledAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'userName', 'expenseDate', 'description', 'amount', 'receipt', 'reviewStatus', 'reviewNote', 'reviewedBy', 'reviewedAt', 'isSettled', 'settledAt', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128
         && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 150
@@ -1486,6 +1489,10 @@ service cloud.firestore {
           && (!('storageMode' in data.receipt) || data.receipt.storageMode == 'firestore_chunks')
           && (!('uploadedAt' in data.receipt) || (data.receipt.uploadedAt is string && data.receipt.uploadedAt.size() <= 64))
         ))
+        && (!('reviewStatus' in data) || data.reviewStatus in ['pending', 'approved', 'rejected'])
+        && (!('reviewNote' in data) || (data.reviewNote is string && data.reviewNote.size() <= 500))
+        && (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 150))
+        && (!('reviewedAt' in data) || (data.reviewedAt is string && data.reviewedAt.size() <= 64))
         && (!('isSettled' in data) || data.isSettled is bool)
         && (!('settledAt' in data) || (data.settledAt is string && data.settledAt.size() <= 64))
         && data.createdAt is string && data.createdAt.size() <= 64
@@ -1500,6 +1507,10 @@ service cloud.firestore {
         && isValidPersonalExpense(incoming())
         && incoming().id == expenseId
         && incoming().userId == request.auth.uid
+        && (!('reviewStatus' in incoming()) || incoming().reviewStatus == 'pending')
+        && !('reviewNote' in incoming())
+        && !('reviewedBy' in incoming())
+        && !('reviewedAt' in incoming())
         && (!('isSettled' in incoming()) || incoming().isSettled == false)
         && !('settledAt' in incoming())
         && isActiveEditor();

@@ -31,7 +31,15 @@ import {
 export function getPersonalExpenses(): PersonalExpense[] {
   try {
     const data = safeStorage.getItem(STORAGE_KEYS.PERSONAL_EXPENSES);
-    return data ? (JSON.parse(data) as PersonalExpense[]) : [];
+    if (!data) return [];
+    const parsed = JSON.parse(data) as PersonalExpense[];
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    return parsed.filter((item) => {
+      if (!item || !item.id || seen.has(item.id)) return false;
+      seen.add(item.id);
+      return true;
+    });
   } catch {
     return [];
   }

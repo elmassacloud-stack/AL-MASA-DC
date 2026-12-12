@@ -352,12 +352,31 @@ export default function App() {
     return unsubscribe;
   }, []);
 
-  // Redirect away from removed or restricted tabs immediately if permissions change
+  // Redirect away from removed or restricted tabs immediately if permissions change,
+  // and guard direct URL access to the admin-only "dashboard" (المؤشرات) route.
   useEffect(() => {
     if (!currentUser) return;
-    if (!canAccessTab(currentUser, activeTab)) {
+
+    const searchParams = new URLSearchParams(window.location.search);
+    const urlRequestsDashboard =
+      window.location.pathname.toLowerCase().includes('/dashboard') ||
+      window.location.hash.toLowerCase().replace(/^#\/?/, '') === 'dashboard' ||
+      searchParams.get('tab') === 'dashboard';
+
+    const blockedFromDashboard =
+      (activeTab === 'dashboard' || urlRequestsDashboard) &&
+      (currentUser.role !== 'admin' || !canAccessTab(currentUser, 'dashboard'));
+
+    if (blockedFromDashboard || !canAccessTab(currentUser, activeTab)) {
       const nextTab = getDefaultLandingTab(currentUser);
       setActiveTab(nextTab);
+      if (urlRequestsDashboard && blockedFromDashboard) {
+        try {
+          window.history.replaceState(null, '', '/');
+        } catch {
+          // ignore history errors in sandboxed iframes
+        }
+      }
       if (isProjectScopedTab(nextTab) && !selectedProjectId) {
         const accessible = projects
           .filter((p) => canAccessProject(currentUser, p.id))

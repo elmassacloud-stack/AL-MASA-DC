@@ -179,6 +179,7 @@ export function canAccessTab(
   tabId: string
 ): boolean {
   if (!user || user.status === 'disabled') return false;
+  if (tabId === 'dashboard' && user.role !== 'admin') return false;
   if (tabId === 'profile') return true;
   if (isSuperAdminEmail(user.email)) return true;
 

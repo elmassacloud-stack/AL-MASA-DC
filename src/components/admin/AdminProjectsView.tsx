@@ -45,6 +45,7 @@ import {
   SiteDeliverable,
   ExecutedWork
 } from '../../types';
+import { GlassKpiStage, GlassKpiCard } from '../common/GlassKpiCards';
 import { WORK_DISCIPLINE_CONFIG } from '../../config';
 import { dataService, formatFirestoreError } from '../../services/dataService';
 import {
@@ -687,55 +688,46 @@ export const AdminProjectsView: React.FC<Props> = ({
       )}
 
       {/* KPI Overview Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-          <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-            إجمالي المشاريع المسجلة
-          </div>
-          <div className="text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white mt-1">
-            {projects.length}
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-            {activeCount} نشط · {completedCount} مكتمل
-          </div>
-        </div>
+      <GlassKpiStage columns={4} ariaLabel="ملخص المشاريع">
+        <GlassKpiCard
+          title="إجمالي المشاريع المسجلة"
+          value={projects.length}
+          unit="مشروع"
+          note={`${activeCount} نشط · ${completedCount} مكتمل`}
+          icon={<Building2 className="w-[18px] h-[18px]" />}
+          tint="blue"
+          calmGrayNote
+        />
 
-        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-          <div className="text-[11px] font-semibold text-blue-700 dark:text-blue-400">
-            مشاريع محددة نطاق العمل
-          </div>
-          <div className="text-2xl font-extrabold font-mono tabular-nums text-blue-700 dark:text-blue-300 mt-1">
-            {scopedCount}
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-            من أصل {projects.length} مشروع مسجل
-          </div>
-        </div>
+        <GlassKpiCard
+          title="مشاريع محددة نطاق العمل"
+          value={scopedCount}
+          unit={`/ ${projects.length}`}
+          isFraction
+          note={`من أصل ${projects.length} مشروع مسجل`}
+          icon={<Target className="w-[18px] h-[18px]" />}
+          tint="indigo"
+        />
 
-        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-          <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-            مهندسو المواقع النشطون
-          </div>
-          <div className="text-2xl font-extrabold font-mono tabular-nums text-emerald-700 dark:text-emerald-300 mt-1">
-            {siteUsers.length}
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-            مرتبطون بصلاحيات المواقع
-          </div>
-        </div>
+        <GlassKpiCard
+          title="مهندسو المواقع النشطون"
+          value={siteUsers.length}
+          unit="مهندس"
+          note="مرتبطون بصلاحيات المواقع"
+          icon={<Users className="w-[18px] h-[18px]" />}
+          tint="emerald"
+        />
 
-        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-          <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-            إجمالي السجلات المرتبطة
-          </div>
-          <div className="text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white mt-1">
-            {reports.length + executedWorks.length + siteDeliverables.length}
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-            {reports.length} تقرير · {executedWorks.length} عمل منفذ · {siteDeliverables.length} تسليم
-          </div>
-        </div>
-      </div>
+        <GlassKpiCard
+          title="إجمالي السجلات المرتبطة"
+          value={reports.length + executedWorks.length + siteDeliverables.length}
+          unit="سجل"
+          note={`${reports.length} تقرير · ${executedWorks.length} عمل منفذ · ${siteDeliverables.length} تسليم`}
+          icon={<FileText className="w-[18px] h-[18px]" />}
+          tint="teal"
+          calmGrayNote
+        />
+      </GlassKpiStage>
 
       {/* Project Completion Progress Chart (Executed Works vs. Planned Works) */}
       {projects.length > 0 && (

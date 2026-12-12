@@ -51,6 +51,7 @@ import {
 } from '../../types';
 import { SUBMITTAL_STATUS_CONFIG, MAX_PDF_FILE_SIZE_BYTES } from '../../config';
 import { dataService, formatFirestoreError } from '../../services/dataService';
+import { GlassKpiStage, GlassKpiCard } from '../common/GlassKpiCards';
 import {
   parseDriveExcelWorkbook,
   getEffectiveSheetHeaders,
@@ -4824,26 +4825,30 @@ export const AdminExcelLogsView: React.FC<Props> = ({
               )}
 
               {/* Sheet Hero Analytics Strip: Last Code, Next Code, Counts, Status */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <GlassKpiStage columns={4} ariaLabel="ملخص شيت اللوج">
                 {/* Last Code Card */}
-                <div className="p-4 rounded-xl bg-slate-50/90 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 space-y-1.5">
-                  <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                    <span className="inline-flex items-center gap-1">
-                      <Hash className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                      <span>آخر كود في «{activeSheetAnalytics.sheetName}»</span>
-                    </span>
-                    {activeSheetAnalytics.lastCode && (
+                <GlassKpiCard
+                  title={`آخر كود في «${activeSheetAnalytics.sheetName}»`}
+                  value={activeSheetAnalytics.lastCode || 'غير متوفر'}
+                  codeValue
+                  codeTitle={activeSheetAnalytics.lastCode || '—'}
+                  icon={<Hash className="w-[18px] h-[18px]" />}
+                  tint="blue"
+                  calmGrayNote
+                  headerAction={
+                    activeSheetAnalytics.lastCode ? (
                       <button
                         type="button"
-                        onClick={() =>
-                          handleCopyCode(activeSheetAnalytics.lastCode, 'sheet-hero-last')
-                        }
-                        className="text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-1 cursor-pointer font-bold"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleCopyCode(activeSheetAnalytics.lastCode, 'sheet-hero-last');
+                        }}
+                        className="text-[11px] text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-1 cursor-pointer font-bold shrink-0"
                       >
                         {copiedCodeKey === 'sheet-hero-last' ? (
                           <>
-                            <Check className="w-3 h-3 text-emerald-600" />
-                            <span>تم النسخ</span>
+                            <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                            <span>تم</span>
                           </>
                         ) : (
                           <>
@@ -4852,64 +4857,45 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                           </>
                         )}
                       </button>
-                    )}
-                  </div>
-                  <div
-                    dir="ltr"
-                    className="text-base sm:text-lg font-extrabold font-mono tabular-nums text-slate-900 dark:text-white truncate text-right"
-                    title={activeSheetAnalytics.lastCode || '—'}
-                  >
-                    {activeSheetAnalytics.lastCode || 'غير متوفر'}
-                  </div>
-                  {(activeSheetAnalytics.latestSubmissionDate ||
-                    activeSheetAnalytics.latestReplyDate) && (
-                    <div className="text-[11px] text-slate-600 dark:text-slate-400 flex items-center gap-1.5 font-medium tabular-nums">
-                      <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
-                      <span>
-                        آخر تاريخ:{' '}
-                        <span
-                          dir="ltr"
-                          className="font-mono font-bold text-slate-700 dark:text-slate-200"
-                        >
-                          {activeSheetAnalytics.latestSubmissionDate ||
-                            activeSheetAnalytics.latestReplyDate}
-                        </span>
-                      </span>
-                    </div>
-                  )}
-                  {activeSheetAnalytics.lastRowCode &&
-                    activeSheetAnalytics.lastRowCode !== activeSheetAnalytics.lastCode && (
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                        آخر صف مُدخل:{' '}
-                        <span dir="ltr" className="font-mono font-semibold">
-                          {activeSheetAnalytics.lastRowCode}
-                        </span>
-                      </div>
-                    )}
-                </div>
+                    ) : undefined
+                  }
+                  note={
+                    activeSheetAnalytics.latestSubmissionDate ||
+                    activeSheetAnalytics.latestReplyDate
+                      ? `آخر تاريخ: ${activeSheetAnalytics.latestSubmissionDate || activeSheetAnalytics.latestReplyDate}`
+                      : activeSheetAnalytics.lastRowCode &&
+                        activeSheetAnalytics.lastRowCode !== activeSheetAnalytics.lastCode
+                      ? `آخر صف: ${activeSheetAnalytics.lastRowCode}`
+                      : 'مرجع آخر تقديم مسجل'
+                  }
+                />
 
                 {/* Next Suggested Code Card */}
-                <div className="p-4 rounded-xl bg-blue-50/60 dark:bg-blue-950/25 border border-blue-200/80 dark:border-blue-900/60 space-y-1.5">
-                  <div className="flex items-center justify-between text-[11px] font-semibold text-blue-700 dark:text-blue-300">
-                    <span className="inline-flex items-center gap-1">
-                      <GitBranch className="w-3.5 h-3.5" />
-                      <span>الكود التالي المقترح</span>
-                    </span>
-                    {activeSheetAnalytics.nextSuggestedCode && (
+                <GlassKpiCard
+                  title="الكود التالي المقترح"
+                  value={activeSheetAnalytics.nextSuggestedCode || '—'}
+                  codeValue
+                  codeTitle={activeSheetAnalytics.nextSuggestedCode || '—'}
+                  tintedNumber
+                  icon={<GitBranch className="w-[18px] h-[18px]" />}
+                  tint="indigo"
+                  headerAction={
+                    activeSheetAnalytics.nextSuggestedCode ? (
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={(e) => {
+                          e.stopPropagation();
                           handleCopyCode(
                             activeSheetAnalytics.nextSuggestedCode,
                             'sheet-hero-next'
-                          )
-                        }
-                        className="text-blue-700 dark:text-blue-300 hover:underline inline-flex items-center gap-1 cursor-pointer font-bold"
+                          );
+                        }}
+                        className="text-[11px] text-indigo-600 dark:text-indigo-300 hover:underline inline-flex items-center gap-1 cursor-pointer font-bold shrink-0"
                       >
                         {copiedCodeKey === 'sheet-hero-next' ? (
                           <>
-                            <Check className="w-3 h-3 text-emerald-600" />
-                            <span>تم النسخ</span>
+                            <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                            <span>تم</span>
                           </>
                         ) : (
                           <>
@@ -4918,98 +4904,106 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                           </>
                         )}
                       </button>
-                    )}
-                  </div>
-                  <div
-                    dir="ltr"
-                    className="text-base sm:text-lg font-extrabold font-mono tabular-nums text-blue-700 dark:text-blue-300 truncate text-right"
-                    title={activeSheetAnalytics.nextSuggestedCode || '—'}
-                  >
-                    {activeSheetAnalytics.nextSuggestedCode || '—'}
-                  </div>
-                  <div className="text-[11px] text-blue-700/75 dark:text-blue-400/80">
-                    {activeSheetAnalytics.prefixBreakdown.length > 1
+                    ) : undefined
+                  }
+                  note={
+                    activeSheetAnalytics.prefixBreakdown.length > 1
                       ? `يوجد ${activeSheetAnalytics.prefixBreakdown.length} سلاسل أكواد بالورقة`
-                      : 'تسلسل تلقائي بناءً على آخر رقم'}
-                  </div>
-                </div>
+                      : 'تسلسل تلقائي بناءً على آخر رقم'
+                  }
+                />
 
                 {/* Total Count & Revisions Card */}
-                <div className="p-4 rounded-xl bg-slate-50/90 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 space-y-1.5">
-                  <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                    العدد في التحليل (آخر REV فقط)
-                  </div>
-                  <div className="flex items-baseline gap-2">
-                    <span className="text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
-                      {activeSheetSerialSummary?.uniqueSerialsCount ?? activeSheetAnalytics.totalRows}
-                    </span>
-                    <span className="text-xs text-slate-500 dark:text-slate-400">بند</span>
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-                    {(activeSheetSerialSummary?.supersededCount ?? activeSheetAnalytics.supersededCount) > 0
+                <GlassKpiCard
+                  title="العدد في التحليل (آخر REV فقط)"
+                  value={
+                    activeSheetSerialSummary?.uniqueSerialsCount ??
+                    activeSheetAnalytics.totalRows
+                  }
+                  unit="بند"
+                  icon={<Layers className="w-[18px] h-[18px]" />}
+                  tint="amber"
+                  calmGrayNote
+                  note={
+                    (activeSheetSerialSummary?.supersededCount ??
+                      activeSheetAnalytics.supersededCount) > 0
                       ? `من ${activeSheetAnalytics.totalRawRows} صف · مستبعد ${activeSheetSerialSummary?.supersededCount ?? activeSheetAnalytics.supersededCount} مراجعة قديمة`
-                      : `${activeSheetSerialSummary?.uniqueSerialsCount ?? activeSheetAnalytics.uniqueCodesCount} كود فريد · ${activeSheetSerialSummary?.revisionsCount ?? activeSheetAnalytics.revisionsCount} مراجعة`}
-                  </div>
-                </div>
+                      : `${activeSheetSerialSummary?.uniqueSerialsCount ?? activeSheetAnalytics.uniqueCodesCount} كود فريد · ${activeSheetSerialSummary?.revisionsCount ?? activeSheetAnalytics.revisionsCount} مراجعة`
+                  }
+                />
 
                 {/* Status Summary Card (strictly per-serial latest revision) */}
-                <div className="p-4 rounded-xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200/80 dark:border-emerald-900/60 space-y-1.5">
-                  <div className="flex items-center justify-between text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-                    <span>
-                      {activeSheetAnalytics.hasStatusColumn
-                        ? 'موقف الاعتماد'
-                        : 'معلومات الورقة'}
-                    </span>
-                    {activeSheetAnalytics.hasStatusColumn && (
-                      <span className="font-mono tabular-nums font-bold">
-                        {activeSheetSerialSummary?.approvalRate ?? activeSheetAnalytics.approvalRate}% معتمد
-                      </span>
-                    )}
-                  </div>
-                  {activeSheetAnalytics.hasStatusColumn ? (
-                    <>
-                      <div className="flex flex-wrap items-baseline gap-2.5 font-mono tabular-nums text-sm font-extrabold">
-                        <span className="text-emerald-700 dark:text-emerald-300">
-                          A:{activeSheetSerialSummary?.statusCounts.A ?? activeSheetAnalytics.statusCounts.A}
-                        </span>
-                        <span className="text-teal-700 dark:text-teal-300">
-                          B:{activeSheetSerialSummary?.statusCounts.B ?? activeSheetAnalytics.statusCounts.B}
-                        </span>
-                        <span className="text-amber-700 dark:text-amber-300">
-                          W:{activeSheetSerialSummary?.statusCounts.W ?? activeSheetAnalytics.statusCounts.W}
-                        </span>
-                        <span className="text-rose-700 dark:text-rose-300">
-                          C/D:{activeSheetSerialSummary?.rejectedCount ?? activeSheetAnalytics.rejectedCount}
-                        </span>
-                        <span className="text-purple-700 dark:text-purple-300">
-                          H:{activeSheetSerialSummary?.statusCounts.H ?? activeSheetAnalytics.statusCounts.H}
-                        </span>
+                <GlassKpiCard
+                  title={
+                    activeSheetAnalytics.hasStatusColumn ? 'موقف الاعتماد' : 'معلومات الورقة'
+                  }
+                  icon={<CheckCircle2 className="w-[18px] h-[18px]" />}
+                  tint="emerald"
+                  customBody={
+                    activeSheetAnalytics.hasStatusColumn ? (
+                      <div className="space-y-1.5">
+                        <div className="flex items-baseline gap-1.5" dir="ltr">
+                          <span className="font-mono text-2xl font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                            {activeSheetSerialSummary?.approvalRate ??
+                              activeSheetAnalytics.approvalRate}
+                            %
+                          </span>
+                          <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                            معتمد
+                          </span>
+                        </div>
+                        <div
+                          dir="ltr"
+                          className="flex flex-wrap items-baseline justify-end gap-2 font-mono tabular-nums text-xs font-extrabold"
+                        >
+                          <span className="text-emerald-700 dark:text-emerald-300">
+                            A:
+                            {activeSheetSerialSummary?.statusCounts.A ??
+                              activeSheetAnalytics.statusCounts.A}
+                          </span>
+                          <span className="text-teal-700 dark:text-teal-300">
+                            B:
+                            {activeSheetSerialSummary?.statusCounts.B ??
+                              activeSheetAnalytics.statusCounts.B}
+                          </span>
+                          <span className="text-amber-700 dark:text-amber-300">
+                            W:
+                            {activeSheetSerialSummary?.statusCounts.W ??
+                              activeSheetAnalytics.statusCounts.W}
+                          </span>
+                          <span className="text-rose-700 dark:text-rose-300">
+                            C/D:
+                            {activeSheetSerialSummary?.rejectedCount ??
+                              activeSheetAnalytics.rejectedCount}
+                          </span>
+                          <span className="text-purple-700 dark:text-purple-300">
+                            H:
+                            {activeSheetSerialSummary?.statusCounts.H ??
+                              activeSheetAnalytics.statusCounts.H}
+                          </span>
+                        </div>
                       </div>
-                      <div className="text-[11px] text-slate-600 dark:text-slate-400 font-mono tabular-nums">
-                        C: {activeSheetSerialSummary?.statusCounts.C ?? activeSheetAnalytics.statusCounts.C} · D:{' '}
-                        {activeSheetSerialSummary?.statusCounts.D ?? activeSheetAnalytics.statusCounts.D} · H:{' '}
-                        {activeSheetSerialSummary?.statusCounts.H ?? activeSheetAnalytics.statusCounts.H}
-                        {(activeSheetSerialSummary?.statusCounts.OTHER ?? activeSheetAnalytics.statusCounts.OTHER) > 0
-                          ? ` · أخرى: ${activeSheetSerialSummary?.statusCounts.OTHER ?? activeSheetAnalytics.statusCounts.OTHER}`
-                          : ''}
-                        {(activeSheetSerialSummary?.supersededRejectedCount ?? 0) > 0
-                          ? ` · استُبعد ${activeSheetSerialSummary?.supersededRejectedCount} مرفوض لمراجعة أقدم`
-                          : ''}
+                    ) : (
+                      <div className="flex items-baseline gap-2">
+                        <span className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+                          {activeSheetAnalytics.headers.length}
+                        </span>
+                        <span className="text-xs text-slate-600 dark:text-slate-300">عمود</span>
                       </div>
-                    </>
-                  ) : (
-                    <>
-                      <div className="text-lg font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
-                        {activeSheetAnalytics.headers.length} عمود
-                      </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1">
-                        <Calendar className="w-3 h-3" />
-                        <span>{activeSheetAnalytics.latestSubmissionDate || 'بدون عمود موقف'}</span>
-                      </div>
-                    </>
-                  )}
-                </div>
-              </div>
+                    )
+                  }
+                  note={
+                    activeSheetAnalytics.hasStatusColumn
+                      ? `C: ${activeSheetSerialSummary?.statusCounts.C ?? activeSheetAnalytics.statusCounts.C} · D: ${activeSheetSerialSummary?.statusCounts.D ?? activeSheetAnalytics.statusCounts.D} · H: ${activeSheetSerialSummary?.statusCounts.H ?? activeSheetAnalytics.statusCounts.H}${
+                          (activeSheetSerialSummary?.statusCounts.OTHER ??
+                            activeSheetAnalytics.statusCounts.OTHER) > 0
+                            ? ` · أخرى: ${activeSheetSerialSummary?.statusCounts.OTHER ?? activeSheetAnalytics.statusCounts.OTHER}`
+                            : ''
+                        }`
+                      : activeSheetAnalytics.latestSubmissionDate || 'بدون عمود موقف'
+                  }
+                />
+              </GlassKpiStage>
 
               {/* Interactive Recharts Panel for This Internal Sheet */}
               {activeSheetAnalytics.totalRows > 0 &&

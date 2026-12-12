@@ -363,6 +363,8 @@ export interface PersonalNote {
   updatedAt: string;
 }
 
+export type PersonalExpenseStatus = 'pending' | 'approved' | 'rejected';
+
 export interface PersonalExpense {
   id: string;
   userId: string;
@@ -371,6 +373,10 @@ export interface PersonalExpense {
   description: string;
   amount: number;
   receipt?: ReportAttachment;
+  reviewStatus?: PersonalExpenseStatus;
+  reviewNote?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
   isSettled?: boolean;
   settledAt?: string;
   createdAt: string;

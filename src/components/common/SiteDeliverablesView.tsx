@@ -39,6 +39,7 @@ import {
   DeliverableUploadProgress
 } from '../../services/dataService';
 import { getAccessibleProjects, canAccessProject, canUserEdit } from '../../utils/accessControl';
+import { GlassKpiStage, GlassKpiCard } from './GlassKpiCards';
 import {
   preparePdfFromFiles,
   formatFileSize,
@@ -943,40 +944,56 @@ export const SiteDeliverablesView: React.FC<Props> = ({
       )}
 
       {/* Summary KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs">
-          <span className="text-xs font-bold text-slate-600 dark:text-slate-400">
-            الملفات النشطة (آخر 48 ساعة)
-          </span>
-          <div className="text-2xl font-extrabold text-slate-900 dark:text-white font-mono mt-1">
-            {counts.total}
-          </div>
-        </div>
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs">
-          <span className="text-xs font-bold text-amber-700 dark:text-amber-400">
-            في انتظار الاستلام
-          </span>
-          <div className="text-2xl font-extrabold text-amber-600 dark:text-amber-400 font-mono mt-1">
-            {counts.pending}
-          </div>
-        </div>
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs">
-          <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400">
-            تم الاستلام والأرشفة
-          </span>
-          <div className="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 font-mono mt-1">
-            {counts.received}
-          </div>
-        </div>
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs">
-          <span className="text-xs font-bold text-rose-700 dark:text-rose-400">
-            يحتاج مراجعة / إعادة إرسال
-          </span>
-          <div className="text-2xl font-extrabold text-rose-600 dark:text-rose-400 font-mono mt-1">
-            {counts.revision}
-          </div>
-        </div>
-      </div>
+      <GlassKpiStage columns={4} ariaLabel="ملخص استلامات الموقع">
+        <GlassKpiCard
+          title="الملفات النشطة (آخر 48 ساعة)"
+          value={counts.total}
+          unit="ملف"
+          note="إجمالي التسليمات المعروضة"
+          icon={<FileUp className="w-[18px] h-[18px]" />}
+          tint="blue"
+          calmGrayNote
+          isSelected={filterStatus === 'all'}
+          onClick={() => setFilterStatus('all')}
+        />
+        <GlassKpiCard
+          title="في انتظار الاستلام"
+          value={counts.pending}
+          unit="ملف"
+          note={counts.pending > 0 ? 'بانتظار التأكيد والاستلام' : 'لا توجد ملفات معلقة'}
+          icon={<Clock className="w-[18px] h-[18px]" />}
+          tint="amber"
+          isSelected={filterStatus === 'pending_receipt'}
+          onClick={() =>
+            setFilterStatus((prev) => (prev === 'pending_receipt' ? 'all' : 'pending_receipt'))
+          }
+        />
+        <GlassKpiCard
+          title="تم الاستلام والأرشفة"
+          value={counts.received}
+          unit="ملف"
+          note="مؤرشفة ومستلمة بنجاح"
+          icon={<CheckCircle2 className="w-[18px] h-[18px]" />}
+          tint="emerald"
+          isSelected={filterStatus === 'received'}
+          onClick={() =>
+            setFilterStatus((prev) => (prev === 'received' ? 'all' : 'received'))
+          }
+        />
+        <GlassKpiCard
+          title="يحتاج مراجعة / إعادة إرسال"
+          value={counts.revision}
+          unit="ملف"
+          note={counts.revision > 0 ? 'مطلوب تعديل وإعادة رفع' : 'لا توجد ملاحظات مراجعة'}
+          icon={<AlertCircle className="w-[18px] h-[18px]" />}
+          tint="red"
+          tintedNumber={counts.revision > 0}
+          isSelected={filterStatus === 'needs_revision'}
+          onClick={() =>
+            setFilterStatus((prev) => (prev === 'needs_revision' ? 'all' : 'needs_revision'))
+          }
+        />
+      </GlassKpiStage>
 
       {/* Filters Bar */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">

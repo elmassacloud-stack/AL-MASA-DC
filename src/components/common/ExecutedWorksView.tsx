@@ -36,6 +36,7 @@ import {
   ReportAttachment
 } from '../../types';
 import { BoqProgressSection } from './BoqProgressSection';
+import { GlassKpiStage, GlassKpiCard } from './GlassKpiCards';
 import { WORK_DISCIPLINE_CONFIG, MAX_REPORT_ATTACHMENTS } from '../../config';
 import {
   dataService,
@@ -923,32 +924,42 @@ export const ExecutedWorksView: React.FC<Props> = ({
           )}
 
           {/* Summary KPIs */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800">
-              <span className="text-xs font-bold text-slate-600 dark:text-slate-400">إجمالي البنود</span>
-              <div className="text-2xl font-extrabold text-slate-900 dark:text-white font-mono mt-1">
-                {totalCount}
-              </div>
-            </div>
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800">
-          <span className="text-xs font-bold text-blue-600 dark:text-blue-400">مكتملة 100%</span>
-          <div className="text-2xl font-extrabold text-blue-700 dark:text-blue-300 font-mono mt-1">
-            {completedCount}
-          </div>
-        </div>
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800">
-          <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">معتمدة (DC)</span>
-          <div className="text-2xl font-extrabold text-emerald-700 dark:text-emerald-300 font-mono mt-1">
-            {approvedCount}
-          </div>
-        </div>
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800">
-          <span className="text-xs font-bold text-amber-600 dark:text-amber-400">قيد المراجعة</span>
-          <div className="text-2xl font-extrabold text-amber-700 dark:text-amber-300 font-mono mt-1">
-            {pendingCount}
-          </div>
-        </div>
-      </div>
+          <GlassKpiStage columns={4} ariaLabel="ملخص الأعمال المنفذة">
+            <GlassKpiCard
+              title="إجمالي البنود"
+              value={totalCount}
+              unit="بند"
+              note="الأعمال المسجلة في النطاق"
+              icon={<Hammer className="w-[18px] h-[18px]" />}
+              tint="indigo"
+              calmGrayNote
+            />
+            <GlassKpiCard
+              title="مكتملة 100%"
+              value={completedCount}
+              unit={`/ ${totalCount}`}
+              isFraction
+              note={`${totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0}% نسبة الاكتمال`}
+              icon={<CheckCircle2 className="w-[18px] h-[18px]" />}
+              tint="blue"
+            />
+            <GlassKpiCard
+              title="معتمدة (DC)"
+              value={approvedCount}
+              unit="بند"
+              note="تمت مراجعتها واعتمادها"
+              icon={<ShieldCheck className="w-[18px] h-[18px]" />}
+              tint="emerald"
+            />
+            <GlassKpiCard
+              title="قيد المراجعة"
+              value={pendingCount}
+              unit="بند"
+              note={pendingCount > 0 ? 'بانتظار اعتماد المراقبة' : 'تمت مراجعة كافة البنود'}
+              icon={<Clock className="w-[18px] h-[18px]" />}
+              tint="amber"
+            />
+          </GlassKpiStage>
 
       {/* Daily Progress Bar Per Project */}
       {accessibleProjects.length > 0 && (

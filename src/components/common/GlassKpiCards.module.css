@@ -1,0 +1,666 @@
+/* ============================================================================
+   LIGHT MODE (Default) — Translucent Light Glass over Soft Ambient Color Blobs
+   ============================================================================ */
+.stage {
+  position: relative;
+  overflow: hidden;
+  border-radius: 26px;
+  padding: 20px 18px;
+  background-color: rgba(255, 255, 255, 0.5);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 12px 32px -20px rgba(15, 23, 42, 0.14);
+  font-family: 'IBM Plex Sans Arabic', sans-serif;
+  direction: rtl;
+  isolation: isolate;
+}
+
+.blobs {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+}
+
+.blob {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(70px);
+  will-change: transform;
+}
+
+.blobBlue {
+  width: 260px;
+  height: 260px;
+  top: -70px;
+  right: 4%;
+  background: #3b6bff;
+  opacity: 0.24;
+  animation: driftBlue 22s ease-in-out infinite alternate;
+}
+
+.blobPink {
+  width: 240px;
+  height: 240px;
+  bottom: -75px;
+  right: 32%;
+  background: #ff4f8b;
+  opacity: 0.2;
+  animation: driftPink 22s ease-in-out -5s infinite alternate;
+}
+
+.blobOrange {
+  width: 230px;
+  height: 230px;
+  top: -65px;
+  left: 28%;
+  background: #f59e0b;
+  opacity: 0.22;
+  animation: driftOrange 22s ease-in-out -10s infinite alternate;
+}
+
+.blobTeal {
+  width: 255px;
+  height: 255px;
+  bottom: -70px;
+  left: 3%;
+  background: #19d3a2;
+  opacity: 0.25;
+  animation: driftTeal 22s ease-in-out -14s infinite alternate;
+}
+
+@keyframes driftBlue {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(-28px, 24px, 0) scale(1.12);
+  }
+}
+
+@keyframes driftPink {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(26px, -22px, 0) scale(1.1);
+  }
+}
+
+@keyframes driftOrange {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(22px, 26px, 0) scale(1.14);
+  }
+}
+
+@keyframes driftTeal {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(-24px, -20px, 0) scale(1.11);
+  }
+}
+
+.grid {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+  gap: 14px;
+  direction: rtl;
+}
+
+@media (min-width: 640px) {
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1024px) {
+  .gridCols2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+  .gridCols3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+  }
+  .gridCols4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+  }
+  .gridCols5 {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 16px;
+  }
+}
+
+/* Outer tilt wrapper: holds ONLY the 3D perspective tilt transform (no backdrop-filter, no preserve-3d) */
+.cardTiltWrap {
+  position: relative;
+  border-radius: 22px;
+  will-change: transform;
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  height: 100%;
+}
+
+.cardTiltWrapActive {
+  transition: transform 0.08s ease-out;
+}
+
+.cardTiltWrapInteractive {
+  cursor: pointer;
+}
+
+.cardTiltWrapInteractive:focus-visible {
+  outline: none;
+}
+
+/* Inner crystal glass surface: holds backdrop-filter, overflow clipping, borders, sheen & spotlight */
+.card {
+  --mx: 50%;
+  --my: 50%;
+  --tint-rgb: 37, 99, 235;
+  --tint-hex: #2563eb;
+  --note-color: #1d4ed8;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  direction: rtl;
+  border-radius: 22px;
+  padding: 18px 20px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  background-image: linear-gradient(
+    155deg,
+    rgba(255, 255, 255, 0.85),
+    rgba(255, 255, 255, 0.45) 50%,
+    rgba(255, 255, 255, 0.7)
+  );
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  backdrop-filter: blur(22px) saturate(160%);
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 0 0 1px rgba(15, 23, 42, 0.06),
+    0 14px 34px -14px rgba(30, 41, 90, 0.28);
+  transition:
+    border-color 0.25s ease,
+    box-shadow 0.25s ease;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 100%;
+  min-height: 146px;
+  text-align: right;
+  user-select: none;
+}
+
+.cardTiltWrap:hover .card {
+  border-color: rgba(var(--tint-rgb), 0.35);
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 0 0 1px rgba(var(--tint-rgb), 0.14),
+    0 18px 38px -14px rgba(30, 41, 90, 0.32),
+    0 8px 24px -10px rgba(var(--tint-rgb), 0.2);
+}
+
+.cardSelected,
+.cardTiltWrapInteractive:focus-visible .card {
+  border-color: rgba(var(--tint-rgb), 0.65);
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 0 0 1px rgba(var(--tint-rgb), 0.35),
+    0 16px 36px -12px rgba(var(--tint-rgb), 0.3);
+}
+
+/* Mouse-following radial spotlight */
+.card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  transition: opacity 0.28s ease;
+  background: radial-gradient(
+    220px circle at var(--mx) var(--my),
+    rgba(var(--tint-rgb), 0.14),
+    transparent 68%
+  );
+}
+
+.cardTiltWrap:hover .card::before {
+  opacity: 1;
+}
+
+/* Slanted glass sheen */
+.card::after {
+  content: '';
+  position: absolute;
+  top: -45%;
+  left: -35%;
+  width: 170%;
+  height: 190%;
+  pointer-events: none;
+  z-index: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 34%,
+    rgba(255, 255, 255, 0.38) 50%,
+    transparent 66%
+  );
+  transform: rotate(18deg);
+}
+
+.cardContent {
+  position: relative;
+  z-index: 1;
+  direction: rtl;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 100%;
+  gap: 12px;
+}
+
+.topRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.topRight {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.title {
+  direction: rtl;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: #0f172a;
+  letter-spacing: -0.01em;
+}
+
+.iconBox {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: rgba(var(--tint-rgb), 0.12);
+  border: 1px solid rgba(var(--tint-rgb), 0.35);
+  color: var(--tint-hex);
+  box-shadow:
+    0 6px 16px -6px rgba(var(--tint-rgb), 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.75);
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+
+.cardTiltWrap:hover .iconBox {
+  transform: scale(1.06);
+  box-shadow:
+    0 8px 20px -6px rgba(var(--tint-rgb), 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.metricRow {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  flex-wrap: wrap;
+  direction: rtl;
+}
+
+.metricFraction {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.number {
+  font-family: 'Space Grotesk', sans-serif;
+  font-weight: 700;
+  font-size: 2.35rem;
+  line-height: 1.04;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  direction: ltr;
+  unicode-bidi: isolate;
+  color: #0f172a;
+  text-shadow: 0 0 16px rgba(var(--tint-rgb), 0.18);
+}
+
+.numberLg {
+  font-size: 2.6rem;
+}
+
+.numberCode {
+  font-family: 'Space Grotesk', 'JetBrains Mono', monospace;
+  font-weight: 700;
+  font-size: 1.1rem;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  direction: ltr;
+  unicode-bidi: isolate;
+  color: #0f172a;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: block;
+  text-align: right;
+}
+
+.numberTinted {
+  color: var(--tint-hex);
+}
+
+.unit {
+  direction: rtl;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: #475569;
+  font-variant-numeric: tabular-nums;
+}
+
+.unitMono {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 0.98rem;
+  font-weight: 600;
+  color: #475569;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.noteRow {
+  direction: rtl;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--note-color);
+  line-height: 1.35;
+}
+
+.noteCalmGray {
+  color: #475569;
+}
+
+.noteDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+  background-color: var(--tint-hex);
+  box-shadow: 0 0 8px rgba(var(--tint-rgb), 0.55);
+}
+
+.noteDotCalmGray {
+  background-color: #64748b;
+  box-shadow: 0 0 6px rgba(100, 116, 139, 0.38);
+}
+
+/* Light-mode deep tint palette (WCAG AA contrast on translucent white) */
+.tintBlue {
+  --tint-rgb: 37, 99, 235;
+  --tint-hex: #2563eb;
+  --note-color: #1d4ed8;
+}
+
+.tintRed {
+  --tint-rgb: 225, 29, 72;
+  --tint-hex: #e11d48;
+  --note-color: #be123c;
+}
+
+.tintAmber {
+  --tint-rgb: 217, 119, 6;
+  --tint-hex: #d97706;
+  --note-color: #b45309;
+}
+
+.tintPink {
+  --tint-rgb: 219, 39, 119;
+  --tint-hex: #db2777;
+  --note-color: #be185d;
+}
+
+.tintTeal {
+  --tint-rgb: 13, 148, 136;
+  --tint-hex: #0d9488;
+  --note-color: #0f766e;
+}
+
+.tintEmerald {
+  --tint-rgb: 5, 150, 105;
+  --tint-hex: #059669;
+  --note-color: #047857;
+}
+
+.tintIndigo {
+  --tint-rgb: 79, 70, 229;
+  --tint-hex: #4f46e5;
+  --note-color: #4338ca;
+}
+
+.tintSlate {
+  --tint-rgb: 71, 85, 105;
+  --tint-hex: #475569;
+  --note-color: #334155;
+}
+
+/* ============================================================================
+   DARK MODE — Crystal Glass Design over Deep #060a18 Base
+   ============================================================================ */
+:global(.dark) .stage {
+  padding: 22px 20px;
+  background-color: #060a18;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 22px 48px -20px rgba(3, 7, 18, 0.72);
+}
+
+:global(.dark) .blobBlue {
+  background: #3b6bff;
+  opacity: 0.5;
+}
+
+:global(.dark) .blobPink {
+  background: #ff4f8b;
+  opacity: 0.44;
+}
+
+:global(.dark) .blobOrange {
+  background: #ffa63d;
+  opacity: 0.4;
+}
+
+:global(.dark) .blobTeal {
+  background: #19d3a2;
+  opacity: 0.48;
+}
+
+:global(.dark) .card {
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background-color: rgba(255, 255, 255, 0.075);
+  background-image: linear-gradient(
+    155deg,
+    rgba(255, 255, 255, 0.16),
+    rgba(255, 255, 255, 0.03) 45%,
+    rgba(255, 255, 255, 0.07)
+  );
+  -webkit-backdrop-filter: blur(26px) saturate(170%);
+  backdrop-filter: blur(26px) saturate(170%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06),
+    inset 0 0 28px rgba(255, 255, 255, 0.04),
+    0 18px 40px -14px rgba(0, 0, 0, 0.55);
+}
+
+:global(.dark) .cardTiltWrap:hover .card {
+  border-color: rgba(255, 255, 255, 0.34);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.54),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.08),
+    inset 0 0 32px rgba(var(--tint-rgb), 0.12),
+    0 24px 48px -16px rgba(0, 0, 0, 0.7),
+    0 0 28px -8px rgba(var(--tint-rgb), 0.32);
+}
+
+:global(.dark) .cardSelected,
+:global(.dark) .cardTiltWrapInteractive:focus-visible .card {
+  border-color: rgba(var(--tint-rgb), 0.7);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.52),
+    0 20px 42px -14px rgba(0, 0, 0, 0.7),
+    0 0 30px -6px rgba(var(--tint-rgb), 0.38);
+}
+
+:global(.dark) .card::before {
+  background: radial-gradient(
+    220px circle at var(--mx) var(--my),
+    rgba(var(--tint-rgb), 0.3),
+    transparent 68%
+  );
+}
+
+:global(.dark) .card::after {
+  background: linear-gradient(
+    90deg,
+    transparent 32%,
+    rgba(255, 255, 255, 0.1) 50%,
+    transparent 68%
+  );
+}
+
+:global(.dark) .title {
+  color: rgba(241, 245, 249, 0.88);
+}
+
+:global(.dark) .iconBox {
+  background: rgba(var(--tint-rgb), 0.2);
+  border: 1px solid rgba(var(--tint-rgb), 0.45);
+  box-shadow:
+    0 0 18px rgba(var(--tint-rgb), 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+:global(.dark) .cardTiltWrap:hover .iconBox {
+  box-shadow:
+    0 0 24px rgba(var(--tint-rgb), 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+:global(.dark) .number {
+  color: #f8fafc;
+  text-shadow: 0 0 24px rgba(var(--tint-rgb), 0.48);
+}
+
+:global(.dark) .numberCode {
+  color: #f8fafc;
+}
+
+:global(.dark) .numberTinted {
+  color: var(--tint-hex);
+}
+
+:global(.dark) .unit {
+  color: rgba(203, 213, 225, 0.78);
+}
+
+:global(.dark) .unitMono {
+  color: rgba(203, 213, 225, 0.76);
+}
+
+:global(.dark) .noteRow {
+  font-weight: 500;
+  color: var(--tint-hex);
+}
+
+:global(.dark) .noteCalmGray {
+  color: #94a3b8;
+}
+
+:global(.dark) .noteDot {
+  box-shadow: 0 0 10px rgba(var(--tint-rgb), 0.85);
+}
+
+:global(.dark) .noteDotCalmGray {
+  background-color: #94a3b8;
+  box-shadow: 0 0 8px rgba(148, 163, 184, 0.55);
+}
+
+:global(.dark) .tintBlue {
+  --tint-rgb: 59, 107, 255;
+  --tint-hex: #699bff;
+  --note-color: #699bff;
+}
+
+:global(.dark) .tintRed {
+  --tint-rgb: 255, 77, 109;
+  --tint-hex: #ff6b81;
+  --note-color: #ff6b81;
+}
+
+:global(.dark) .tintAmber {
+  --tint-rgb: 255, 166, 61;
+  --tint-hex: #ffb454;
+  --note-color: #ffb454;
+}
+
+:global(.dark) .tintPink {
+  --tint-rgb: 255, 79, 139;
+  --tint-hex: #ff77a8;
+  --note-color: #ff77a8;
+}
+
+:global(.dark) .tintTeal {
+  --tint-rgb: 25, 211, 162;
+  --tint-hex: #2ee6b7;
+  --note-color: #2ee6b7;
+}
+
+:global(.dark) .tintEmerald {
+  --tint-rgb: 16, 185, 129;
+  --tint-hex: #34d399;
+  --note-color: #34d399;
+}
+
+:global(.dark) .tintIndigo {
+  --tint-rgb: 129, 140, 248;
+  --tint-hex: #a5b4fc;
+  --note-color: #a5b4fc;
+}
+
+:global(.dark) .tintSlate {
+  --tint-rgb: 148, 163, 184;
+  --tint-hex: #cbd5e1;
+  --note-color: #94a3b8;
+}
+
+@media (min-width: 640px) and (max-width: 1023px) {
+  .spanTwoTablet {
+    grid-column: span 2 / span 2;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .blob {
+    animation: none;
+  }
+  .cardTiltWrap {
+    transition: none;
+  }
+}

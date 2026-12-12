@@ -35,6 +35,7 @@ import {
   getTabOptionsForRole,
   getTabLabel
 } from '../../utils/accessControl';
+import { GlassKpiStage, GlassKpiCard } from '../common/GlassKpiCards';
 
 interface TabPermissionsPickerProps {
   role: UserRole;
@@ -580,7 +581,55 @@ export const AdminUsersView: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Search & Summary Bar */}
+      {/* Users Summary KPI Strip */}
+      <GlassKpiStage columns={5} ariaLabel="ملخص المستخدمين">
+        <GlassKpiCard
+          title="إجمالي المستخدمين"
+          value={users.length}
+          unit="حساب"
+          note="الحسابات المسجلة بالنظام"
+          icon={<Users className="w-[18px] h-[18px]" />}
+          tint="blue"
+          calmGrayNote
+        />
+        <GlassKpiCard
+          title="حسابات نشطة"
+          value={activeCount}
+          unit={`/ ${users.length}`}
+          isFraction
+          note="مصرح لهم بالدخول"
+          icon={<CheckCircle2 className="w-[18px] h-[18px]" />}
+          tint="emerald"
+        />
+        <GlassKpiCard
+          title="حسابات معطلة"
+          value={disabledCount}
+          unit="حساب"
+          note={disabledCount > 0 ? 'موقوفة مؤقتاً' : 'لا توجد حسابات معطلة'}
+          icon={<XCircle className="w-[18px] h-[18px]" />}
+          tint="red"
+          tintedNumber={disabledCount > 0}
+        />
+        <GlassKpiCard
+          title="وضع معدل (EDIT)"
+          value={editModeCount}
+          unit="مستخدم"
+          note="صلاحية إضافة وتعديل"
+          icon={<Edit2 className="w-[18px] h-[18px]" />}
+          tint="indigo"
+        />
+        <GlassKpiCard
+          title="قارئ فقط (VIEW)"
+          value={viewModeCount}
+          unit="مستخدم"
+          note="صلاحية عرض وتصدير فقط"
+          icon={<Eye className="w-[18px] h-[18px]" />}
+          tint="amber"
+          spanTwoTablet
+        />
+      </GlassKpiStage>
+
+      {/* Search Bar */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="relative flex-1 max-w-md">
           <input
@@ -592,23 +641,8 @@ export const AdminUsersView: React.FC<Props> = ({
           />
           <Search className="w-4 h-4 text-slate-400 absolute right-3 top-3 pointer-events-none" />
         </div>
-
-        <div className="flex flex-wrap items-center gap-2 text-xs font-bold tabular-nums">
-          <span className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-            الإجمالي: {users.length}
-          </span>
-          <span className="px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-            نشط: {activeCount}
-          </span>
-          <span className="px-3 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
-            معطل: {disabledCount}
-          </span>
-          <span className="px-3 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-            معدل (EDIT): {editModeCount}
-          </span>
-          <span className="px-3 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
-            قارئ فقط (VIEW): {viewModeCount}
-          </span>
+        <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
+          عرض {filteredUsers.length} من أصل {users.length} مستخدم
         </div>
       </div>
 

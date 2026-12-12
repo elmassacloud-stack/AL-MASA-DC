@@ -1,15 +1,9 @@
 import React, { lazy, Suspense, useState } from 'react';
 import {
-  TrendingUp,
-  AlertTriangle,
-  FileCheck2,
-  Clock,
   Building,
   CheckCircle2,
   XCircle,
   ArrowUpRight,
-  ShieldAlert,
-  Calendar,
   Layers,
   Search,
   Plus,
@@ -29,6 +23,7 @@ import {
   triggerPdfDownload,
   TabularPdfSection
 } from '../../utils/pdfReportExporter';
+import { GlassKpiSection } from './GlassKpiSection';
 
 const AdminAnalyticsCharts = lazy(() =>
   import('./AdminAnalyticsCharts').then((m) => ({ default: m.AdminAnalyticsCharts }))
@@ -315,116 +310,18 @@ export const AdminDashboard: React.FC<Props> = ({
       </div>
 
       {/* =========================================================================
-          KEY PERFORMANCE INDICATORS (KPIs) CARDS
+          KEY PERFORMANCE INDICATORS (KPIs) CARDS — CRYSTAL GLASS
           ========================================================================= */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
-        {/* KPI 1: Reports Received Today */}
-        <div
-          onClick={() => onNavigateTab('reports')}
-          className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs hover:border-blue-400 dark:hover:border-blue-600 transition-all cursor-pointer group"
-        >
-          <div className="flex items-center justify-between text-slate-700 dark:text-slate-300 mb-2">
-            <span className="text-xs font-bold">تقارير اليوم</span>
-            <div className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400 flex items-center justify-center">
-              <FileCheck2 className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="flex items-baseline gap-1.5">
-            <span className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white font-mono">
-              {reportsReceivedCount}
-            </span>
-            <span className="text-xs text-slate-700 dark:text-slate-300 font-mono font-medium">/ {reportsExpectedCount}</span>
-          </div>
-          <div className="mt-2 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
-            <span>{Math.round((reportsReceivedCount / Math.max(1, reportsExpectedCount)) * 100)}% تم الاستلام</span>
-          </div>
-        </div>
-
-        {/* KPI 2: Urgent Issues */}
-        <div
-          onClick={() => onNavigateTab('issues')}
-          className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs hover:border-red-400 dark:hover:border-red-600 transition-all cursor-pointer group"
-        >
-          <div className="flex items-center justify-between text-slate-700 dark:text-slate-300 mb-2">
-            <span className="text-xs font-bold">مشكلات عاجلة</span>
-            <div className="w-8 h-8 rounded-lg bg-red-50 dark:bg-red-950 text-red-600 dark:text-red-400 flex items-center justify-center">
-              <AlertTriangle className="w-4 h-4 animate-pulse" />
-            </div>
-          </div>
-          <div className="flex items-baseline gap-1.5">
-            <span className={`text-2xl sm:text-3xl font-extrabold font-mono ${urgentIssues.length > 0 ? 'text-red-600 dark:text-red-400' : 'text-slate-900 dark:text-white'}`}>
-              {urgentIssues.length}
-            </span>
-            <span className="text-xs text-slate-700 dark:text-slate-300">بلاغ عاجل</span>
-          </div>
-          <div className="mt-2 text-[11px] font-semibold text-red-700 dark:text-red-400">
-            {urgentIssues.length > 0 ? 'تتطلب تدخلاً فورياً' : 'الوضع مستقر'}
-          </div>
-        </div>
-
-        {/* KPI 3: Open Issues Total */}
-        <div
-          onClick={() => onNavigateTab('issues')}
-          className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs hover:border-amber-400 dark:hover:border-amber-600 transition-all cursor-pointer"
-        >
-          <div className="flex items-center justify-between text-slate-700 dark:text-slate-300 mb-2">
-            <span className="text-xs font-bold">إجمالي العوائق</span>
-            <div className="w-8 h-8 rounded-lg bg-amber-50 dark:bg-amber-950 text-amber-600 dark:text-amber-400 flex items-center justify-center">
-              <ShieldAlert className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="flex items-baseline gap-1.5">
-            <span className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white font-mono">
-              {openIssues.length}
-            </span>
-            <span className="text-xs text-slate-700 dark:text-slate-300">قيد المتابعة</span>
-          </div>
-          <div className="mt-2 text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-            {issues.length} مسجلة إجمالاً
-          </div>
-        </div>
-
-        {/* KPI 4: Overdue Tasks */}
-        <div
-          onClick={() => onNavigateTab('tasks')}
-          className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs hover:border-rose-400 dark:hover:border-rose-600 transition-all cursor-pointer"
-        >
-          <div className="flex items-center justify-between text-slate-700 dark:text-slate-300 mb-2">
-            <span className="text-xs font-bold">مهام متأخرة</span>
-            <div className="w-8 h-8 rounded-lg bg-rose-50 dark:bg-rose-950 text-rose-600 dark:text-rose-400 flex items-center justify-center">
-              <Clock className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="flex items-baseline gap-1.5">
-            <span className={`text-2xl sm:text-3xl font-extrabold font-mono ${overdueTasks.length > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-white'}`}>
-              {overdueTasks.length}
-            </span>
-            <span className="text-xs text-slate-700 dark:text-slate-300">تجاوزت الموعد</span>
-          </div>
-          <div className="mt-2 text-[11px] font-semibold text-rose-700 dark:text-rose-400">
-            {overdueTasks.length > 0 ? 'مطلوب حث الموقع' : 'جميع المهام بالموعد'}
-          </div>
-        </div>
-
-        {/* KPI 5: Average Resolution Time */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs col-span-2 sm:col-span-1">
-          <div className="flex items-center justify-between text-slate-700 dark:text-slate-300 mb-2">
-            <span className="text-xs font-bold">سرعة الحل</span>
-            <div className="w-8 h-8 rounded-lg bg-teal-50 dark:bg-teal-950 text-teal-600 dark:text-teal-400 flex items-center justify-center">
-              <TrendingUp className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="flex items-baseline gap-1.5">
-            <span className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white font-mono">
-              {avgResolutionDays}
-            </span>
-            <span className="text-xs text-slate-700 dark:text-slate-300">يوم</span>
-          </div>
-          <div className="mt-2 text-[11px] font-semibold text-teal-700 dark:text-teal-400">
-            متوسط وقت معالجة العائق
-          </div>
-        </div>
-      </div>
+      <GlassKpiSection
+        reportsReceivedCount={reportsReceivedCount}
+        reportsExpectedCount={reportsExpectedCount}
+        urgentIssuesCount={urgentIssues.length}
+        openIssuesCount={openIssues.length}
+        totalIssuesCount={issues.length}
+        overdueTasksCount={overdueTasks.length}
+        avgResolutionDays={avgResolutionDays}
+        onNavigateTab={onNavigateTab}
+      />
 
       {/* =========================================================================
           INTERACTIVE ANALYTICS CHARTS (RECHARTS)

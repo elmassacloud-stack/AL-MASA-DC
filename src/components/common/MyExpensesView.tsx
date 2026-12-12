@@ -10,6 +10,9 @@ import {
   Trash2,
   Edit2,
   CheckCircle2,
+  XCircle,
+  Check,
+  RotateCcw,
   Clock,
   Search,
   Calendar,
@@ -21,7 +24,12 @@ import {
   Receipt
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
-import { PersonalExpense, ReportAttachment, UserProfile } from '../../types';
+import {
+  PersonalExpense,
+  PersonalExpenseStatus,
+  ReportAttachment,
+  UserProfile
+} from '../../types';
 import { dataService } from '../../services/dataService';
 import { getTodayDateStr } from '../../seedData';
 import { canUserEdit } from '../../utils/accessControl';
@@ -31,6 +39,7 @@ import {
   prepareReportAttachmentFile,
   PreparedReportAttachment
 } from '../../utils/pdfUtils';
+import { GlassKpiStage, GlassKpiCard } from './GlassKpiCards';
 
 interface MyExpensesViewProps {
   currentUser: UserProfile;
@@ -46,6 +55,19 @@ const QUICK_EXPENSE_PRESETS = [
   'طباعة وتصوير',
   'مستلزمات مكتب'
 ];
+
+function getExpenseStatus(exp: PersonalExpense): PersonalExpenseStatus {
+  if (exp.reviewStatus === 'approved' || exp.reviewStatus === 'rejected' || exp.reviewStatus === 'pending') {
+    return exp.reviewStatus;
+  }
+  return exp.isSettled ? 'approved' : 'pending';
+}
+
+function getExpenseStatusLabel(status: PersonalExpenseStatus): string {
+  if (status === 'approved') return 'موافق عليه';
+  if (status === 'rejected') return 'مرفوض';
+  return 'قيد المراجعة';
+}
 
 function formatCurrency(value: number): string {
   return new Intl.NumberFormat('en-US', {
@@ -79,11 +101,16 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
   const [dateFrom, setDateFrom] = useState<string>('');
   const [dateTo, setDateTo] = useState<string>('');
   const [selectedUserId, setSelectedUserId] = useState<string>('all');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'settled'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | PersonalExpenseStatus>('all');
 
   // Row actions state
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busyRowId, setBusyRowId] = useState<string | null>(null);
+
+  // Reject reason modal state (Admin)
+  const [rejectingExpense, setRejectingExpense] = useState<PersonalExpense | null>(null);
+  const [rejectReason, setRejectReason] = useState<string>('');
+  const [isSubmittingReject, setIsSubmittingReject] = useState<boolean>(false);
 
   // Edit modal state
   const [editingExpense, setEditingExpense] = useState<PersonalExpense | null>(null);
@@ -129,6 +156,7 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
   const filteredExpenses = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return visibleBaseExpenses.filter((exp) => {
+      const status = getExpenseStatus(exp);
       if (isAdmin && selectedUserId === 'mine' && exp.userId !== currentUser.id) {
         return false;
       }
@@ -137,10 +165,9 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
       }
       if (dateFrom && exp.expenseDate < dateFrom) return false;
       if (dateTo && exp.expenseDate > dateTo) return false;
-      if (statusFilter === 'pending' && exp.isSettled) return false;
-      if (statusFilter === 'settled' && !exp.isSettled) return false;
+      if (statusFilter !== 'all' && status !== statusFilter) return false;
       if (q) {
-        const haystack = `${exp.description} ${exp.userName} ${exp.expenseDate}`.toLowerCase();
+        const haystack = `${exp.description} ${exp.userName} ${exp.expenseDate} ${exp.reviewNote || ''}`.toLowerCase();
         if (!haystack.includes(q)) return false;
       }
       return true;
@@ -159,16 +186,24 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
   // Summary metrics
   const summary = useMemo(() => {
     let totalAmount = 0;
+    let approvedAmount = 0;
+    let approvedCount = 0;
     let pendingAmount = 0;
     let pendingCount = 0;
-    let settledAmount = 0;
+    let rejectedAmount = 0;
+    let rejectedCount = 0;
     let receiptsCount = 0;
 
     filteredExpenses.forEach((exp) => {
       const amt = Number(exp.amount) || 0;
+      const status = getExpenseStatus(exp);
       totalAmount += amt;
-      if (exp.isSettled) {
-        settledAmount += amt;
+      if (status === 'approved') {
+        approvedAmount += amt;
+        approvedCount += 1;
+      } else if (status === 'rejected') {
+        rejectedAmount += amt;
+        rejectedCount += 1;
       } else {
         pendingAmount += amt;
         pendingCount += 1;
@@ -180,9 +215,12 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
 
     return {
       totalAmount,
+      approvedAmount,
+      approvedCount,
       pendingAmount,
       pendingCount,
-      settledAmount,
+      rejectedAmount,
+      rejectedCount,
       receiptsCount,
       count: filteredExpenses.length
     };
@@ -262,7 +300,7 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
       setAmountInput('');
       setPreparedReceipt(null);
       setExpenseDate(getTodayDateStr());
-      setFormSuccess('تم تسجيل المصروف بنجاح.');
+      setFormSuccess('تم تسجيل المصروف بنجاح وإرساله للمراجعة.');
       window.setTimeout(() => setFormSuccess(null), 3500);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'تعذر حفظ المصروف.');
@@ -314,15 +352,38 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
     }
   };
 
-  const handleToggleSettled = async (exp: PersonalExpense) => {
+  const handleReviewStatus = async (
+    exp: PersonalExpense,
+    nextStatus: PersonalExpenseStatus,
+    note?: string
+  ) => {
     if (!isAdmin || !canEdit || busyRowId) return;
     setBusyRowId(exp.id);
     try {
-      await dataService.togglePersonalExpenseSettled(exp.id);
+      await dataService.reviewPersonalExpense(exp.id, nextStatus, note);
     } catch {
       // handled in dataService
     } finally {
       setBusyRowId(null);
+    }
+  };
+
+  const handleConfirmReject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rejectingExpense || isSubmittingReject) return;
+    setIsSubmittingReject(true);
+    try {
+      await dataService.reviewPersonalExpense(
+        rejectingExpense.id,
+        'rejected',
+        rejectReason.trim() || undefined
+      );
+      setRejectingExpense(null);
+      setRejectReason('');
+    } catch {
+      // handled in dataService
+    } finally {
+      setIsSubmittingReject(false);
     }
   };
 
@@ -373,24 +434,29 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
   const handleExportExcel = () => {
     if (filteredExpenses.length === 0) return;
 
-    const rows = filteredExpenses.map((exp, idx) => ({
-      'م': idx + 1,
-      'التاريخ': exp.expenseDate,
-      ...(isAdmin ? { 'المستخدم': exp.userName } : {}),
-      'البيان': exp.description,
-      'المبلغ (ج.م)': exp.amount,
-      'الفاتورة': exp.receipt ? 'مرفقة' : 'بدون فاتورة',
-      'الحالة': exp.isSettled ? 'تمت التسوية' : 'معلّق'
-    }));
+    const rows = filteredExpenses.map((exp, idx) => {
+      const status = getExpenseStatus(exp);
+      return {
+        'م': idx + 1,
+        'التاريخ': exp.expenseDate,
+        ...(isAdmin ? { 'المستخدم': exp.userName } : {}),
+        'البيان': exp.description,
+        'المبلغ (ج.م)': exp.amount,
+        'الفاتورة': exp.receipt ? 'مرفقة' : 'بدون فاتورة',
+        'الحالة': getExpenseStatusLabel(status),
+        'ملاحظة الإدارة': exp.reviewNote || ''
+      };
+    });
 
     rows.push({
       'م': '' as unknown as number,
       'التاريخ': '',
       ...(isAdmin ? { 'المستخدم': '' } : {}),
-      'البيان': 'الإجمالي',
+      'البيان': `إجمالي المصاريف المعروضة (${summary.count} بند)`,
       'المبلغ (ج.م)': Math.round(summary.totalAmount * 100) / 100,
       'الفاتورة': `${summary.receiptsCount} فاتورة`,
-      'الحالة': ''
+      'الحالة': `موافق عليه: ${formatCurrency(summary.approvedAmount)} ج.م`,
+      'ملاحظة الإدارة': `قيد المراجعة: ${formatCurrency(summary.pendingAmount)} ج.م | مرفوض: ${formatCurrency(summary.rejectedAmount)} ج.م`
     });
 
     const worksheet = XLSX.utils.json_to_sheet(rows);
@@ -416,6 +482,31 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
     return <ImageIcon className="w-3.5 h-3.5 text-blue-500 shrink-0" />;
   };
 
+  const renderStatusBadge = (status: PersonalExpenseStatus) => {
+    if (status === 'approved') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+          <CheckCircle2 className="w-3.5 h-3.5" />
+          <span>موافق عليه</span>
+        </span>
+      );
+    }
+    if (status === 'rejected') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+          <XCircle className="w-3.5 h-3.5" />
+          <span>مرفوض</span>
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+        <Clock className="w-3.5 h-3.5" />
+        <span>قيد المراجعة</span>
+      </span>
+    );
+  };
+
   return (
     <div className="space-y-5">
       {/* Header & Summary KPIs */}
@@ -431,8 +522,8 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {isAdmin
-                  ? 'تسجيل مصاريفك اليومية ومتابعة مصاريف وفواتير الفريق'
-                  : 'سجل مصاريفك البسيطة اليومية (مواصلات، أوبر، فاتورة نت...) مع إرفاق الفاتورة'}
+                  ? 'مراجعة والموافقة على مصاريف الموقع أو رفضها، وتسجيل مصاريفك اليومية'
+                  : 'سجل مصاريفك اليومية البسيطة (مواصلات، أوبر، فاتورة نت...) مع إرفاق الفاتورة'}
               </p>
             </div>
           </div>
@@ -448,54 +539,60 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-3.5">
-            <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-              إجمالي المصاريف {hasActiveFilters ? '(حسب الفلتر)' : ''}
-            </div>
-            <div className="mt-1 flex items-baseline gap-1.5">
-              <span className="text-xl sm:text-2xl font-extrabold font-mono text-slate-900 dark:text-white">
-                {formatCurrency(summary.totalAmount)}
-              </span>
-              <span className="text-xs font-bold text-slate-500 dark:text-slate-400">ج.م</span>
-            </div>
-            <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-              {summary.count} بند مسجل
-            </div>
-          </div>
+        <GlassKpiStage columns={4} ariaLabel="ملخص المصاريف">
+          <GlassKpiCard
+            title="موافق عليه (معتمد)"
+            value={formatCurrency(summary.approvedAmount)}
+            unit="ج.م"
+            note={`${summary.approvedCount} بند معتمد`}
+            icon={<CheckCircle2 className="w-[18px] h-[18px]" />}
+            tint="emerald"
+            tintedNumber
+            isSelected={statusFilter === 'approved'}
+            onClick={() =>
+              setStatusFilter((prev) => (prev === 'approved' ? 'all' : 'approved'))
+            }
+          />
 
-          <div className="rounded-xl border border-amber-200/80 dark:border-amber-900/60 bg-amber-50/60 dark:bg-amber-950/25 p-3.5">
-            <div className="text-[11px] font-bold text-amber-800 dark:text-amber-300">
-              معلّق (بانتظار التسوية)
-            </div>
-            <div className="mt-1 flex items-baseline gap-1.5">
-              <span className="text-xl sm:text-2xl font-extrabold font-mono text-amber-700 dark:text-amber-300">
-                {formatCurrency(summary.pendingAmount)}
-              </span>
-              <span className="text-xs font-bold text-amber-700/80 dark:text-amber-400">ج.م</span>
-            </div>
-            <div className="mt-0.5 text-[11px] text-amber-700/80 dark:text-amber-400">
-              {summary.pendingCount} بند غير مسوّى
-            </div>
-          </div>
+          <GlassKpiCard
+            title="قيد المراجعة"
+            value={formatCurrency(summary.pendingAmount)}
+            unit="ج.م"
+            note={`${summary.pendingCount} بند بانتظار القرار`}
+            icon={<Clock className="w-[18px] h-[18px]" />}
+            tint="amber"
+            isSelected={statusFilter === 'pending'}
+            onClick={() =>
+              setStatusFilter((prev) => (prev === 'pending' ? 'all' : 'pending'))
+            }
+          />
 
-          <div className="rounded-xl border border-blue-200/80 dark:border-blue-900/60 bg-blue-50/50 dark:bg-blue-950/25 p-3.5">
-            <div className="text-[11px] font-bold text-blue-800 dark:text-blue-300">
-              الفواتير والإيصالات المرفقة
-            </div>
-            <div className="mt-1 flex items-baseline gap-1.5">
-              <span className="text-xl sm:text-2xl font-extrabold font-mono text-blue-700 dark:text-blue-300">
-                {summary.receiptsCount}
-              </span>
-              <span className="text-xs font-bold text-blue-700/80 dark:text-blue-400">
-                من {summary.count}
-              </span>
-            </div>
-            <div className="mt-0.5 text-[11px] text-blue-700/80 dark:text-blue-400">
-              تمت تسوية: {formatCurrency(summary.settledAmount)} ج.م
-            </div>
-          </div>
-        </div>
+          <GlassKpiCard
+            title="مرفوض"
+            value={formatCurrency(summary.rejectedAmount)}
+            unit="ج.م"
+            note={`${summary.rejectedCount} بند مرفوض`}
+            icon={<XCircle className="w-[18px] h-[18px]" />}
+            tint="red"
+            tintedNumber={summary.rejectedAmount > 0}
+            isSelected={statusFilter === 'rejected'}
+            onClick={() =>
+              setStatusFilter((prev) => (prev === 'rejected' ? 'all' : 'rejected'))
+            }
+          />
+
+          <GlassKpiCard
+            title={`إجمالي الكل${hasActiveFilters ? ' (حسب الفلتر)' : ''}`}
+            value={formatCurrency(summary.totalAmount)}
+            unit="ج.م"
+            note={`${summary.count} بند • ${summary.receiptsCount} فاتورة مرفقة`}
+            icon={<Wallet className="w-[18px] h-[18px]" />}
+            tint="blue"
+            calmGrayNote
+            isSelected={statusFilter === 'all'}
+            onClick={() => setStatusFilter('all')}
+          />
+        </GlassKpiStage>
       </div>
 
       {/* Fast Add Expense Card */}
@@ -730,12 +827,13 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
 
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as 'all' | 'pending' | 'settled')}
+            onChange={(e) => setStatusFilter(e.target.value as 'all' | PersonalExpenseStatus)}
             className="h-9 px-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
           >
             <option value="all">كل الحالات</option>
-            <option value="pending">معلّق</option>
-            <option value="settled">تمت التسوية</option>
+            <option value="pending">قيد المراجعة</option>
+            <option value="approved">موافق عليه</option>
+            <option value="rejected">مرفوض</option>
           </select>
 
           {hasActiveFilters && (
@@ -752,6 +850,49 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
             >
               مسح الفلاتر
             </button>
+          )}
+        </div>
+
+        {/* Live Filtered Total Strip */}
+        <div className="px-4 py-3 bg-blue-50/80 dark:bg-blue-950/30 border-b border-blue-200/70 dark:border-blue-900/60 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <div className="w-8 h-8 rounded-lg bg-blue-600/15 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300 flex items-center justify-center shrink-0">
+              <Wallet className="w-4 h-4" />
+            </div>
+            <div className="flex items-baseline gap-2 flex-wrap">
+              <span className="text-xs font-extrabold text-slate-700 dark:text-slate-200">
+                {hasActiveFilters ? 'إجمالي المصاريف حسب الفلتر:' : 'إجمالي المصاريف المعروضة:'}
+              </span>
+              <span className="text-lg sm:text-xl font-black font-mono text-blue-700 dark:text-blue-300">
+                {formatCurrency(summary.totalAmount)}
+              </span>
+              <span className="text-xs font-extrabold text-blue-600/80 dark:text-blue-400">ج.م</span>
+              <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                ({summary.count} {summary.count === 1 ? 'بند' : 'بنود'})
+              </span>
+            </div>
+          </div>
+
+          {summary.count > 0 && (
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/80">
+                <span>موافق عليه:</span>
+                <span className="font-mono font-extrabold">{formatCurrency(summary.approvedAmount)}</span>
+                <span>ج.م</span>
+              </span>
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/80">
+                <span>قيد المراجعة:</span>
+                <span className="font-mono font-extrabold">{formatCurrency(summary.pendingAmount)}</span>
+                <span>ج.م</span>
+              </span>
+              {summary.rejectedCount > 0 && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200/80 dark:border-rose-800/80">
+                  <span>مرفوض:</span>
+                  <span className="font-mono font-extrabold">{formatCurrency(summary.rejectedAmount)}</span>
+                  <span>ج.م</span>
+                </span>
+              )}
+            </div>
           )}
         </div>
 
@@ -782,14 +923,15 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
                     <th className="py-3 px-4">البيان</th>
                     <th className="py-3 px-4 whitespace-nowrap">المبلغ</th>
                     <th className="py-3 px-4 whitespace-nowrap">الفاتورة</th>
-                    <th className="py-3 px-4 whitespace-nowrap">الحالة</th>
+                    <th className="py-3 px-4 whitespace-nowrap">الحالة / القرار</th>
                     <th className="py-3 px-4 whitespace-nowrap text-center">إجراءات</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {filteredExpenses.map((exp) => {
+                    const status = getExpenseStatus(exp);
                     const isOwner = exp.userId === currentUser.id;
-                    const canModifyRow = canEdit && (isAdmin || (isOwner && !exp.isSettled));
+                    const canModifyRow = canEdit && (isAdmin || (isOwner && status !== 'approved'));
                     const isBusy = busyRowId === exp.id;
 
                     return (
@@ -805,8 +947,22 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
                             {exp.userName}
                           </td>
                         )}
-                        <td className="py-3 px-4 font-bold text-slate-900 dark:text-white max-w-md">
-                          {exp.description}
+                        <td className="py-3 px-4 max-w-md">
+                          <div className="font-bold text-slate-900 dark:text-white">
+                            {exp.description}
+                          </div>
+                          {exp.reviewNote && (
+                            <div
+                              className={`mt-1 text-[11px] font-semibold ${
+                                status === 'rejected'
+                                  ? 'text-rose-600 dark:text-rose-400'
+                                  : 'text-slate-500 dark:text-slate-400'
+                              }`}
+                            >
+                              {status === 'rejected' ? 'سبب الرفض: ' : 'ملاحظة الإدارة: '}
+                              {exp.reviewNote}
+                            </div>
+                          )}
                         </td>
                         <td className="py-3 px-4 whitespace-nowrap">
                           <span className="font-mono font-extrabold text-slate-900 dark:text-white">
@@ -829,41 +985,52 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
                           )}
                         </td>
                         <td className="py-3 px-4 whitespace-nowrap">
-                          {isAdmin && canEdit ? (
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => handleToggleSettled(exp)}
-                              title="اضغط لتغيير حالة التسوية"
-                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer disabled:opacity-50 ${
-                                exp.isSettled
-                                  ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100'
-                                  : 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800 hover:bg-amber-100'
-                              }`}
-                            >
-                              {exp.isSettled ? (
-                                <>
-                                  <CheckCircle2 className="w-3.5 h-3.5" />
-                                  <span>تمت التسوية</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Clock className="w-3.5 h-3.5" />
-                                  <span>معلّق</span>
-                                </>
-                              )}
-                            </button>
-                          ) : exp.isSettled ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              <span>تمت التسوية</span>
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
-                              <Clock className="w-3.5 h-3.5" />
-                              <span>معلّق</span>
-                            </span>
-                          )}
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {renderStatusBadge(status)}
+
+                            {isAdmin && canEdit && (
+                              <div className="flex items-center gap-1">
+                                {status !== 'approved' && (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => handleReviewStatus(exp, 'approved')}
+                                    title="الموافقة على المصروف"
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50"
+                                  >
+                                    <Check className="w-3.5 h-3.5" />
+                                    <span>موافقة</span>
+                                  </button>
+                                )}
+                                {status !== 'rejected' && (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => {
+                                      setRejectingExpense(exp);
+                                      setRejectReason(exp.reviewNote || '');
+                                    }}
+                                    title="رفض المصروف"
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                    <span>رفض</span>
+                                  </button>
+                                )}
+                                {status !== 'pending' && (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => handleReviewStatus(exp, 'pending')}
+                                    title="إعادة إلى قيد المراجعة"
+                                    className="p-1 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition-colors cursor-pointer disabled:opacity-50"
+                                  >
+                                    <RotateCcw className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
                         </td>
                         <td className="py-3 px-4 whitespace-nowrap">
                           {canModifyRow ? (
@@ -913,14 +1080,55 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
                     );
                   })}
                 </tbody>
+                <tfoot className="bg-slate-100/90 dark:bg-slate-800/90 border-t-2 border-slate-200 dark:border-slate-700">
+                  <tr>
+                    <td
+                      colSpan={isAdmin ? 3 : 2}
+                      className="py-3.5 px-4 text-xs sm:text-sm font-extrabold text-slate-800 dark:text-slate-100 whitespace-nowrap"
+                    >
+                      {hasActiveFilters ? 'الإجمالي حسب الفلتر' : 'إجمالي المصاريف المعروضة'}{' '}
+                      <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                        ({summary.count} {summary.count === 1 ? 'بند' : 'بنود'})
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-4 whitespace-nowrap">
+                      <span className="font-mono text-base font-black text-blue-700 dark:text-blue-300">
+                        {formatCurrency(summary.totalAmount)}
+                      </span>{' '}
+                      <span className="text-xs font-extrabold text-blue-600/80 dark:text-blue-400">
+                        ج.م
+                      </span>
+                    </td>
+                    <td colSpan={3} className="py-3.5 px-4 text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <span className="text-emerald-700 dark:text-emerald-400">
+                          موافق عليه: <span className="font-mono">{formatCurrency(summary.approvedAmount)}</span> ج.م
+                        </span>
+                        <span className="text-slate-300 dark:text-slate-700">|</span>
+                        <span className="text-amber-700 dark:text-amber-400">
+                          قيد المراجعة: <span className="font-mono">{formatCurrency(summary.pendingAmount)}</span> ج.م
+                        </span>
+                        {summary.rejectedCount > 0 && (
+                          <>
+                            <span className="text-slate-300 dark:text-slate-700">|</span>
+                            <span className="text-rose-700 dark:text-rose-400">
+                              مرفوض: <span className="font-mono">{formatCurrency(summary.rejectedAmount)}</span> ج.م
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                </tfoot>
               </table>
             </div>
 
             {/* Mobile Cards */}
             <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
               {filteredExpenses.map((exp) => {
+                const status = getExpenseStatus(exp);
                 const isOwner = exp.userId === currentUser.id;
-                const canModifyRow = canEdit && (isAdmin || (isOwner && !exp.isSettled));
+                const canModifyRow = canEdit && (isAdmin || (isOwner && status !== 'approved'));
                 const isBusy = busyRowId === exp.id;
 
                 return (
@@ -939,6 +1147,18 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
                             </>
                           )}
                         </div>
+                        {exp.reviewNote && (
+                          <div
+                            className={`mt-1 text-[11px] font-semibold ${
+                              status === 'rejected'
+                                ? 'text-rose-600 dark:text-rose-400'
+                                : 'text-slate-500 dark:text-slate-400'
+                            }`}
+                          >
+                            {status === 'rejected' ? 'سبب الرفض: ' : 'ملاحظة الإدارة: '}
+                            {exp.reviewNote}
+                          </div>
+                        )}
                       </div>
                       <div className="text-left shrink-0">
                         <div className="font-mono font-extrabold text-sm text-slate-900 dark:text-white">
@@ -950,6 +1170,8 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                       <div className="flex flex-wrap items-center gap-1.5">
+                        {renderStatusBadge(status)}
+
                         {exp.receipt && (
                           <button
                             type="button"
@@ -959,41 +1181,6 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
                             <Eye className="w-3.5 h-3.5" />
                             <span>الفاتورة</span>
                           </button>
-                        )}
-
-                        {isAdmin && canEdit ? (
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => handleToggleSettled(exp)}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
-                              exp.isSettled
-                                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-                                : 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800'
-                            }`}
-                          >
-                            {exp.isSettled ? (
-                              <>
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                <span>تمت التسوية</span>
-                              </>
-                            ) : (
-                              <>
-                                <Clock className="w-3.5 h-3.5" />
-                                <span>معلّق</span>
-                              </>
-                            )}
-                          </button>
-                        ) : (
-                          <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold border ${
-                              exp.isSettled
-                                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-                                : 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800'
-                            }`}
-                          >
-                            {exp.isSettled ? 'تمت التسوية' : 'معلّق'}
-                          </span>
                         )}
                       </div>
 
@@ -1036,13 +1223,136 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
                         )
                       )}
                     </div>
+
+                    {/* Admin Approve / Reject Bar on Mobile */}
+                    {isAdmin && canEdit && (
+                      <div className="flex items-center gap-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                        {status !== 'approved' && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleReviewStatus(exp, 'approved')}
+                            className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            <span>موافقة</span>
+                          </button>
+                        )}
+                        {status !== 'rejected' && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => {
+                              setRejectingExpense(exp);
+                              setRejectReason(exp.reviewNote || '');
+                            }}
+                            className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                            <span>رفض</span>
+                          </button>
+                        )}
+                        {status !== 'pending' && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleReviewStatus(exp, 'pending')}
+                            className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-xs font-bold cursor-pointer disabled:opacity-50"
+                          >
+                            إعادة للمراجعة
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}
+
+              {/* Mobile Total Summary Row */}
+              <div className="p-3.5 bg-slate-100/90 dark:bg-slate-800/90 border-t-2 border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2">
+                <div className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
+                  {hasActiveFilters ? 'الإجمالي حسب الفلتر' : 'إجمالي المصاريف'}{' '}
+                  <span className="font-bold text-slate-500 dark:text-slate-400">
+                    ({summary.count})
+                  </span>
+                </div>
+                <div className="font-mono text-base font-black text-blue-700 dark:text-blue-300">
+                  {formatCurrency(summary.totalAmount)}{' '}
+                  <span className="text-xs font-extrabold">ج.م</span>
+                </div>
+              </div>
             </div>
           </>
         )}
       </div>
+
+      {/* Admin Reject Expense Modal */}
+      {rejectingExpense && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => !isSubmittingReject && setRejectingExpense(null)}
+        >
+          <div
+            className="bg-white dark:bg-slate-900 w-full max-w-md rounded-2xl p-5 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div>
+                <h3 className="font-extrabold text-slate-900 dark:text-white text-base flex items-center gap-2">
+                  <XCircle className="w-5 h-5 text-rose-600" />
+                  <span>رفض المصروف</span>
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {rejectingExpense.userName} • {rejectingExpense.description} ({formatCurrency(rejectingExpense.amount)} ج.م)
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isSubmittingReject}
+                onClick={() => setRejectingExpense(null)}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmReject} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                  سبب الرفض (اختياري)
+                </label>
+                <textarea
+                  rows={3}
+                  maxLength={500}
+                  value={rejectReason}
+                  onChange={(e) => setRejectReason(e.target.value)}
+                  placeholder="مثال: الفاتورة غير واضحة / يرجى إرفاق الإيصال..."
+                  className="w-full p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-rose-500 resize-none"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <button
+                  type="button"
+                  disabled={isSubmittingReject}
+                  onClick={() => setRejectingExpense(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-xs font-bold cursor-pointer"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmittingReject}
+                  className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {isSubmittingReject && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>تأكيد الرفض</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Edit Expense Modal */}
       {editingExpense && (

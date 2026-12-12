@@ -44,6 +44,7 @@ import {
   SiteDeliverableStatus,
   PersonalNote,
   PersonalExpense,
+  PersonalExpenseStatus,
   AppBrandingSettings,
   ActivityLogEntry,
   ActivityEntityType,
@@ -5460,6 +5461,7 @@ class DataService {
       description: cleanDescription,
       amount: cleanAmount,
       receipt: receiptMeta,
+      reviewStatus: 'pending',
       isSettled: false,
       createdAt: now,
       updatedAt: now
@@ -5495,7 +5497,7 @@ class DataService {
 
     onProgress?.(100);
 
-    const list = expensesDomain.getPersonalExpenses();
+    const list = expensesDomain.getPersonalExpenses().filter((item) => item.id !== expense.id);
     list.unshift(expense);
     list.sort((a, b) => {
       const dateCmp = (b.expenseDate || '').localeCompare(a.expenseDate || '');
@@ -5530,8 +5532,9 @@ class DataService {
     const existing = list[idx];
 
     const isAdmin = activeUser.role === 'admin' || isSuperAdminEmail(activeUser.email);
-    if (!isAdmin && existing.isSettled) {
-      throw new Error('تمت تسوية هذا المصروف ولا يمكن تعديله.');
+    const isApproved = existing.reviewStatus === 'approved' || (!existing.reviewStatus && existing.isSettled);
+    if (!isAdmin && isApproved) {
+      throw new Error('تمت الموافقة على هذا المصروف ولا يمكن تعديله.');
     }
 
     const cleanDescription = updates.description.trim().slice(0, 300);
@@ -5636,13 +5639,17 @@ class DataService {
     this.notify();
   }
 
-  public async togglePersonalExpenseSettled(expenseId: string): Promise<void> {
+  public async reviewPersonalExpense(
+    expenseId: string,
+    reviewStatus: PersonalExpenseStatus,
+    reviewNote?: string
+  ): Promise<void> {
     assertFirestoreWriteAvailable();
     const activeUser = this.getCurrentUser();
     const isAdmin =
       activeUser && (activeUser.role === 'admin' || isSuperAdminEmail(activeUser.email));
     if (!isAdmin || !canUserEdit(activeUser)) {
-      throw new Error('فقط مسؤول النظام (EDIT) يمكنه تحديث حالة التسوية.');
+      throw new Error('فقط مسؤول النظام (EDIT) يمكنه الموافقة على المصاريف أو رفضها.');
     }
 
     const list = expensesDomain.getPersonalExpenses();
@@ -5650,10 +5657,18 @@ class DataService {
     if (idx === -1) return;
 
     const now = new Date().toISOString();
-    const nextSettled = !list[idx].isSettled;
+    const cleanNote = (reviewNote || '').trim().slice(0, 500);
+    const reviewerName = (activeUser.displayName || activeUser.email || 'الإدارة').trim().slice(0, 150);
+    const isApproved = reviewStatus === 'approved';
+    const isPending = reviewStatus === 'pending';
+
     const patch: Record<string, unknown> = {
-      isSettled: nextSettled,
-      settledAt: nextSettled ? now : deleteField(),
+      reviewStatus,
+      isSettled: isApproved,
+      settledAt: isApproved ? now : deleteField(),
+      reviewNote: !isPending && cleanNote ? cleanNote : deleteField(),
+      reviewedBy: isPending ? deleteField() : reviewerName,
+      reviewedAt: isPending ? deleteField() : now,
       updatedAt: now
     };
 
@@ -5666,12 +5681,25 @@ class DataService {
 
     list[idx] = stripUndefined({
       ...list[idx],
-      isSettled: nextSettled,
-      settledAt: nextSettled ? now : undefined,
+      reviewStatus,
+      isSettled: isApproved,
+      settledAt: isApproved ? now : undefined,
+      reviewNote: !isPending && cleanNote ? cleanNote : undefined,
+      reviewedBy: isPending ? undefined : reviewerName,
+      reviewedAt: isPending ? undefined : now,
       updatedAt: now
     });
     safeStorage.setJson(STORAGE_KEYS.PERSONAL_EXPENSES, list);
     this.notify();
+  }
+
+  public async togglePersonalExpenseSettled(expenseId: string): Promise<void> {
+    const list = expensesDomain.getPersonalExpenses();
+    const target = list.find((e) => e.id === expenseId);
+    if (!target) return;
+    const currentlyApproved =
+      target.reviewStatus === 'approved' || (!target.reviewStatus && target.isSettled);
+    await this.reviewPersonalExpense(expenseId, currentlyApproved ? 'pending' : 'approved');
   }
 
   public async deletePersonalExpense(expenseId: string): Promise<void> {
@@ -5684,8 +5712,10 @@ class DataService {
     const list = expensesDomain.getPersonalExpenses();
     const target = list.find((e) => e.id === expenseId);
     const isAdmin = activeUser.role === 'admin' || isSuperAdminEmail(activeUser.email);
-    if (target && !isAdmin && target.isSettled) {
-      throw new Error('تمت تسوية هذا المصروف ولا يمكن حذفه.');
+    const isApproved =
+      target && (target.reviewStatus === 'approved' || (!target.reviewStatus && target.isSettled));
+    if (target && !isAdmin && isApproved) {
+      throw new Error('تمت الموافقة على هذا المصروف ولا يمكن حذفه.');
     }
 
     // Delete receipt chunks FIRST while parent doc still exists (required by chunk security rules)

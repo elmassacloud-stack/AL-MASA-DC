@@ -28,6 +28,7 @@ import {
   UserProfile
 } from '../../types';
 import { getTodayDateStr } from '../../seedData';
+import { GlassKpiStage, GlassKpiCard } from '../common/GlassKpiCards';
 
 interface Props {
   activityLogs: ActivityLogEntry[];
@@ -341,61 +342,54 @@ export const AdminActivityLogView: React.FC<Props> = ({
       </div>
 
       {/* KPI Summary Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800">
-          <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
-            <span>إجمالي الحركات المسجلة</span>
-            <History className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-          </div>
-          <div className="mt-2 text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
-            {metrics.total.toLocaleString('en-US')}
-          </div>
-          <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-            سجل تدقيق محمي ضد التعديل
-          </div>
-        </div>
+      <GlassKpiStage columns={4} ariaLabel="ملخص سجل النشاط">
+        <GlassKpiCard
+          title="إجمالي الحركات المسجلة"
+          value={metrics.total.toLocaleString('en-US')}
+          unit="حركة"
+          note="سجل تدقيق محمي ضد التعديل"
+          icon={<History className="w-[18px] h-[18px]" />}
+          tint="blue"
+          calmGrayNote
+          isSelected={entityFilter === 'all'}
+          onClick={() => setEntityFilter('all')}
+        />
 
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800">
-          <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
-            <span>تعديلات التقارير</span>
-            <FileText className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-          </div>
-          <div className="mt-2 text-2xl font-extrabold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
-            {metrics.reportsCount.toLocaleString('en-US')}
-          </div>
-          <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-            تقديم وتعديل ومراجعة التقارير
-          </div>
-        </div>
+        <GlassKpiCard
+          title="تعديلات التقارير"
+          value={metrics.reportsCount.toLocaleString('en-US')}
+          unit="حركة"
+          note="تقديم وتعديل ومراجعة التقارير"
+          icon={<FileText className="w-[18px] h-[18px]" />}
+          tint="emerald"
+          isSelected={entityFilter === 'report'}
+          onClick={() => setEntityFilter((prev) => (prev === 'report' ? 'all' : 'report'))}
+        />
 
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800">
-          <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
-            <span>تعديلات المهام</span>
-            <CheckSquare className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-          </div>
-          <div className="mt-2 text-2xl font-extrabold font-mono tabular-nums text-amber-700 dark:text-amber-400">
-            {metrics.tasksCount.toLocaleString('en-US')}
-          </div>
-          <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-            إنشاء وتحديث وإنجاز وحذف المهام
-          </div>
-        </div>
+        <GlassKpiCard
+          title="تعديلات المهام"
+          value={metrics.tasksCount.toLocaleString('en-US')}
+          unit="حركة"
+          note="إنشاء وتحديث وإنجاز وحذف المهام"
+          icon={<CheckSquare className="w-[18px] h-[18px]" />}
+          tint="amber"
+          isSelected={entityFilter === 'task'}
+          onClick={() => setEntityFilter((prev) => (prev === 'task' ? 'all' : 'task'))}
+        />
 
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800">
-          <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
-            <span>نشاط اليوم</span>
-            <Clock className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-          </div>
-          <div className="mt-2 text-2xl font-extrabold font-mono tabular-nums text-indigo-700 dark:text-indigo-400">
-            {metrics.todayCount.toLocaleString('en-US')}
-          </div>
-          <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-            {metrics.activeActorsToday > 0
+        <GlassKpiCard
+          title="نشاط اليوم"
+          value={metrics.todayCount.toLocaleString('en-US')}
+          unit="اليوم"
+          note={
+            metrics.activeActorsToday > 0
               ? `${metrics.activeActorsToday} مستخدم نشط اليوم`
-              : 'لا توجد حركات مسجلة اليوم بعد'}
-          </div>
-        </div>
-      </div>
+              : 'لا توجد حركات مسجلة اليوم بعد'
+          }
+          icon={<Clock className="w-[18px] h-[18px]" />}
+          tint="indigo"
+        />
+      </GlassKpiStage>
 
       {/* Filters & Search Bar */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 space-y-3.5">

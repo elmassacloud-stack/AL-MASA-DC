@@ -34,6 +34,7 @@ import {
 } from '../../types';
 import { WORK_DISCIPLINE_CONFIG } from '../../config';
 import { dataService, formatFirestoreError } from '../../services/dataService';
+import { GlassKpiStage, GlassKpiCard } from './GlassKpiCards';
 import {
   BoqProgressExportRow,
   exportBoqProgressToExcel,
@@ -974,66 +975,45 @@ export const BoqProgressSection: React.FC<BoqProgressSectionProps> = ({
       )}
 
       {/* Compact KPI Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 border border-slate-200 dark:border-slate-800 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
-            <ClipboardList className="w-5 h-5" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-              إجمالي البنود
-            </div>
-            <div className="text-lg font-extrabold text-slate-900 dark:text-white font-mono tabular-nums">
-              {summary.total}
-            </div>
-          </div>
-        </div>
+      <GlassKpiStage columns={4} ariaLabel="ملخص بنود المقايسة">
+        <GlassKpiCard
+          title="إجمالي البنود"
+          value={summary.total}
+          unit="بند"
+          note="بنود المقايسة المسجلة"
+          icon={<ClipboardList className="w-[18px] h-[18px]" />}
+          tint="blue"
+          calmGrayNote
+        />
 
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 border border-slate-200 dark:border-slate-800 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-            <TrendingUp className="w-5 h-5" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-              متوسط نسبة الإنجاز
-            </div>
-            <div className="text-lg font-extrabold text-emerald-700 dark:text-emerald-400 font-mono tabular-nums">
-              {summary.avgPercent}%
-              <span className="text-[11px] font-sans font-semibold text-slate-400 mr-1.5">
-                ({summary.completed} مكتمل)
-              </span>
-            </div>
-          </div>
-        </div>
+        <GlassKpiCard
+          title="متوسط نسبة الإنجاز"
+          value={`${summary.avgPercent}%`}
+          unit={`(${summary.completed} مكتمل)`}
+          note="متوسط التقدم الكلي للبنود"
+          icon={<TrendingUp className="w-[18px] h-[18px]" />}
+          tint="emerald"
+        />
 
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 border border-slate-200 dark:border-slate-800 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
-            <Target className="w-5 h-5" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-              بنود لها مستهدف أسبوعي
-            </div>
-            <div className="text-lg font-extrabold text-slate-900 dark:text-white font-mono tabular-nums">
-              {summary.withWeeklyTarget}
-            </div>
-          </div>
-        </div>
+        <GlassKpiCard
+          title="بنود لها مستهدف أسبوعي"
+          value={summary.withWeeklyTarget}
+          unit="بند"
+          note="بنود مخططة للأسبوع الحالي"
+          icon={<Target className="w-[18px] h-[18px]" />}
+          tint="indigo"
+        />
 
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 border border-slate-200 dark:border-slate-800 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-            <AlertTriangle className="w-5 h-5" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-              بنود بها معوقات
-            </div>
-            <div className="text-lg font-extrabold text-amber-700 dark:text-amber-400 font-mono tabular-nums">
-              {summary.withObstacles}
-            </div>
-          </div>
-        </div>
-      </div>
+        <GlassKpiCard
+          title="بنود بها معوقات"
+          value={summary.withObstacles}
+          unit="بند"
+          note={summary.withObstacles > 0 ? 'تحتاج متابعة وتذليل' : 'لا توجد معوقات حالياً'}
+          icon={<AlertTriangle className="w-[18px] h-[18px]" />}
+          tint="amber"
+          tintedNumber={summary.withObstacles > 0}
+        />
+      </GlassKpiStage>
 
       {/* Filters + Actions Bar */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 space-y-3">

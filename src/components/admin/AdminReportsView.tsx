@@ -42,6 +42,7 @@ import { getReportIdentityAudit } from '../../utils/identityAudit';
 import { dataService, formatFirestoreError } from '../../services/dataService';
 import { EditDailyReportModal } from '../site/EditDailyReportModal';
 import { LoadOlderButton } from '../common/LoadOlderButton';
+import { GlassKpiStage, GlassKpiCard } from '../common/GlassKpiCards';
 import { canUserEdit } from '../../utils/accessControl';
 import { normalizeSubmittalNumberKey } from '../../utils/submittalTracking';
 
@@ -1391,40 +1392,41 @@ export const AdminReportsView: React.FC<Props> = ({
       </div>
 
       {/* Live Filtered Summary KPI Strip */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x lg:divide-x-reverse divide-slate-200 dark:divide-slate-800">
-        <div className="px-4 py-3.5 flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">
-            التقارير المطابقة
-          </span>
-          <span className="text-base font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
-            {filteredMetrics.reportsCount}
-          </span>
-        </div>
-        <div className="px-4 py-3.5 flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">
-            إجمالي الأعمال المقدمة
-          </span>
-          <span className="text-base font-extrabold font-mono tabular-nums text-blue-600 dark:text-blue-400">
-            {filteredMetrics.submittedTotal}
-          </span>
-        </div>
-        <div className="px-4 py-3.5 flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">
-            إجمالي الأعمال المستلمة
-          </span>
-          <span className="text-base font-extrabold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
-            {filteredMetrics.receivedTotal}
-          </span>
-        </div>
-        <div className="px-4 py-3.5 flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">
-            المهندسون المشاركون
-          </span>
-          <span className="text-base font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
-            {filteredMetrics.engineersCount}
-          </span>
-        </div>
-      </div>
+      <GlassKpiStage columns={4} ariaLabel="ملخص التقارير اليومية">
+        <GlassKpiCard
+          title="التقارير المطابقة"
+          value={filteredMetrics.reportsCount}
+          unit="تقرير"
+          note="حسب الفلاتر النشطة"
+          icon={<FileText className="w-[18px] h-[18px]" />}
+          tint="blue"
+          calmGrayNote
+        />
+        <GlassKpiCard
+          title="إجمالي الأعمال المقدمة"
+          value={filteredMetrics.submittedTotal}
+          unit="بند"
+          note="تقديمات الأعمال المسجلة"
+          icon={<Layers className="w-[18px] h-[18px]" />}
+          tint="indigo"
+        />
+        <GlassKpiCard
+          title="إجمالي الأعمال المستلمة"
+          value={filteredMetrics.receivedTotal}
+          unit="بند"
+          note="الردود والاعتمادات الواردة"
+          icon={<CheckCircle2 className="w-[18px] h-[18px]" />}
+          tint="emerald"
+        />
+        <GlassKpiCard
+          title="المهندسون المشاركون"
+          value={filteredMetrics.engineersCount}
+          unit="مهندس"
+          note="مقدمو التقارير في النطاق"
+          icon={<User className="w-[18px] h-[18px]" />}
+          tint="teal"
+        />
+      </GlassKpiStage>
 
       {editSuccessMsg && (
         <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs sm:text-sm font-bold flex items-center justify-between gap-2">
