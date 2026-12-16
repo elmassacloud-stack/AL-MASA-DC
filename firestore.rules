@@ -304,6 +304,7 @@ service cloud.firestore {
       return userDataIsAdminEditor(u) || (
         userDataCanEdit(u)
         && userDataHasProjectAccess(u, ext.projectId)
+        && (!('assignedToUserId' in ext) || ext.assignedToUserId == null || ext.assignedToUserId == '' || ext.assignedToUserId == request.auth.uid)
         && inc.projectId == ext.projectId
         && inc.diff(ext).affectedKeys().hasOnly(['status', 'completedBy', 'completedAt', 'proofNote', 'proofAttachment', 'updatedAt'])
       );
@@ -868,10 +869,12 @@ service cloud.firestore {
 
     function isValidProjectTask(data) {
       return data.keys().hasAll(['id', 'projectId', 'projectName', 'title', 'description', 'deadline', 'priority', 'status', 'createdBy', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'projectId', 'projectName', 'title', 'description', 'deadline', 'priority', 'status', 'createdBy', 'completedBy', 'completedAt', 'proofNote', 'proofAttachment', 'attachments', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'projectId', 'projectName', 'assignedToUserId', 'assignedToUserName', 'title', 'description', 'deadline', 'priority', 'status', 'createdBy', 'completedBy', 'completedAt', 'proofNote', 'proofAttachment', 'attachments', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && isValidId(data.projectId)
         && data.projectName is string && data.projectName.size() <= 200
+        && (!('assignedToUserId' in data) || data.assignedToUserId == null || isValidId(data.assignedToUserId))
+        && (!('assignedToUserName' in data) || data.assignedToUserName == null || (data.assignedToUserName is string && data.assignedToUserName.size() <= 150))
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 300
         && data.description is string && data.description.size() <= 4000
         && data.deadline is string && data.deadline.size() <= 20

@@ -128,12 +128,14 @@
     },
     "ProjectTask": {
       "title": "ProjectTask",
-      "description": "Document Control task assigned to a project site.",
+      "description": "Document Control task assigned to a project site or a specific site engineer.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "projectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "projectName": { "type": "string", "maxLength": 200 },
+        "assignedToUserId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assignedToUserName": { "type": "string", "maxLength": 150 },
         "title": { "type": "string", "maxLength": 300 },
         "description": { "type": "string", "maxLength": 4000 },
         "deadline": { "type": "string", "maxLength": 20 },

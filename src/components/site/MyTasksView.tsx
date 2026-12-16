@@ -14,7 +14,8 @@ import {
   FileSpreadsheet,
   Image as ImageIcon,
   AlertCircle,
-  FileDown
+  FileDown,
+  User
 } from 'lucide-react';
 import { UserProfile, ProjectTask, TaskAttachment } from '../../types';
 import { TASK_ATTACHMENT_RETENTION_HOURS } from '../../config';
@@ -88,8 +89,12 @@ export const MyTasksView: React.FC<Props> = ({ currentUser, tasks }) => {
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
 
-  // Filter tasks belonging to user's assigned projects (or all for admin / allProjects)
-  const myTasks = tasks.filter((t) => canAccessProject(currentUser, t.projectId));
+  // Filter tasks belonging to user's assigned projects and either general or assigned specifically to this user
+  const myTasks = tasks.filter(
+    (t) =>
+      canAccessProject(currentUser, t.projectId) &&
+      (currentUser.role === 'admin' || !t.assignedToUserId || t.assignedToUserId === currentUser.id)
+  );
 
   const todayStr = new Date().toISOString().split('T')[0];
 
@@ -447,10 +452,16 @@ export const MyTasksView: React.FC<Props> = ({ currentUser, tasks }) => {
               >
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 mb-2">
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center flex-wrap gap-2">
                       <span className="text-xs px-2 py-0.5 rounded-md font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                         {task.projectName}
                       </span>
+                      {task.assignedToUserId === currentUser.id && (
+                        <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-md font-bold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                          <User className="w-3 h-3 shrink-0" />
+                          <span>مخصصة لك</span>
+                        </span>
+                      )}
                       {task.priority === 'urgent' && (
                         <span className="text-xs px-2 py-0.5 rounded-md font-bold bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300 border border-red-200 dark:border-red-800">
                           عاجل

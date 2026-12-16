@@ -578,7 +578,10 @@ export default function App() {
   ).length;
 
   const userOpenTasksCount = tasks.filter(
-    (t) => t.status !== 'done' && canAccessProject(currentUser, t.projectId)
+    (t) =>
+      t.status !== 'done' &&
+      canAccessProject(currentUser, t.projectId) &&
+      (currentUser.role === 'admin' || !t.assignedToUserId || t.assignedToUserId === currentUser.id)
   ).length;
 
   const pendingDeliverablesCount = siteDeliverables.filter(
@@ -1002,6 +1005,7 @@ export default function App() {
                 <AdminTasksView
                   tasks={tasks}
                   projects={projects}
+                  users={users}
                   currentUser={currentUser}
                 />
               )}

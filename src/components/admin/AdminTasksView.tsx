@@ -17,7 +17,9 @@ import {
   Paperclip,
   Eye,
   Download,
-  FileDown
+  FileDown,
+  User,
+  Users
 } from 'lucide-react';
 import { ProjectTask, Project, TaskStatus, UserProfile, TaskAttachment } from '../../types';
 import {
@@ -43,17 +45,19 @@ import {
   generateTabularSectionPdfBlob,
   triggerPdfDownload
 } from '../../utils/pdfReportExporter';
-import { canUserEdit } from '../../utils/accessControl';
+import { canAccessProject, canUserEdit } from '../../utils/accessControl';
 
 interface Props {
   tasks: ProjectTask[];
   projects: Project[];
+  users: UserProfile[];
   currentUser: UserProfile;
 }
 
-export const AdminTasksView: React.FC<Props> = ({ tasks, projects, currentUser }) => {
+export const AdminTasksView: React.FC<Props> = ({ tasks, projects, users, currentUser }) => {
   const isAdmin = currentUser.role === 'admin' && canUserEdit(currentUser);
   const [filterProject, setFilterProject] = useState<string>('all');
+  const [filterAssignee, setFilterAssignee] = useState<string>('all');
   const [filterStatus, setFilterStatus] = useState<string>('all');
 
   // Live 30s tick for 48-hour retention countdown badges
@@ -90,6 +94,7 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, currentUser }
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [editingTask, setEditingTask] = useState<ProjectTask | null>(null);
   const [projectId, setProjectId] = useState<string>(projects[0]?.id || '');
+  const [assignedToUserId, setAssignedToUserId] = useState<string>('');
   const [title, setTitle] = useState<string>('');
   const [description, setDescription] = useState<string>('');
   const [deadline, setDeadline] = useState<string>(
@@ -131,10 +136,42 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, currentUser }
     }
   }, [projects, projectId]);
 
+  // Active site users who have access to the currently selected project in the modal
+  const eligibleUsersForProject = React.useMemo(() => {
+    if (!projectId) return [];
+    return users
+      .filter((u) => u.status !== 'disabled' && u.role === 'site' && canAccessProject(u, projectId))
+      .sort((a, b) => a.displayName.localeCompare(b.displayName, 'ar'));
+  }, [users, projectId]);
+
+  // All assignable/assigned users for the top filter dropdown
+  const filterAssigneeOptions = React.useMemo(() => {
+    const map = new Map<string, string>();
+    users
+      .filter((u) => u.status !== 'disabled' && u.role === 'site')
+      .forEach((u) => map.set(u.id, u.displayName));
+    tasks.forEach((t) => {
+      if (t.assignedToUserId && !map.has(t.assignedToUserId)) {
+        map.set(t.assignedToUserId, t.assignedToUserName || 'مستخدم');
+      }
+    });
+    return Array.from(map.entries())
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+  }, [users, tasks]);
+
   const todayStr = new Date().toISOString().split('T')[0];
 
   const filteredTasks = tasks.filter((t) => {
     if (filterProject !== 'all' && t.projectId !== filterProject) return false;
+    if (filterAssignee === '__general__' && t.assignedToUserId) return false;
+    if (
+      filterAssignee !== 'all' &&
+      filterAssignee !== '__general__' &&
+      t.assignedToUserId !== filterAssignee
+    ) {
+      return false;
+    }
     if (filterStatus === 'done' && t.status !== 'done') return false;
     if (filterStatus === 'open' && t.status === 'done') return false;
     if (filterStatus === 'overdue' && !(t.status !== 'done' && t.deadline < todayStr)) return false;
@@ -148,9 +185,27 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, currentUser }
     }, 4500);
   };
 
+  const handleModalProjectChange = (nextProjId: string) => {
+    setProjectId(nextProjId);
+    if (assignedToUserId) {
+      const stillEligible = users.some(
+        (u) =>
+          u.id === assignedToUserId &&
+          u.status !== 'disabled' &&
+          u.role === 'site' &&
+          canAccessProject(u, nextProjId)
+      );
+      if (!stillEligible) {
+        setAssignedToUserId('');
+      }
+    }
+  };
+
   const openCreateModal = () => {
     setEditingTask(null);
-    setProjectId(projects[0]?.id || '');
+    const defaultProjId = filterProject !== 'all' ? filterProject : projects[0]?.id || '';
+    setProjectId(defaultProjId);
+    setAssignedToUserId('');
     setTitle('');
     setDescription('');
     setDeadline(new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]);
@@ -166,6 +221,7 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, currentUser }
   const openEditModal = (task: ProjectTask) => {
     setEditingTask(task);
     setProjectId(task.projectId);
+    setAssignedToUserId(task.assignedToUserId || '');
     setTitle(task.title);
     setDescription(task.description);
     setDeadline(task.deadline);
@@ -231,6 +287,16 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, currentUser }
     setIsSaving(true);
     setUploadProgress(null);
 
+    const selectedAssignee = assignedToUserId
+      ? users.find((u) => u.id === assignedToUserId)
+      : null;
+    const resolvedAssigneeId = assignedToUserId || '';
+    const resolvedAssigneeName = selectedAssignee
+      ? selectedAssignee.displayName
+      : editingTask && editingTask.assignedToUserId === assignedToUserId
+        ? editingTask.assignedToUserName || ''
+        : '';
+
     try {
       if (editingTask) {
         const ok = await dataService.updateTask(
@@ -238,6 +304,8 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, currentUser }
           {
             projectId: proj.id,
             projectName: proj.name,
+            assignedToUserId: resolvedAssigneeId,
+            assignedToUserName: resolvedAssigneeName,
             title: title.trim(),
             description: description.trim(),
             deadline,
@@ -265,6 +333,8 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, currentUser }
         {
           projectId: proj.id,
           projectName: proj.name,
+          assignedToUserId: resolvedAssigneeId || undefined,
+          assignedToUserName: resolvedAssigneeName || undefined,
           title: title.trim(),
           description: description.trim(),
           deadline,
@@ -278,14 +348,16 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, currentUser }
       setIsModalOpen(false);
       setTitle('');
       setDescription('');
+      setAssignedToUserId('');
       setExistingAttachments([]);
       setPendingAttachments([]);
       setUploadProgress(null);
+      const assigneeSuffix = resolvedAssigneeName ? ` للمستخدم «${resolvedAssigneeName}»` : ' للمشروع';
       showFeedback(
         'success',
         pendingAttachments.length > 0
-          ? `تم إسناد المهمة الجديدة مع ${pendingAttachments.length} مرفق${pendingAttachments.length > 1 ? 'ات' : ''} (ستُحذف الملفات تلقائياً بعد ${TASK_ATTACHMENT_RETENTION_HOURS} ساعة).`
-          : 'تم إسناد المهمة الجديدة للمشروع بنجاح.'
+          ? `تم إسناد المهمة الجديدة${assigneeSuffix} مع ${pendingAttachments.length} مرفق${pendingAttachments.length > 1 ? 'ات' : ''} (ستُحذف الملفات تلقائياً بعد ${TASK_ATTACHMENT_RETENTION_HOURS} ساعة).`
+          : `تم إسناد المهمة الجديدة${assigneeSuffix} بنجاح.`
       );
     } catch (err) {
       setModalError(formatFirestoreError(err));
@@ -426,6 +498,7 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, currentUser }
                 {
                   text: t.title,
                   subtext: [
+                    t.assignedToUserName ? `المكلف: ${t.assignedToUserName}` : 'المكلف: كافة مهندسي المشروع',
                     t.description,
                     t.attachments && t.attachments.length > 0
                       ? `مرفقات: ${t.attachments.length}`
@@ -542,7 +615,7 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, currentUser }
       )}
 
       {/* Filter Toolbar */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
         <div>
           <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
             تصفية حسب المشروع
@@ -556,6 +629,25 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, currentUser }
             {projects.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+            تصفية حسب المستخدم المكلف
+          </label>
+          <select
+            value={filterAssignee}
+            onChange={(e) => setFilterAssignee(e.target.value)}
+            className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
+          >
+            <option value="all">كافة المستخدمين</option>
+            <option value="__general__">مهام عامة للمشروع (غير مخصصة لشخص)</option>
+            {filterAssigneeOptions.map((opt) => (
+              <option key={opt.id} value={opt.id}>
+                {opt.name}
               </option>
             ))}
           </select>
@@ -607,6 +699,17 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, currentUser }
                         <span className="text-xs px-2.5 py-0.5 rounded-md font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                           {task.projectName}
                         </span>
+                        {task.assignedToUserId ? (
+                          <span className="inline-flex items-center gap-1 text-xs px-2.5 py-0.5 rounded-md font-bold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800">
+                            <User className="w-3 h-3 shrink-0" />
+                            <span>{task.assignedToUserName || 'مستخدم محدد'}</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md font-semibold bg-slate-50 text-slate-500 dark:bg-slate-800/70 dark:text-slate-400 border border-slate-200/70 dark:border-slate-700">
+                            <Users className="w-3 h-3 shrink-0" />
+                            <span>كافة مهندسي المشروع</span>
+                          </span>
+                        )}
                         {task.priority === 'urgent' && (
                           <span className="text-xs px-2 py-0.5 rounded-md font-bold bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300">
                             عاجل
@@ -826,7 +929,7 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, currentUser }
                 </label>
                 <select
                   value={projectId}
-                  onChange={(e) => setProjectId(e.target.value)}
+                  onChange={(e) => handleModalProjectChange(e.target.value)}
                   disabled={isSaving}
                   className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
                 >
@@ -836,6 +939,43 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, currentUser }
                     </option>
                   ))}
                 </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1 flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5">
+                    <User className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                    <span>المستخدم المكلف بالمهمة</span>
+                  </span>
+                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    {eligibleUsersForProject.length > 0
+                      ? `${eligibleUsersForProject.length} مهندس مصرح له بالمشروع`
+                      : 'لا يوجد مهندسو موقع مخصصون لهذا المشروع'}
+                  </span>
+                </label>
+                <select
+                  value={assignedToUserId}
+                  onChange={(e) => setAssignedToUserId(e.target.value)}
+                  disabled={isSaving}
+                  className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
+                >
+                  <option value="">كافة مهندسي المشروع (عام للجميع)</option>
+                  {eligibleUsersForProject.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.displayName}
+                      {u.jobTitle ? ` — ${u.jobTitle}` : ''}
+                    </option>
+                  ))}
+                  {assignedToUserId &&
+                    !eligibleUsersForProject.some((u) => u.id === assignedToUserId) && (
+                      <option value={assignedToUserId}>
+                        {editingTask?.assignedToUserName || 'مستخدم سابق'} (غير مخصص حالياً للمشروع)
+                      </option>
+                    )}
+                </select>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                  عند اختيار مستخدم محدد، تظهر المهمة ويصل الإشعار له فقط دون بقية المهندسين المشتركين في نفس المشروع.
+                </p>
               </div>
 
               <div>

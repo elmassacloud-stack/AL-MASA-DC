@@ -3774,8 +3774,19 @@ class DataService {
       })
     );
 
+    const cleanAssignedUserId =
+      typeof task.assignedToUserId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(task.assignedToUserId.trim())
+        ? task.assignedToUserId.trim()
+        : undefined;
+    const cleanAssignedUserName =
+      cleanAssignedUserId && typeof task.assignedToUserName === 'string' && task.assignedToUserName.trim()
+        ? task.assignedToUserName.trim().slice(0, 150)
+        : undefined;
+
     const newTask: ProjectTask = stripUndefined({
       ...task,
+      assignedToUserId: cleanAssignedUserId,
+      assignedToUserName: cleanAssignedUserName,
       createdBy: uploaderId,
       id: 'task-' + nowMs.toString(36) + '-' + Math.random().toString(36).substring(2, 5),
       status: 'pending',
@@ -3838,15 +3849,19 @@ class DataService {
       attachmentsMeta.length > 0
         ? ` مع ${attachmentsMeta.length} مرفق${attachmentsMeta.length > 1 ? 'ات' : ''} (متاحة 48 ساعة)`
         : '';
+    const assigneeNote = newTask.assignedToUserName
+      ? ` (المكلف: ${newTask.assignedToUserName})`
+      : '';
     this.addNotification({
       title:
         newTask.priority === 'urgent'
           ? `مهمة عاجلة: ${newTask.title}`
           : `مهمة جديدة: ${newTask.title}`,
-      message: `تم إسناد مهمة ${newTask.priority === 'urgent' ? 'عاجلة ' : 'جديدة '}لمشروع ${newTask.projectName}${attachNote}، موعد التسليم: ${newTask.deadline}`,
+      message: `تم إسناد مهمة ${newTask.priority === 'urgent' ? 'عاجلة ' : 'جديدة '}لمشروع ${newTask.projectName}${assigneeNote}${attachNote}، موعد التسليم: ${newTask.deadline}`,
       type: 'task_assigned',
       priority: newTask.priority,
       targetRole: 'site',
+      targetUserId: newTask.assignedToUserId,
       projectId: newTask.projectId,
       senderId: adminUser?.id || newTask.createdBy,
       senderName: adminUser?.displayName,
@@ -3860,7 +3875,7 @@ class DataService {
       entityTitle: newTask.title,
       projectId: newTask.projectId,
       projectName: newTask.projectName,
-      summary: `تم إنشاء مهمة ${newTask.priority === 'urgent' ? 'عاجلة' : 'جديدة'} بموعد تسليم ${newTask.deadline}.`,
+      summary: `تم إنشاء مهمة ${newTask.priority === 'urgent' ? 'عاجلة' : 'جديدة'}${assigneeNote} بموعد تسليم ${newTask.deadline}.`,
       details: newTask.description ? newTask.description : undefined
     });
 
@@ -3875,6 +3890,8 @@ class DataService {
         ProjectTask,
         | 'projectId'
         | 'projectName'
+        | 'assignedToUserId'
+        | 'assignedToUserName'
         | 'title'
         | 'description'
         | 'deadline'
@@ -3899,6 +3916,19 @@ class DataService {
 
     const nextProjectId = updates.projectId ?? existing.projectId;
     const nextProjectName = (updates.projectName ?? existing.projectName).trim().slice(0, 200);
+    const hasAssigneeUpdate = updates.assignedToUserId !== undefined;
+    const rawAssignedId = hasAssigneeUpdate
+      ? (updates.assignedToUserId || '').trim()
+      : (existing.assignedToUserId || '').trim();
+    const nextAssignedUserId =
+      rawAssignedId && /^[a-zA-Z0-9_-]{1,128}$/.test(rawAssignedId)
+        ? rawAssignedId
+        : undefined;
+    const rawAssignedName = hasAssigneeUpdate
+      ? (updates.assignedToUserName || '').trim()
+      : (existing.assignedToUserName || '').trim();
+    const nextAssignedUserName =
+      nextAssignedUserId && rawAssignedName ? rawAssignedName.slice(0, 150) : undefined;
     const nextTitle = (updates.title ?? existing.title).trim().slice(0, 300);
     const nextDescription = (updates.description ?? existing.description).trim().slice(0, 4000);
     const nextDeadline = (updates.deadline ?? existing.deadline).trim().slice(0, 20);
@@ -3976,6 +4006,8 @@ class DataService {
       ...existing,
       projectId: nextProjectId,
       projectName: nextProjectName,
+      assignedToUserId: nextAssignedUserId,
+      assignedToUserName: nextAssignedUserName,
       title: nextTitle,
       description: nextDescription,
       deadline: nextDeadline,
@@ -3985,21 +4017,30 @@ class DataService {
       updatedAt
     });
 
+    const firestoreTaskPatch: Record<string, unknown> = {
+      projectId: nextProjectId,
+      projectName: nextProjectName,
+      title: nextTitle,
+      description: nextDescription,
+      deadline: nextDeadline,
+      priority: nextPriority,
+      status: nextStatus,
+      attachments: nextAttachments,
+      updatedAt
+    };
+
+    if (hasAssigneeUpdate) {
+      if (nextAssignedUserId) {
+        firestoreTaskPatch.assignedToUserId = nextAssignedUserId;
+        firestoreTaskPatch.assignedToUserName = nextAssignedUserName || deleteField();
+      } else {
+        firestoreTaskPatch.assignedToUserId = deleteField();
+        firestoreTaskPatch.assignedToUserName = deleteField();
+      }
+    }
+
     try {
-      await updateDoc(
-        doc(db, 'tasks', taskId),
-        stripUndefined({
-          projectId: nextProjectId,
-          projectName: nextProjectName,
-          title: nextTitle,
-          description: nextDescription,
-          deadline: nextDeadline,
-          priority: nextPriority,
-          status: nextStatus,
-          attachments: nextAttachments,
-          updatedAt
-        })
-      );
+      await updateDoc(doc(db, 'tasks', taskId), firestoreTaskPatch);
     } catch (error) {
       if (writtenChunkIds.length > 0) {
         await this.deleteTaskChunksByIds(taskId, writtenChunkIds);
@@ -4038,15 +4079,17 @@ class DataService {
     localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(tasks));
 
     const adminUser = this.getCurrentUser();
+    const assigneeUpdateNote = nextAssignedUserName ? ` (المكلف: ${nextAssignedUserName})` : '';
     this.addNotification({
       title:
         nextPriority === 'urgent'
           ? `تحديث مهمة عاجلة: ${nextTitle}`
           : `تحديث مهمة: ${nextTitle}`,
-      message: `قام ${adminUser?.displayName || 'مسؤول النظام'} بتحديث تفاصيل المهمة لمشروع ${nextProjectName} (موعد التسليم: ${nextDeadline}).`,
+      message: `قام ${adminUser?.displayName || 'مسؤول النظام'} بتحديث تفاصيل المهمة لمشروع ${nextProjectName}${assigneeUpdateNote} (موعد التسليم: ${nextDeadline}).`,
       type: 'task_assigned',
       priority: nextPriority,
       targetRole: 'site',
+      targetUserId: nextAssignedUserId,
       projectId: nextProjectId,
       senderId: adminUser?.id || existing.createdBy,
       senderName: adminUser?.displayName,
@@ -4061,6 +4104,11 @@ class DataService {
     const taskDiffs: string[] = [];
     if (existing.status !== nextStatus) {
       taskDiffs.push(`الحالة: ${taskStatusAr[existing.status]} ← ${taskStatusAr[nextStatus]}`);
+    }
+    if ((existing.assignedToUserId || '') !== (nextAssignedUserId || '')) {
+      taskDiffs.push(
+        `المكلف: ${existing.assignedToUserName || 'كافة مهندسي المشروع'} ← ${nextAssignedUserName || 'كافة مهندسي المشروع'}`
+      );
     }
     if (existing.deadline !== nextDeadline) {
       taskDiffs.push(`موعد التسليم: ${existing.deadline} ← ${nextDeadline}`);

@@ -130,6 +130,8 @@ export interface ProjectTask {
   id: string;
   projectId: string;
   projectName: string;
+  assignedToUserId?: string;
+  assignedToUserName?: string;
   title: string;
   description: string;
   deadline: string; // YYYY-MM-DD
