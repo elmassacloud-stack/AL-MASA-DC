@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   FileUp,
   FileText,
@@ -38,12 +38,13 @@ import {
   formatFirestoreError,
   DeliverableUploadProgress
 } from '../../services/dataService';
+import { isR2UploadAbortedError } from '../../services/r2Storage';
 import { getAccessibleProjects, canAccessProject, canUserEdit } from '../../utils/accessControl';
 import { GlassKpiStage, GlassKpiCard } from './GlassKpiCards';
+import { UploadProgressCard } from './UploadProgressCard';
 import {
   preparePdfFromFiles,
   formatFileSize,
-  getRemainingRetentionInfo,
   isExcelFileName,
   parseExcelPreviewFromBlobUrl,
   PreparedPdfPayload,
@@ -88,36 +89,6 @@ export const SiteDeliverablesView: React.FC<Props> = ({
     return [...accessibleProjects, ...remaining];
   }, [isAdmin, accessibleProjects, projects]);
 
-  // Live tick every 30 seconds so 48h countdown badges stay accurate
-  const [nowTick, setNowTick] = useState<number>(() => Date.now());
-  useEffect(() => {
-    let timer: ReturnType<typeof setInterval> | null = null;
-    const start = () => {
-      if (timer !== null) return;
-      timer = setInterval(() => setNowTick(Date.now()), 30000);
-    };
-    const stop = () => {
-      if (timer !== null) {
-        clearInterval(timer);
-        timer = null;
-      }
-    };
-    const handleVisibility = () => {
-      if (document.hidden) {
-        stop();
-      } else {
-        setNowTick(Date.now());
-        start();
-      }
-    };
-    if (!document.hidden) start();
-    document.addEventListener('visibilitychange', handleVisibility);
-    return () => {
-      stop();
-      document.removeEventListener('visibilitychange', handleVisibility);
-    };
-  }, []);
-
   // Upload form toggle (always open for editable site user; toggleable for editable admin; disabled for VIEW)
   const [showUploadForm, setShowUploadForm] = useState<boolean>(canEdit && !isAdmin);
 
@@ -139,6 +110,13 @@ export const SiteDeliverablesView: React.FC<Props> = ({
   const [isUploading, setIsUploading] = useState<boolean>(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [successBanner, setSuccessBanner] = useState<string | null>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      uploadAbortRef.current?.abort();
+    };
+  }, []);
 
   // Filters
   const [filterProjectId, setFilterProjectId] = useState<string>(selectedProjectId || 'all');
@@ -234,6 +212,9 @@ export const SiteDeliverablesView: React.FC<Props> = ({
       return;
     }
 
+    const abortController = new AbortController();
+    uploadAbortRef.current = abortController;
+
     setIsUploading(true);
     setUploadProgress(5);
     setUploadInfo({
@@ -263,11 +244,12 @@ export const SiteDeliverablesView: React.FC<Props> = ({
           senderName: currentUser.displayName,
           senderEmail: currentUser.email
         },
-        preparedPdf.base64,
+        preparedPdf.blob,
         (pct, info) => {
           setUploadProgress(pct);
           if (info) setUploadInfo(info);
-        }
+        },
+        abortController.signal
       );
 
       setTitle('');
@@ -278,10 +260,16 @@ export const SiteDeliverablesView: React.FC<Props> = ({
       setUploadProgress(0);
       setUploadInfo(null);
       if (isAdmin) setShowUploadForm(false);
-      showSuccess('تم رفع الملف إلى Cloudflare R2 بنجاح، وسيظل متاحاً لمدة 48 ساعة ثم يُحذف تلقائياً.');
+      showSuccess('تم رفع الملف إلى Cloudflare R2 بنجاح.');
     } catch (err) {
-      setFormError(formatFirestoreError(err));
+      if (isR2UploadAbortedError(err)) {
+        setUploadProgress(0);
+        setFormError('تم إلغاء رفع الملف.');
+      } else {
+        setFormError(formatFirestoreError(err));
+      }
     } finally {
+      uploadAbortRef.current = null;
       setIsUploading(false);
       setUploadInfo(null);
     }
@@ -290,8 +278,11 @@ export const SiteDeliverablesView: React.FC<Props> = ({
   const isDeliverableExcel = (item: Pick<SiteDeliverable, 'fileFormat' | 'fileName'>) =>
     item.fileFormat === 'excel' || isExcelFileName(item.fileName);
 
+  const isDeliverableOther = (item: Pick<SiteDeliverable, 'fileFormat' | 'fileName'>) =>
+    item.fileFormat === 'other' || /\.(dwg|dxf|doc|docx|zip|rar)$/i.test(item.fileName.trim());
+
   const getDownloadFileName = (item: Pick<SiteDeliverable, 'fileFormat' | 'fileName'>) => {
-    if (isDeliverableExcel(item)) return item.fileName;
+    if (isDeliverableExcel(item) || isDeliverableOther(item)) return item.fileName;
     return item.fileName.toLowerCase().endsWith('.pdf') ? item.fileName : `${item.fileName}.pdf`;
   };
 
@@ -372,17 +363,15 @@ export const SiteDeliverablesView: React.FC<Props> = ({
     }
   };
 
-  // Scope visible deliverables by project access or own uploads & active 48h window
+  // Scope visible deliverables by project access or own uploads
   const scopedDeliverables = useMemo(() => {
-    return deliverables
-      .filter((d) => d.expiresAtMs > nowTick)
-      .filter(
-        (d) =>
-          isAdmin ||
-          d.senderId === currentUser.id ||
-          canAccessProject(currentUser, d.projectId)
-      );
-  }, [deliverables, currentUser, isAdmin, nowTick]);
+    return deliverables.filter(
+      (d) =>
+        isAdmin ||
+        d.senderId === currentUser.id ||
+        canAccessProject(currentUser, d.projectId)
+    );
+  }, [deliverables, currentUser, isAdmin]);
 
   const projectCountsMap = useMemo(() => {
     const map = new Map<string, number>();
@@ -838,6 +827,8 @@ export const SiteDeliverablesView: React.FC<Props> = ({
                               </span>{' '}
                               ورقة عمل (Excel)
                             </>
+                          ) : preparedPdf.fileFormat === 'other' ? (
+                            <span>ملف مرفق (CAD / Word / ZIP)</span>
                           ) : (
                             <>
                               <span dir="ltr" className="inline-block font-mono font-semibold">
@@ -855,17 +846,17 @@ export const SiteDeliverablesView: React.FC<Props> = ({
                       <FileUp className="w-8 h-8 text-blue-600 dark:text-blue-400" />
                       <div>
                         <p className="font-bold text-slate-800 dark:text-slate-200 text-xs sm:text-sm">
-                          اضغط لاختيار ملف PDF أو Excel (.xlsx / .xls / .csv) أو التقاط صور مستند
+                          اضغط لاختيار ملف PDF / Excel / CAD / Word / ZIP أو التقاط صور مستند
                         </p>
                         <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                          يدعم PDF و Excel مباشرة أو صور (JPG / PNG / WebP) وتُحوّل الصور تلقائياً إلى PDF — بحد أقصى 25 ميجابايت
+                          يدعم PDF و Excel و CAD (.dwg / .dxf) و Word (.doc / .docx) و ZIP والصور — الحد الأقصى: 50.00 MB
                         </p>
                       </div>
                     </>
                   )}
                   <input
                     type="file"
-                    accept="application/pdf,.pdf,.xlsx,.xls,.xlsm,.xlsb,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,application/vnd.ms-excel.sheet.macroEnabled.12,application/vnd.ms-excel.sheet.binary.spreadsheetml.sheet,text/csv,image/jpeg,image/png,image/webp"
+                    accept="application/pdf,.pdf,.xlsx,.xls,.xlsm,.xlsb,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,application/vnd.ms-excel.sheet.macroEnabled.12,application/vnd.ms-excel.sheet.binary.spreadsheetml.sheet,text/csv,image/jpeg,image/png,image/webp,.dwg,.dxf,.doc,.docx,.zip,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/zip,application/x-zip-compressed"
                     multiple
                     disabled={isUploading || isPreparingFile}
                     onChange={handleFileSelection}
@@ -875,51 +866,22 @@ export const SiteDeliverablesView: React.FC<Props> = ({
               </div>
 
               {isUploading && (
-                <div className="p-4 rounded-2xl bg-blue-50/90 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 space-y-2.5 shadow-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-blue-800 dark:text-blue-200">
-                      <Loader2 className="w-4 h-4 animate-spin text-blue-600 dark:text-blue-400 shrink-0" />
-                      <span>
-                        {uploadInfo?.stage === 'metadata'
-                          ? 'جاري تسجيل بيانات المستند...'
-                          : uploadInfo?.stage === 'finalizing'
-                            ? 'جاري تأكيد الحفظ وإرسال الإشعار للإدارة...'
-                            : 'جاري رفع الملف إلى Cloudflare R2...'}
-                      </span>
-                    </div>
-                    <span className="px-2.5 py-0.5 rounded-lg bg-blue-600 text-white text-xs font-extrabold font-mono shrink-0">
-                      {uploadProgress}%
-                    </span>
-                  </div>
-
-                  <div
-                    role="progressbar"
-                    aria-label="نسبة التقدم في رفع الملف"
-                    aria-valuenow={uploadProgress}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    className="w-full h-3.5 bg-blue-100 dark:bg-slate-800 rounded-full overflow-hidden border border-blue-200/80 dark:border-slate-700"
-                  >
-                    <div
-                      className="h-full bg-gradient-to-l from-blue-600 via-blue-500 to-cyan-500 transition-all duration-300 rounded-full"
-                      style={{ width: `${uploadProgress}%` }}
-                    />
-                  </div>
-
-                  {uploadInfo && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                      <span className="font-mono" dir="ltr">
-                        {formatFileSize(uploadInfo.uploadedBytes)} / {formatFileSize(uploadInfo.totalBytes)}
-                      </span>
-                      {uploadInfo.totalChunks > 1 && (
-                        <span>
-                          الأجزاء المرفوعة: <strong className="font-mono">{uploadInfo.uploadedChunks}</strong> من{' '}
-                          <strong className="font-mono">{uploadInfo.totalChunks}</strong>
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
+                <UploadProgressCard
+                  label={
+                    uploadInfo?.stage === 'metadata'
+                      ? 'جاري تجهيز رابط الرفع الآمن...'
+                      : uploadInfo?.stage === 'finalizing'
+                        ? 'جاري تأكيد الحفظ وإرسال الإشعار للإدارة...'
+                        : 'جاري رفع الملف إلى Cloudflare R2...'
+                  }
+                  percent={uploadProgress}
+                  uploadedBytes={uploadInfo?.uploadedBytes}
+                  totalBytes={uploadInfo?.totalBytes ?? preparedPdf?.fileSizeBytes}
+                  bytesPerSecond={uploadInfo?.bytesPerSecond}
+                  etaSeconds={uploadInfo?.etaSeconds}
+                  canCancel={uploadInfo?.stage !== 'finalizing'}
+                  onCancel={() => uploadAbortRef.current?.abort()}
+                />
               )}
 
               <div className="flex justify-end pt-1">
@@ -946,7 +908,7 @@ export const SiteDeliverablesView: React.FC<Props> = ({
       {/* Summary KPI Strip */}
       <GlassKpiStage columns={4} ariaLabel="ملخص استلامات الموقع">
         <GlassKpiCard
-          title="الملفات النشطة (آخر 48 ساعة)"
+          title="إجمالي الملفات المرفوعة"
           value={counts.total}
           unit="ملف"
           note="إجمالي التسليمات المعروضة"
@@ -1068,11 +1030,11 @@ export const SiteDeliverablesView: React.FC<Props> = ({
           <FileText className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto" />
           <p className="text-sm font-bold text-slate-700 dark:text-slate-300">
             {selectedFilterProject
-              ? `لا توجد ملفات PDF مرسلة لمشروع «${selectedFilterProject.name}» مطابقة للتصفية`
-              : 'لا توجد ملفات PDF مرسلة خلال آخر 48 ساعة مطابقة للبحث'}
+              ? `لا توجد ملفات مرسلة لمشروع «${selectedFilterProject.name}» مطابقة للتصفية`
+              : 'لا توجد ملفات مرسلة مطابقة للبحث'}
           </p>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            الملفات المرسلة من المواقع تظهر هنا فوراً وتُحذف تلقائياً بعد مرور 48 ساعة من الإرسال.
+            الملفات المرسلة من المواقع تظهر هنا فوراً وتظل محفوظة حتى يتم حذفها يدوياً.
           </p>
           {filterProjectId !== 'all' && (
             <div className="pt-2">
@@ -1092,7 +1054,6 @@ export const SiteDeliverablesView: React.FC<Props> = ({
             const typeMeta = DELIVERABLE_TYPE_CONFIG[item.deliverableType] || DELIVERABLE_TYPE_CONFIG.other;
             const statusMeta =
               DELIVERABLE_STATUS_CONFIG[item.status] || DELIVERABLE_STATUS_CONFIG.pending_receipt;
-            const retention = getRemainingRetentionInfo(item.expiresAtMs, nowTick);
             const canDelete = canEdit && (isAdmin || item.senderId === currentUser.id);
             const isConfirmingDel = confirmDeleteId === item.id;
 
@@ -1118,15 +1079,15 @@ export const SiteDeliverablesView: React.FC<Props> = ({
                     </div>
 
                     <span
-                      className={`text-[11px] px-2.5 py-0.5 rounded-full font-bold inline-flex items-center gap-1 border ${
-                        retention.isUrgent
-                          ? 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/70 dark:text-rose-300 dark:border-rose-800'
-                          : 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'
-                      }`}
-                      title={`يُحذف تلقائياً في: ${new Date(item.expiresAtMs).toLocaleString('ar-EG')}`}
+                      className="text-[11px] px-2.5 py-0.5 rounded-full font-bold inline-flex items-center gap-1 border bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700"
+                      title={new Date(item.createdAt).toLocaleString('ar-EG')}
                     >
                       <Clock className="w-3 h-3" />
-                      <span>{retention.label}</span>
+                      <span>
+                        {new Date(item.createdAt).toLocaleDateString('ar-EG', {
+                          dateStyle: 'medium'
+                        })}
+                      </span>
                     </span>
                   </div>
 
@@ -1252,19 +1213,21 @@ export const SiteDeliverablesView: React.FC<Props> = ({
                   ) : (
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={previewLoadingId === item.id}
-                          onClick={() => handleOpenPreview(item)}
-                          className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
-                        >
-                          {previewLoadingId === item.id ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          ) : (
-                            <Eye className="w-3.5 h-3.5" />
-                          )}
-                          <span>{isDeliverableExcel(item) ? 'معاينة Excel' : 'معاينة PDF'}</span>
-                        </button>
+                        {!isDeliverableOther(item) && (
+                          <button
+                            type="button"
+                            disabled={previewLoadingId === item.id}
+                            onClick={() => handleOpenPreview(item)}
+                            className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+                          >
+                            {previewLoadingId === item.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Eye className="w-3.5 h-3.5" />
+                            )}
+                            <span>{isDeliverableExcel(item) ? 'معاينة Excel' : 'معاينة PDF'}</span>
+                          </button>
+                        )}
 
                         <button
                           type="button"

@@ -5,7 +5,6 @@ import {
   db,
   getCachedPdfBlobUrl,
   handleFirestoreError,
-  isTaskAttachmentExpired,
   OperationType
 } from '../firebase';
 import {
@@ -31,14 +30,7 @@ export function getTasksRaw(): ProjectTask[] {
 }
 
 export function getTasks(): ProjectTask[] {
-  const nowMs = Date.now();
-  return getTasksRaw().map((t) => {
-    if (!t.attachments || t.attachments.length === 0) return t;
-    const activeAttachments = t.attachments.filter((att) => !isTaskAttachmentExpired(att, nowMs));
-    return activeAttachments.length === t.attachments.length
-      ? t
-      : { ...t, attachments: activeAttachments };
-  });
+  return getTasksRaw();
 }
 
 export async function uploadTaskAttachmentChunks(
@@ -114,7 +106,8 @@ export async function deleteTaskChunksByIds(taskId: string, chunkIds: string[]):
 export async function uploadTaskAttachmentsToR2(
   taskId: string,
   preparedFiles: { item: PreparedTaskAttachment; expiresAtMs: number }[],
-  onProgress?: (progress: TaskUploadProgress) => void
+  onProgress?: (progress: TaskUploadProgress) => void,
+  signal?: AbortSignal
 ): Promise<{
   uploaded: Array<{ item: PreparedTaskAttachment; r2Key: string; contentType: string }>;
   uploadedKeys: string[];
@@ -131,7 +124,7 @@ export async function uploadTaskAttachmentsToR2(
   try {
     for (let fileIdx = 0; fileIdx < preparedFiles.length; fileIdx++) {
       const { item, expiresAtMs } = preparedFiles[fileIdx];
-      const blob = item.blob || base64ToBlob(item.base64, item.mimeType || 'application/octet-stream');
+      const blob = item.blob;
 
       const uploadRes = await uploadBlobToR2({
         category: 'tasks',
@@ -140,9 +133,14 @@ export async function uploadTaskAttachmentsToR2(
         fileName: item.name,
         contentType: item.mimeType || 'application/octet-stream',
         data: blob,
-        onProgress: (loadedBytes) => {
+        signal,
+        onProgress: (loadedBytes, _total, _pct, meta) => {
           const aggregateLoaded = Math.min(totalBytes, completedBytes + loadedBytes);
-          const percent = Math.min(95, Math.max(12, Math.round(12 + (aggregateLoaded / totalBytes) * 82)));
+          const percent = Math.min(95, Math.max(6, Math.round(6 + (aggregateLoaded / totalBytes) * 88)));
+          const remainingBytes = Math.max(0, totalBytes - aggregateLoaded);
+          const bps = meta?.bytesPerSecond;
+          const etaSeconds =
+            bps && bps > 0 ? remainingBytes / bps : meta?.etaSeconds;
           onProgress?.({
             percent,
             currentFileIndex: fileIdx + 1,
@@ -152,6 +150,8 @@ export async function uploadTaskAttachmentsToR2(
             totalChunks: totalFiles,
             uploadedBytes: aggregateLoaded,
             totalBytes,
+            bytesPerSecond: bps,
+            etaSeconds,
             stage: 'uploading'
           });
         }
@@ -165,7 +165,7 @@ export async function uploadTaskAttachmentsToR2(
         contentType: uploadRes.contentType
       });
 
-      void putCachedAttachmentBlob(`task-${taskId}-${item.attachmentId}`, blob, expiresAtMs);
+      void putCachedAttachmentBlob(`task-${taskId}-${item.attachmentId}`, blob);
     }
 
     return { uploaded, uploadedKeys };
@@ -179,14 +179,8 @@ export async function uploadTaskAttachmentsToR2(
 
 export async function fetchTaskAttachmentUrl(
   taskId: string,
-  attachment: TaskAttachment,
-  onTriggerCleanup: () => Promise<void>
+  attachment: TaskAttachment
 ): Promise<string> {
-  if (isTaskAttachmentExpired(attachment)) {
-    void onTriggerCleanup();
-    throw new Error('انتهت مدة صلاحية هذا المرفق (48 ساعة) وتم حذفه تلقائياً.');
-  }
-
   const cacheKey = `task-${taskId}-${attachment.id}`;
   const cached = getCachedPdfBlobUrl(cacheKey);
   if (cached) return cached;
@@ -212,7 +206,7 @@ export async function fetchTaskAttachmentUrl(
       fileName: attachment.name,
       fallbackMimeType: resolvedMime
     });
-    void putCachedAttachmentBlob(cacheKey, blob, attachment.expiresAtMs);
+    void putCachedAttachmentBlob(cacheKey, blob);
     const url = URL.createObjectURL(blob);
     cachePdfBlobUrl(cacheKey, url);
     return url;
@@ -230,13 +224,13 @@ export async function fetchTaskAttachmentUrl(
   }
 
   if (chunkDocs.length === 0) {
-    throw new Error('تعذر العثور على بيانات المرفق في قاعدة البيانات (ربما انتهت صلاحيته).');
+    throw new Error('تعذر العثور على بيانات المرفق في قاعدة البيانات (ربما تم حذفه).');
   }
 
   chunkDocs.sort((a, b) => a.index - b.index);
   const fullBase64 = chunkDocs.map((c) => c.data).join('');
   const blob = base64ToBlob(fullBase64, resolvedMime);
-  void putCachedAttachmentBlob(cacheKey, blob, attachment.expiresAtMs);
+  void putCachedAttachmentBlob(cacheKey, blob);
   const url = URL.createObjectURL(blob);
   cachePdfBlobUrl(cacheKey, url);
   return url;

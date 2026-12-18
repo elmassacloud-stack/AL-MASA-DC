@@ -280,6 +280,8 @@ export interface DeliverableUploadProgress {
   totalChunks: number;
   uploadedBytes: number;
   totalBytes: number;
+  bytesPerSecond?: number;
+  etaSeconds?: number;
   stage: 'metadata' | 'uploading' | 'finalizing';
 }
 
@@ -292,6 +294,8 @@ export interface ReportUploadProgress {
   totalChunks: number;
   uploadedBytes: number;
   totalBytes: number;
+  bytesPerSecond?: number;
+  etaSeconds?: number;
   stage: 'metadata' | 'uploading' | 'finalizing';
 }
 
@@ -315,7 +319,7 @@ export interface CreateSiteDeliverablePayload {
   rev?: number;
   notes?: string;
   fileName: string;
-  fileFormat?: 'pdf' | 'excel';
+  fileFormat?: 'pdf' | 'excel' | 'image' | 'other';
   mimeType?: string;
   fileSizeBytes: number;
   pageCount?: number;

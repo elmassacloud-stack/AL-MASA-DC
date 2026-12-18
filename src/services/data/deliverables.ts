@@ -7,7 +7,6 @@ import {
   UserProfile
 } from '../../types';
 import {
-  isSuperAdminEmail,
   MAX_PDF_FILE_SIZE_BYTES,
   SITE_DELIVERABLE_RETENTION_MS
 } from '../../config';
@@ -19,15 +18,8 @@ import {
   deleteDeliverableFromFirebase,
   getCachedPdfBlobUrl,
   handleFirestoreError,
-  isDeliverableExpired,
-  isFirestoreQuotaExhausted,
-  OperationType,
-  purgeExpiredSiteDeliverablesFromFirebase
+  OperationType
 } from '../firebase';
-import {
-  canAccessSiteDeliverablesTab,
-  hasAllProjectsAccess
-} from '../../utils/accessControl';
 import {
   base64ToBlob,
   getExcelMimeType,
@@ -58,9 +50,7 @@ export function getSiteDeliverables(): SiteDeliverable[] {
   try {
     const data = safeStorage.getItem(STORAGE_KEYS.SITE_DELIVERABLES);
     if (!data) return [];
-    const parsed: SiteDeliverable[] = JSON.parse(data);
-    const nowMs = Date.now();
-    return parsed.filter((item) => !isDeliverableExpired(item, nowMs));
+    return JSON.parse(data) as SiteDeliverable[];
   } catch {
     return [];
   }
@@ -85,17 +75,19 @@ export function removeDeliverablesFromLocalState(deletedIds: string[], notify: (
 
 export async function createSiteDeliverable(
   payload: CreateSiteDeliverablePayload,
-  base64Pdf: string,
+  fileData: Blob | string,
   ctx: DeliverablesDomainContext,
-  onProgress?: (percent: number, info?: DeliverableUploadProgress) => void
+  onProgress?: (percent: number, info?: DeliverableUploadProgress) => void,
+  signal?: AbortSignal
 ): Promise<SiteDeliverable> {
   assertFirestoreWriteAvailable();
   if (
     payload.fileSizeBytes <= 0 ||
     payload.fileSizeBytes > MAX_PDF_FILE_SIZE_BYTES ||
-    !base64Pdf
+    !fileData ||
+    (fileData instanceof Blob && fileData.size <= 0)
   ) {
-    throw new Error('حجم الملف غير صالح أو يتجاوز الحد المسموح (25 ميجابايت).');
+    throw new Error('حجم الملف غير صالح أو يتجاوز الحد المسموح (50 ميجابايت).');
   }
 
   const nowMs = Date.now();
@@ -108,10 +100,11 @@ export async function createSiteDeliverable(
   const resolvedMime =
     payload.mimeType?.trim().slice(0, 150) ||
     (isExcelFileName(resolvedFileName) ? getExcelMimeType(resolvedFileName) : 'application/pdf');
-  const uploadedBlob = base64ToBlob(base64Pdf, resolvedMime);
+  const uploadedBlob =
+    fileData instanceof Blob ? fileData : base64ToBlob(fileData, resolvedMime);
 
-  onProgress?.(8, {
-    percent: 8,
+  onProgress?.(4, {
+    percent: 4,
     uploadedChunks: 0,
     totalChunks: 1,
     uploadedBytes: 0,
@@ -126,14 +119,17 @@ export async function createSiteDeliverable(
     fileName: resolvedFileName,
     contentType: resolvedMime,
     data: uploadedBlob,
-    onProgress: (loadedBytes, _total, r2Pct) => {
-      const pct = Math.min(92, Math.max(10, Math.round(10 + r2Pct * 0.82)));
+    signal,
+    onProgress: (loadedBytes, _total, r2Pct, meta) => {
+      const pct = Math.min(95, Math.max(4, Math.round(4 + r2Pct * 0.9)));
       onProgress?.(pct, {
         percent: pct,
         uploadedChunks: r2Pct >= 100 ? 1 : 0,
         totalChunks: 1,
         uploadedBytes: Math.min(totalBytes, loadedBytes),
         totalBytes,
+        bytesPerSecond: meta?.bytesPerSecond,
+        etaSeconds: meta?.etaSeconds,
         stage: r2Pct >= 100 ? 'finalizing' : 'uploading'
       });
     }
@@ -195,7 +191,7 @@ export async function createSiteDeliverable(
 
   // Warm persistent IndexedDB cache so uploader reopening after refresh incurs 0 reads
   try {
-    void putCachedAttachmentBlob(deliverable.id, uploadedBlob, deliverable.expiresAtMs);
+    void putCachedAttachmentBlob(deliverable.id, uploadedBlob);
   } catch {
     // ignore background cache warm errors
   }
@@ -205,7 +201,7 @@ export async function createSiteDeliverable(
 
   ctx.addNotification({
     title: `${isExcel ? 'ملف Excel مستلم جديد' : 'ملف PDF مستلم جديد'}: ${deliverable.projectName}`,
-    message: `أرسل ${deliverable.senderName} ملف "${deliverable.title}" (${deliverable.fileName}) — متاح لمدة 48 ساعة.`,
+    message: `أرسل ${deliverable.senderName} ملف "${deliverable.title}" (${deliverable.fileName}).`,
     type: 'deliverable_sent',
     targetRole: 'admin',
     projectId: deliverable.projectId,
@@ -228,14 +224,8 @@ export async function createSiteDeliverable(
 }
 
 export async function fetchSiteDeliverablePdfUrl(
-  deliverable: SiteDeliverable,
-  onDeleteExpired: (deliverableId: string) => Promise<boolean>
+  deliverable: SiteDeliverable
 ): Promise<string> {
-  if (isDeliverableExpired(deliverable)) {
-    await onDeleteExpired(deliverable.id).catch(() => undefined);
-    throw new Error('انتهت مدة صلاحية الملف (48 ساعة) وتم حذفه تلقائياً من السحابة.');
-  }
-
   const cached = getCachedPdfBlobUrl(deliverable.id);
   if (cached) {
     return cached;
@@ -260,7 +250,7 @@ export async function fetchSiteDeliverablePdfUrl(
       fileName: deliverable.fileName,
       fallbackMimeType: resolvedMime
     });
-    void putCachedAttachmentBlob(deliverable.id, blob, deliverable.expiresAtMs);
+    void putCachedAttachmentBlob(deliverable.id, blob);
     const url = URL.createObjectURL(blob);
     cachePdfBlobUrl(deliverable.id, url);
     return url;
@@ -282,7 +272,7 @@ export async function fetchSiteDeliverablePdfUrl(
   chunkDocs.sort((a, b) => a.index - b.index);
   const fullBase64 = chunkDocs.map((c) => c.data).join('');
   const blob = base64ToBlob(fullBase64, resolvedMime);
-  void putCachedAttachmentBlob(deliverable.id, blob, deliverable.expiresAtMs);
+  void putCachedAttachmentBlob(deliverable.id, blob);
   const url = URL.createObjectURL(blob);
   cachePdfBlobUrl(deliverable.id, url);
   return url;
@@ -361,25 +351,4 @@ export async function deleteSiteDeliverable(
     removeDeliverablesFromLocalState([deliverableId], notify);
   }
   return deleted;
-}
-
-export async function cleanupExpiredDeliverables(
-  expiredItems: SiteDeliverable[],
-  activeUser: UserProfile | null,
-  notify: () => void
-): Promise<void> {
-  if (isFirestoreQuotaExhausted()) return;
-  const isAdmin = activeUser?.role === 'admin' || isSuperAdminEmail(activeUser?.email);
-  const deletedIds = await purgeExpiredSiteDeliverablesFromFirebase(
-    {
-      canAccessDeliverables: canAccessSiteDeliverablesTab(activeUser),
-      hasAllProjects: Boolean(isAdmin || hasAllProjectsAccess(activeUser)),
-      assignedProjectIds: activeUser?.assignedProjects || [],
-      isAdmin
-    },
-    expiredItems
-  );
-  if (deletedIds.length > 0) {
-    removeDeliverablesFromLocalState(deletedIds, notify);
-  }
 }

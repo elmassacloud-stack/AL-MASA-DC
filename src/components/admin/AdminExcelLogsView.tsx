@@ -27,7 +27,8 @@ import {
   CloudDownload,
   FileDown,
   Share2,
-  Printer
+  Printer,
+  RefreshCw
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -47,10 +48,14 @@ import {
   Project,
   SiteDeliverable,
   DailyReport,
-  ReportAttachment
+  ReportAttachment,
+  SharedExcelLogFile,
+  ExcelLogAnalysisSummary
 } from '../../types';
 import { SUBMITTAL_STATUS_CONFIG, MAX_PDF_FILE_SIZE_BYTES } from '../../config';
 import { dataService, formatFirestoreError } from '../../services/dataService';
+import { R2UploadProgressMeta, isR2UploadAbortedError } from '../../services/r2Storage';
+import { UploadProgressCard } from '../common/UploadProgressCard';
 import { GlassKpiStage, GlassKpiCard } from '../common/GlassKpiCards';
 import {
   parseDriveExcelWorkbook,
@@ -75,11 +80,13 @@ import {
 } from '../../utils/driveLogParser';
 import {
   formatFileSize,
+  getExcelMimeType,
   isExcelFile,
   isExcelFileName,
   validateUploadedFile
 } from '../../utils/pdfUtils';
 import {
+  StoredProjectExcelFile,
   loadAllStoredExcelFiles,
   saveStoredExcelFile,
   deleteStoredExcelFile,
@@ -117,9 +124,122 @@ interface UploadedExcelWorkbook {
   remoteKey?: string;
   uploadedBy?: string;
   uploaderName?: string;
+  r2Key?: string;
+  storageMode?: 'firestore_chunks' | 'r2';
+  updatedAtIso?: string;
+  isCloudSynced?: boolean;
+  cloudRecord?: SharedExcelLogFile;
   workbook: ParsedWorkbookData;
   sheetOverrides: Record<number, SheetOverrideConfig>;
   excludedSheetIndices: number[];
+}
+
+function formatCloudUpdatedAtArabic(iso?: string): string {
+  if (!iso) return '';
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return iso.slice(0, 16);
+  try {
+    return dt.toLocaleString('ar-EG', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+  } catch {
+    return iso.slice(0, 16).replace('T', ' ');
+  }
+}
+
+function parseSheetOverridesJson(raw?: string): Record<number, SheetOverrideConfig> {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return {};
+    const result: Record<number, SheetOverrideConfig> = {};
+    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+      const idx = Number(key);
+      if (Number.isInteger(idx) && idx >= 0 && value && typeof value === 'object') {
+        result[idx] = value as SheetOverrideConfig;
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+function parseAnalysisSummaryJson(raw?: string): ExcelLogAnalysisSummary | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<ExcelLogAnalysisSummary>;
+    if (!parsed || typeof parsed !== 'object' || typeof parsed.totalRows !== 'number') {
+      return null;
+    }
+    return {
+      sheetsCount: typeof parsed.sheetsCount === 'number' ? parsed.sheetsCount : 0,
+      sheetNames: Array.isArray(parsed.sheetNames) ? parsed.sheetNames.filter((s): s is string => typeof s === 'string') : [],
+      totalRows: parsed.totalRows,
+      totalRawRows: typeof parsed.totalRawRows === 'number' ? parsed.totalRawRows : parsed.totalRows,
+      totalSupersededRevisions:
+        typeof parsed.totalSupersededRevisions === 'number' ? parsed.totalSupersededRevisions : 0,
+      approvedCount: typeof parsed.approvedCount === 'number' ? parsed.approvedCount : 0,
+      pendingCount: typeof parsed.pendingCount === 'number' ? parsed.pendingCount : 0,
+      rejectedCount: typeof parsed.rejectedCount === 'number' ? parsed.rejectedCount : 0,
+      otherCount: typeof parsed.otherCount === 'number' ? parsed.otherCount : 0,
+      approvalRate: typeof parsed.approvalRate === 'number' ? parsed.approvalRate : 0,
+      statusCounts: {
+        A: parsed.statusCounts?.A ?? 0,
+        B: parsed.statusCounts?.B ?? 0,
+        W: parsed.statusCounts?.W ?? 0,
+        C: parsed.statusCounts?.C ?? 0,
+        D: parsed.statusCounts?.D ?? 0,
+        H: parsed.statusCounts?.H ?? 0,
+        OTHER: parsed.statusCounts?.OTHER ?? 0
+      },
+      sheets: Array.isArray(parsed.sheets) ? parsed.sheets : [],
+      analyzedAt: typeof parsed.analyzedAt === 'string' ? parsed.analyzedAt : ''
+    };
+  } catch {
+    return null;
+  }
+}
+
+function buildAnalysisSummaryJson(
+  workbook: ParsedWorkbookData,
+  sheetOverrides: Record<number, SheetOverrideConfig>,
+  excludedSheetIndices: number[]
+): string {
+  const analysis = analyzeWorkbook(workbook, sheetOverrides, excludedSheetIndices);
+  const summary: ExcelLogAnalysisSummary = {
+    sheetsCount: analysis.totals.sheetsCount,
+    sheetNames: analysis.sheets.map((s) => s.sheetName),
+    totalRows: analysis.totals.totalRows,
+    totalRawRows: analysis.totals.totalRawRows,
+    totalSupersededRevisions: analysis.totals.totalSupersededRevisions,
+    approvedCount: analysis.totals.approvedCount,
+    pendingCount: analysis.totals.pendingCount,
+    rejectedCount: analysis.totals.rejectedCount,
+    otherCount: analysis.totals.statusCounts.OTHER,
+    approvalRate: analysis.totals.approvalRate,
+    statusCounts: { ...analysis.totals.statusCounts },
+    sheets: analysis.sheets.map((s) => ({
+      sheetIndex: s.sheetIndex,
+      sheetName: s.sheetName,
+      totalRows: s.totalRows,
+      rawRows: s.totalRawRows,
+      supersededRevisions: s.supersededCount,
+      approvedCount: s.approvedCount,
+      pendingCount: s.pendingCount,
+      rejectedCount: s.rejectedCount,
+      otherCount: s.statusCounts.OTHER,
+      approvalRate: s.approvalRate,
+      lastCode: s.lastCode || '',
+      statusCounts: { ...s.statusCounts }
+    })),
+    analyzedAt: new Date().toISOString()
+  };
+  return JSON.stringify(summary);
 }
 
 interface RemoteProjectExcelSource {
@@ -288,7 +408,12 @@ export const AdminExcelLogsView: React.FC<Props> = ({
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const uploadTargetProjectIdRef = useRef<string | null>(null);
+  const uploadReplaceLogIdRef = useRef<string | null>(null);
   const uploadedFilesRef = useRef<UploadedExcelWorkbook[]>([]);
+  const storedCacheMapRef = useRef<Map<string, StoredProjectExcelFile>>(new Map());
+  const storedCacheLoadedRef = useRef<boolean>(false);
+  const inFlightHydrationKeysRef = useRef<Set<string>>(new Set());
+  const uploadAbortControllerRef = useRef<AbortController | null>(null);
 
   const isAdmin = currentUser.role === 'admin';
   const canEdit = canUserEdit(currentUser);
@@ -312,11 +437,19 @@ export const AdminExcelLogsView: React.FC<Props> = ({
   const [projectTabSearch, setProjectTabSearch] = useState<string>('');
   const [activeFileByProject, setActiveFileByProject] = useState<Record<string, string>>({});
 
-  // Uploaded workbooks state (persisted locally per project in browser IndexedDB — 0 Firestore usage)
+  // Cloud-synced Firestore metadata + hydrated parsed workbooks (Cloudflare R2 + IndexedDB cache)
+  const [cloudLogs, setCloudLogs] = useState<SharedExcelLogFile[]>(() =>
+    dataService.getSharedExcelLogs()
+  );
+  const [cloudSyncedReady, setCloudSyncedReady] = useState<boolean>(false);
   const [uploadedFiles, setUploadedFiles] = useState<UploadedExcelWorkbook[]>([]);
   const [isHydratingSaved, setIsHydratingSaved] = useState<boolean>(true);
+  const [isFetchingCloudProject, setIsFetchingCloudProject] = useState<boolean>(false);
   const [activeFileId, setActiveFileId] = useState<string | null>(null);
   const [isParsing, setIsParsing] = useState<boolean>(false);
+  const [uploadProgress, setUploadProgress] = useState<R2UploadProgressMeta | null>(null);
+  const [uploadProgressLabel, setUploadProgressLabel] = useState<string>('');
+  const [downloadingLogId, setDownloadingLogId] = useState<string | null>(null);
   const [loadingRemoteKey, setLoadingRemoteKey] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -374,6 +507,36 @@ export const AdminExcelLogsView: React.FC<Props> = ({
     }, 1800);
   };
 
+  // Subscribe to real-time Firestore excelLogs updates and trigger initial cloud fetch on mount
+  useEffect(() => {
+    let active = true;
+    const syncFromService = () => {
+      if (!active) return;
+      setCloudLogs(dataService.getSharedExcelLogs());
+    };
+    const unsub = dataService.subscribe(syncFromService);
+
+    (async () => {
+      try {
+        const fetched = await dataService.fetchSharedExcelLogsFromFirestore();
+        if (active) {
+          setCloudLogs(fetched);
+        }
+      } catch {
+        // Fallback silently to cached metadata
+      } finally {
+        if (active) {
+          setCloudSyncedReady(true);
+        }
+      }
+    })();
+
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [currentUser.id]);
+
   // Ensure selectedProjectTab stays valid if projects or user permissions change dynamically
   useEffect(() => {
     if (sortedProjects.length === 0) {
@@ -392,74 +555,9 @@ export const AdminExcelLogsView: React.FC<Props> = ({
     }
   }, [sortedProjects, selectedProjectTab, isAdmin]);
 
-  // Hydrate previously uploaded project Excel workbooks from IndexedDB on mount
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      try {
-        const stored = await loadAllStoredExcelFiles();
-        if (!active || stored.length === 0) return;
-
-        const restored: UploadedExcelWorkbook[] = [];
-        for (const rec of stored) {
-          if (!canAccessProject(currentUser, rec.projectId)) continue;
-          try {
-            const parsed = await parseDriveExcelWorkbook(rec.buffer, rec.fileName);
-            if (parsed.sheets.length === 0) continue;
-            const entryOverrides = rec.sheetOverrides || {};
-            const entryExcluded = rec.excludedSheetIndices || [];
-            restored.push({
-              id: rec.id,
-              projectId: rec.projectId,
-              fileName: rec.fileName,
-              fileSize: rec.fileSize,
-              uploadedAt: rec.uploadedAt,
-              savedAtMs: rec.savedAtMs,
-              buffer: rec.buffer,
-              sourceLabel: rec.sourceLabel,
-              uploadedBy: rec.uploadedBy,
-              uploaderName: rec.uploaderName,
-              workbook: parsed,
-              sheetOverrides: entryOverrides,
-              excludedSheetIndices: entryExcluded
-            });
-          } catch {
-            // Skip corrupted cached entry silently
-          }
-        }
-
-        if (!active || restored.length === 0) return;
-        setUploadedFiles(restored);
-        const firstByProject: Record<string, string> = {};
-        for (const item of restored) {
-          if (!firstByProject[item.projectId]) {
-            firstByProject[item.projectId] = item.id;
-          }
-        }
-        setActiveFileByProject(firstByProject);
-        setSelectedProjectTab((currentTab) => {
-          const match = restored.find((r) => r.projectId === currentTab);
-          if (match) {
-            setActiveFileId(match.id);
-            const visibleIndices = match.workbook.sheets
-              .map((_, i) => i)
-              .filter((i) => !match.excludedSheetIndices.includes(i));
-            setActiveView(visibleIndices.length === 1 ? visibleIndices[0] : 'overview');
-          }
-          return currentTab;
-        });
-      } finally {
-        if (active) setIsHydratingSaved(false);
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, []);
-
   const persistEntryToStorage = (entry: UploadedExcelWorkbook) => {
     if (entry.buffer) {
-      void saveStoredExcelFile({
+      const storedRecord: StoredProjectExcelFile = {
         id: entry.id,
         projectId: entry.projectId,
         fileName: entry.fileName,
@@ -472,10 +570,226 @@ export const AdminExcelLogsView: React.FC<Props> = ({
         sourceLabel: entry.sourceLabel,
         uploadedBy: entry.uploadedBy,
         uploaderName: entry.uploaderName,
-        isCloudSynced: false
-      });
+        isCloudSynced: entry.isCloudSynced ?? false,
+        updatedAtIso: entry.updatedAtIso,
+        r2Key: entry.r2Key
+      };
+      storedCacheMapRef.current.set(entry.id, storedRecord);
+      void saveStoredExcelFile(storedRecord);
     }
   };
+
+  // Cloud logs strictly scoped to the user's authorized projects (sorted newest updatedAt first)
+  const accessibleCloudLogs = useMemo(() => {
+    return [...cloudLogs]
+      .filter((log) => canAccessProject(currentUser, log.projectId))
+      .sort((a, b) =>
+        (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || '')
+      );
+  }, [cloudLogs, currentUser]);
+
+  // Hydrate IndexedDB cache + automatically load the active project's latest Excel log(s) from Firestore + R2
+  useEffect(() => {
+    let active = true;
+
+    const hydrateCloudLogsForActiveScope = async () => {
+      try {
+        // 1. Load IndexedDB cache once
+        if (!storedCacheLoadedRef.current) {
+          const stored = await loadAllStoredExcelFiles();
+          storedCacheLoadedRef.current = true;
+          const cacheMap = new Map<string, StoredProjectExcelFile>();
+          for (const rec of stored) {
+            if (canAccessProject(currentUser, rec.projectId)) {
+              cacheMap.set(rec.id, rec);
+            }
+          }
+          storedCacheMapRef.current = cacheMap;
+        }
+
+        const cloudById = new Map<string, SharedExcelLogFile>();
+        for (const log of accessibleCloudLogs) {
+          cloudById.set(log.id, log);
+        }
+
+        // 2. Reconcile already-loaded entries with latest Firestore metadata (overrides, deletions)
+        if (cloudSyncedReady) {
+          setUploadedFiles((prev) => {
+            let changed = false;
+            const next: UploadedExcelWorkbook[] = [];
+            for (const item of prev) {
+              const cloud = cloudById.get(item.id);
+              if (item.isCloudSynced && !cloud) {
+                changed = true;
+                void deleteStoredExcelFile(item.id);
+                storedCacheMapRef.current.delete(item.id);
+                continue;
+              }
+              if (cloud) {
+                const parsedOverrides = parseSheetOverridesJson(cloud.sheetOverridesJson);
+                const parsedExcluded = Array.isArray(cloud.excludedSheetIndices)
+                  ? cloud.excludedSheetIndices
+                  : [];
+                const sameBinary =
+                  item.r2Key === cloud.r2Key &&
+                  item.fileName === cloud.fileName &&
+                  item.fileSize === cloud.fileSizeBytes;
+                if (
+                  sameBinary &&
+                  (item.updatedAtIso !== (cloud.updatedAt || cloud.createdAt) ||
+                    item.cloudRecord !== cloud)
+                ) {
+                  changed = true;
+                  const updatedEntry: UploadedExcelWorkbook = {
+                    ...item,
+                    updatedAtIso: cloud.updatedAt || cloud.createdAt,
+                    uploadedAt: formatCloudUpdatedAtArabic(cloud.updatedAt || cloud.createdAt),
+                    sheetOverrides: parsedOverrides,
+                    excludedSheetIndices: parsedExcluded,
+                    cloudRecord: cloud
+                  };
+                  next.push(updatedEntry);
+                  continue;
+                }
+              }
+              next.push(item);
+            }
+            return changed ? next : prev;
+          });
+        }
+
+        // 3. Determine which cloud logs need immediate workbook hydration (active project first)
+        const targetLogs =
+          selectedProjectTab !== 'all'
+            ? accessibleCloudLogs.filter((l) => l.projectId === selectedProjectTab)
+            : [];
+
+        const logsToHydrate = targetLogs.filter((log) => {
+          const existing = uploadedFilesRef.current.find((u) => u.id === log.id);
+          const versionKey = `${log.id}|${log.updatedAt || log.createdAt}|${log.r2Key || ''}`;
+          if (inFlightHydrationKeysRef.current.has(versionKey)) return false;
+          if (!existing) return true;
+          // Re-fetch if file binary (r2Key / fileName / fileSizeBytes) was replaced on another device
+          return (
+            existing.r2Key !== log.r2Key ||
+            existing.fileName !== log.fileName ||
+            existing.fileSize !== log.fileSizeBytes
+          );
+        });
+
+        if (logsToHydrate.length > 0 && active) {
+          setIsFetchingCloudProject(true);
+        }
+
+        const newlyHydrated: UploadedExcelWorkbook[] = [];
+        for (const log of logsToHydrate) {
+          if (!active) break;
+          const versionKey = `${log.id}|${log.updatedAt || log.createdAt}|${log.r2Key || ''}`;
+          inFlightHydrationKeysRef.current.add(versionKey);
+          try {
+            const cached = storedCacheMapRef.current.get(log.id);
+            const cacheMatchesCloud =
+              cached &&
+              cached.buffer &&
+              cached.r2Key === log.r2Key &&
+              cached.fileName === log.fileName &&
+              cached.fileSize === log.fileSizeBytes &&
+              (!cached.updatedAtIso || cached.updatedAtIso === (log.updatedAt || log.createdAt));
+
+            const buffer = cacheMatchesCloud
+              ? cached.buffer
+              : await dataService.fetchSharedExcelLogBuffer(log);
+
+            if (!active) break;
+            const parsed = await parseDriveExcelWorkbook(buffer, log.fileName);
+            if (!active || parsed.sheets.length === 0) continue;
+
+            const updatedIso = log.updatedAt || log.createdAt;
+            const savedAtMs = Date.parse(updatedIso) || Date.now();
+            const entry: UploadedExcelWorkbook = {
+              id: log.id,
+              projectId: log.projectId,
+              fileName: log.fileName,
+              fileSize: log.fileSizeBytes || buffer.byteLength,
+              uploadedAt: formatCloudUpdatedAtArabic(updatedIso),
+              savedAtMs,
+              buffer,
+              sourceLabel: log.sourceLabel,
+              uploadedBy: log.uploadedBy,
+              uploaderName: log.uploaderName,
+              r2Key: log.r2Key,
+              storageMode: log.storageMode,
+              updatedAtIso: updatedIso,
+              isCloudSynced: true,
+              cloudRecord: log,
+              workbook: parsed,
+              sheetOverrides: parseSheetOverridesJson(log.sheetOverridesJson),
+              excludedSheetIndices: Array.isArray(log.excludedSheetIndices)
+                ? log.excludedSheetIndices
+                : []
+            };
+            persistEntryToStorage(entry);
+            newlyHydrated.push(entry);
+          } catch (err) {
+            if (active) {
+              setUploadError(
+                formatFirestoreError(
+                  err,
+                  `تعذر تحميل شيت اللوج «${log.fileName}» من التخزين السحابي.`
+                )
+              );
+            }
+          } finally {
+            inFlightHydrationKeysRef.current.delete(versionKey);
+          }
+        }
+
+        if (active && newlyHydrated.length > 0) {
+          setUploadedFiles((prev) => {
+            const byId = new Map<string, UploadedExcelWorkbook>();
+            for (const item of prev) byId.set(item.id, item);
+            for (const item of newlyHydrated) byId.set(item.id, item);
+            return Array.from(byId.values()).sort((a, b) => (b.savedAtMs || 0) - (a.savedAtMs || 0));
+          });
+
+          const firstNew = newlyHydrated[0];
+          setActiveFileByProject((prev) => ({
+            ...prev,
+            [firstNew.projectId]: prev[firstNew.projectId] || firstNew.id
+          }));
+
+          if (selectedProjectTab === firstNew.projectId) {
+            setActiveFileId((prevId) => {
+              const stillValid =
+                prevId &&
+                (newlyHydrated.some((n) => n.id === prevId) ||
+                  uploadedFilesRef.current.some(
+                    (u) => u.id === prevId && u.projectId === firstNew.projectId
+                  ));
+              if (stillValid) return prevId;
+              const visibleIndices = firstNew.workbook.sheets
+                .map((_, i) => i)
+                .filter((i) => !firstNew.excludedSheetIndices.includes(i));
+              setActiveView(visibleIndices.length === 1 ? visibleIndices[0] : 'overview');
+              return firstNew.id;
+            });
+          }
+        }
+      } finally {
+        if (active) {
+          setIsFetchingCloudProject(false);
+          if (cloudSyncedReady) {
+            setIsHydratingSaved(false);
+          }
+        }
+      }
+    };
+
+    void hydrateCloudLogsForActiveScope();
+    return () => {
+      active = false;
+    };
+  }, [accessibleCloudLogs, cloudSyncedReady, selectedProjectTab, currentUser]);
 
   const resetSheetFilters = () => {
     setRevisionViewMode('latest');
@@ -567,7 +881,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedProjectId, projectSelectionTick]);
 
-  const triggerUploadForProject = (projectId?: string) => {
+  const triggerUploadForProject = (projectId?: string, replaceLogId?: string | null) => {
     if (!canEdit) return;
     if (sortedProjects.length === 0) {
       setUploadError('لا توجد مشاريع مصرح لك بالوصول إليها حالياً لرفع شيتات اللوج.');
@@ -583,7 +897,26 @@ export const AdminExcelLogsView: React.FC<Props> = ({
       return;
     }
     uploadTargetProjectIdRef.current = resolvedTarget;
+    uploadReplaceLogIdRef.current = replaceLogId ?? null;
     fileInputRef.current?.click();
+  };
+
+  const triggerReplaceUploadForProject = (projectId?: string, explicitLogId?: string) => {
+    const resolvedProjectId =
+      projectId ||
+      (selectedProjectTab !== 'all' ? selectedProjectTab : sortedProjects[0]?.id || '');
+    if (!resolvedProjectId) return;
+    const targetLogId =
+      explicitLogId ||
+      activeFileByProject[resolvedProjectId] ||
+      uploadedFiles.find((f) => f.projectId === resolvedProjectId)?.id ||
+      accessibleCloudLogs.find((l) => l.projectId === resolvedProjectId)?.id ||
+      null;
+    triggerUploadForProject(resolvedProjectId, targetLogId);
+  };
+
+  const handleCancelExcelUpload = () => {
+    uploadAbortControllerRef.current?.abort();
   };
 
   // Discover Excel files already uploaded on the website (Deliverables & Daily Report Attachments) per authorized project
@@ -666,14 +999,28 @@ export const AdminExcelLogsView: React.FC<Props> = ({
     );
   }, [sortedProjects, projectTabSearch]);
 
-  // Files count map per project
+  // Files count map per project (combines loaded workbooks + cloud-saved Firestore logs)
   const fileCountByProject = useMemo(() => {
-    const counts: Record<string, number> = {};
+    const idsByProject: Record<string, Set<string>> = {};
     for (const f of accessibleUploadedFiles) {
-      counts[f.projectId] = (counts[f.projectId] || 0) + 1;
+      if (!idsByProject[f.projectId]) idsByProject[f.projectId] = new Set();
+      idsByProject[f.projectId].add(f.id);
+    }
+    for (const c of accessibleCloudLogs) {
+      if (!idsByProject[c.projectId]) idsByProject[c.projectId] = new Set();
+      idsByProject[c.projectId].add(c.id);
+    }
+    const counts: Record<string, number> = {};
+    for (const [pid, set] of Object.entries(idsByProject)) {
+      counts[pid] = set.size;
     }
     return counts;
-  }, [accessibleUploadedFiles]);
+  }, [accessibleUploadedFiles, accessibleCloudLogs]);
+
+  const activeProjectCloudLogs = useMemo(() => {
+    if (selectedProjectTab === 'all') return accessibleCloudLogs;
+    return accessibleCloudLogs.filter((l) => l.projectId === selectedProjectTab);
+  }, [accessibleCloudLogs, selectedProjectTab]);
 
   const dateFilterActive = useMemo(() => isDateFilterActive(dateFilter), [dateFilter]);
   const activeDateFilterLabel = useMemo(() => describeDateFilter(dateFilter), [dateFilter]);
@@ -697,71 +1044,107 @@ export const AdminExcelLogsView: React.FC<Props> = ({
     return buildWorkbookDateSummary(allProjectsUnfilteredSheets, 'year', dateFilter.field);
   }, [allProjectsUnfilteredSheets, dateFilter.field]);
 
-  // Cross-project summary for the 'كل المشاريع' overview tab (respects active dateFilter)
+  // Cross-project summary for the 'كل المشاريع' overview tab (uses loaded workbooks + Firestore cloud summaries)
   const allProjectsOverview = useMemo(() => {
     const activeFilterArg = dateFilterActive ? dateFilter : undefined;
 
     const perProject = sortedProjects.map((project) => {
       const files = accessibleUploadedFiles.filter((f) => f.projectId === project.id);
+      const projectCloudList = accessibleCloudLogs.filter((c) => c.projectId === project.id);
       const remoteCount = (remoteExcelSourcesByProject[project.id] || []).length;
-      let sheetsCount = 0;
 
-      // Collect all rows across project files (oldest file first so newer file wins on equal rev)
-      // and compare revisions independently per serial instead of cumulative summing across files.
-      const orderedFiles = [...files].sort((a, b) => (a.savedAtMs || 0) - (b.savedAtMs || 0));
-      const projectScopedEntries: Array<{ scopeKey: string; row: ExtractedLogRow }> = [];
+      const uniqueFileIds = new Set<string>([
+        ...files.map((f) => f.id),
+        ...projectCloudList.map((c) => c.id)
+      ]);
+      const filesCount = uniqueFileIds.size;
 
-      for (const file of orderedFiles) {
-        const analysis = analyzeWorkbook(
-          file.workbook,
-          file.sheetOverrides,
-          file.excludedSheetIndices,
-          activeFilterArg
-        );
-        sheetsCount += analysis.totals.sheetsCount;
-        for (const sheet of analysis.sheets) {
-          for (const row of sheet.allRows) {
-            const rawSerial = (row.baseCode || row.submittalNumber || '').trim();
-            const isStructuredSerial =
-              Boolean(rawSerial) &&
-              /[A-Za-z\u0600-\u06FF]/.test(rawSerial) &&
-              /\d/.test(rawSerial);
-            const scopeKey = isStructuredSerial
-              ? normalizeCodeGroupKey(rawSerial)
-              : rawSerial
-                ? `${file.id}::${sheet.sheetName}::${normalizeCodeGroupKey(rawSerial)}`
-                : `${file.id}::${sheet.sheetName}::__row_${row.rowIndex}`;
-            projectScopedEntries.push({ scopeKey, row });
+      // If full parsed workbooks are in memory for this project, run full live analysis (supports date filter)
+      if (files.length > 0) {
+        let sheetsCount = 0;
+        const orderedFiles = [...files].sort((a, b) => (a.savedAtMs || 0) - (b.savedAtMs || 0));
+        const projectScopedEntries: Array<{ scopeKey: string; row: ExtractedLogRow }> = [];
+
+        for (const file of orderedFiles) {
+          const analysis = analyzeWorkbook(
+            file.workbook,
+            file.sheetOverrides,
+            file.excludedSheetIndices,
+            activeFilterArg
+          );
+          sheetsCount += analysis.totals.sheetsCount;
+          for (const sheet of analysis.sheets) {
+            for (const row of sheet.allRows) {
+              const rawSerial = (row.baseCode || row.submittalNumber || '').trim();
+              const isStructuredSerial =
+                Boolean(rawSerial) &&
+                /[A-Za-z\u0600-\u06FF]/.test(rawSerial) &&
+                /\d/.test(rawSerial);
+              const scopeKey = isStructuredSerial
+                ? normalizeCodeGroupKey(rawSerial)
+                : rawSerial
+                  ? `${file.id}::${sheet.sheetName}::${normalizeCodeGroupKey(rawSerial)}`
+                  : `${file.id}::${sheet.sheetName}::__row_${row.rowIndex}`;
+              projectScopedEntries.push({ scopeKey, row });
+            }
           }
+        }
+
+        const projectSerialSummary = resolveLatestRowsPerSerial(
+          projectScopedEntries.map((entry) => entry.row),
+          {
+            keyBuilder: (_row, idx) => projectScopedEntries[idx].scopeKey
+          }
+        );
+
+        return {
+          project,
+          filesCount,
+          remoteCount,
+          sheetsCount,
+          totalRows: projectSerialSummary.latestRows.length,
+          approvedCount: projectSerialSummary.approvedCount,
+          pendingCount: projectSerialSummary.pendingCount,
+          rejectedCount: projectSerialSummary.rejectedCount,
+          otherCount: projectSerialSummary.statusCounts.OTHER,
+          approvalRate: projectSerialSummary.approvalRate,
+          latestFileName: files[0]?.fileName || projectCloudList[0]?.fileName || ''
+        };
+      }
+
+      // Otherwise use the Firestore-saved analysisSummaryJson so cross-device overview is instant
+      if (projectCloudList.length > 0 && !dateFilterActive) {
+        const latestCloud = projectCloudList[0];
+        const summary = parseAnalysisSummaryJson(latestCloud.analysisSummaryJson);
+        if (summary) {
+          return {
+            project,
+            filesCount,
+            remoteCount,
+            sheetsCount: summary.sheetsCount,
+            totalRows: summary.totalRows,
+            approvedCount: summary.approvedCount,
+            pendingCount: summary.pendingCount,
+            rejectedCount: summary.rejectedCount,
+            otherCount: summary.otherCount,
+            approvalRate: summary.approvalRate,
+            latestFileName: latestCloud.fileName
+          };
         }
       }
 
-      const projectSerialSummary = resolveLatestRowsPerSerial(
-        projectScopedEntries.map((entry) => entry.row),
-        {
-          keyBuilder: (_row, idx) => projectScopedEntries[idx].scopeKey
-        }
-      );
-
-      const totalRows = projectSerialSummary.latestRows.length;
-      const approvedCount = projectSerialSummary.approvedCount;
-      const pendingCount = projectSerialSummary.pendingCount;
-      const rejectedCount = projectSerialSummary.rejectedCount;
-      const otherCount = projectSerialSummary.statusCounts.OTHER;
-      const approvalRate = projectSerialSummary.approvalRate;
-
       return {
         project,
-        filesCount: files.length,
+        filesCount,
         remoteCount,
-        sheetsCount,
-        totalRows,
-        approvedCount,
-        pendingCount,
-        rejectedCount,
-        otherCount,
-        approvalRate,
-        latestFileName: files[0]?.fileName || ''
+        sheetsCount: 0,
+        totalRows: 0,
+        approvedCount: 0,
+        pendingCount: 0,
+        rejectedCount: 0,
+        otherCount: 0,
+        approvalRate: 0,
+        latestFileName: projectCloudList[0]?.fileName || ''
       };
     });
 
@@ -781,7 +1164,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
     const totals = {
       projectsCount: sortedProjects.length,
       projectsWithLogs: perProject.filter((p) => p.filesCount > 0).length,
-      filesCount: accessibleUploadedFiles.length,
+      filesCount: perProject.reduce((acc, p) => acc + p.filesCount, 0),
       sheetsCount: perProject.reduce((acc, p) => acc + p.sheetsCount, 0),
       totalRows: perProject.reduce((acc, p) => acc + p.totalRows, 0),
       approvedCount: perProject.reduce((acc, p) => acc + p.approvedCount, 0),
@@ -790,9 +1173,20 @@ export const AdminExcelLogsView: React.FC<Props> = ({
     };
 
     return { perProject, chartData, totals };
-  }, [sortedProjects, accessibleUploadedFiles, remoteExcelSourcesByProject, dateFilter, dateFilterActive]);
+  }, [
+    sortedProjects,
+    accessibleUploadedFiles,
+    accessibleCloudLogs,
+    remoteExcelSourcesByProject,
+    dateFilter,
+    dateFilterActive
+  ]);
 
-  const handleLocalFilesSelected = async (fileList: FileList | File[], explicitProjectId?: string) => {
+  const handleLocalFilesSelected = async (
+    fileList: FileList | File[],
+    explicitProjectId?: string,
+    explicitReplaceLogId?: string | null
+  ) => {
     const files = Array.from(fileList);
     if (files.length === 0) return;
 
@@ -802,7 +1196,10 @@ export const AdminExcelLogsView: React.FC<Props> = ({
       (selectedProjectTab !== 'all'
         ? selectedProjectTab
         : sortedProjects[0]?.id || '');
+    const replaceLogId =
+      explicitReplaceLogId !== undefined ? explicitReplaceLogId : uploadReplaceLogIdRef.current;
     uploadTargetProjectIdRef.current = null;
+    uploadReplaceLogIdRef.current = null;
 
     if (!targetProjectId || !canAccessProject(currentUser, targetProjectId)) {
       setUploadError('ليس لديك صلاحية رفع شيتات على هذا المشروع. يرجى اختيار أحد مشاريعك المصرح بها.');
@@ -817,8 +1214,10 @@ export const AdminExcelLogsView: React.FC<Props> = ({
 
     const newlyLoaded: UploadedExcelWorkbook[] = [];
     const errors: string[] = [];
+    let wasAborted = false;
 
-    for (const file of files) {
+    for (let idx = 0; idx < files.length; idx++) {
+      const file = files[idx];
       try {
         await validateUploadedFile(file, {
           allowedFormats: ['xlsx', 'xls', 'csv'],
@@ -829,10 +1228,13 @@ export const AdminExcelLogsView: React.FC<Props> = ({
         errors.push(
           valErr instanceof Error
             ? valErr.message
-            : `الملف «${file.name}» غير صالح أو غير مدعوم (.xlsx / .xls / .csv).`
+            : `الملف «${file.name}» غير صالح أو غير مدعوم (.xlsx / .xls / .xlsm / .csv).`
         );
         continue;
       }
+
+      const controller = new AbortController();
+      uploadAbortControllerRef.current = controller;
 
       try {
         // Yield briefly so the loading indicator paints before parsing large multi-sheet files
@@ -843,22 +1245,58 @@ export const AdminExcelLogsView: React.FC<Props> = ({
           errors.push(`لم يتم العثور على أوراق عمل داخل «${file.name}».`);
           continue;
         }
-        const nowMs = Date.now();
-        const entryId = 'xl-' + nowMs.toString(36) + '-' + Math.random().toString(36).slice(2, 6);
 
-        const entry: UploadedExcelWorkbook = {
+        const analysisSummaryJson = buildAnalysisSummaryJson(parsed, {}, []);
+        const nowMs = Date.now();
+        const effectiveReplaceId = idx === 0 && replaceLogId ? replaceLogId : undefined;
+        const entryId =
+          effectiveReplaceId ||
+          'xl-' + nowMs.toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+
+        setUploadProgressLabel(
+          effectiveReplaceId
+            ? `جاري رفع النسخة المحدّثة «${file.name}» إلى السحابة...`
+            : `جاري رفع «${file.name}» إلى السحابة...`
+        );
+        setUploadProgress({
+          loadedBytes: 0,
+          totalBytes: file.size,
+          percent: 0,
+          bytesPerSecond: 0
+        });
+
+        const cloudRecord = await dataService.uploadSharedExcelLog({
           id: entryId,
           projectId: targetProjectId,
+          projectName: targetProjectName,
           fileName: file.name,
-          fileSize: file.size,
-          uploadedAt: new Date(nowMs).toLocaleTimeString('ar-EG', {
-            hour: '2-digit',
-            minute: '2-digit'
-          }),
-          savedAtMs: nowMs,
           buffer,
-          uploadedBy: currentUser.id,
-          uploaderName: currentUser.displayName,
+          file,
+          analysisSummaryJson,
+          sheetOverridesJson: '{}',
+          excludedSheetIndices: [],
+          replaceLogId: effectiveReplaceId,
+          onProgress: (p) => setUploadProgress(p),
+          signal: controller.signal
+        });
+
+        const updatedIso = cloudRecord.updatedAt || cloudRecord.createdAt;
+        const entry: UploadedExcelWorkbook = {
+          id: cloudRecord.id,
+          projectId: cloudRecord.projectId,
+          fileName: cloudRecord.fileName,
+          fileSize: cloudRecord.fileSizeBytes || file.size,
+          uploadedAt: formatCloudUpdatedAtArabic(updatedIso),
+          savedAtMs: Date.parse(updatedIso) || nowMs,
+          buffer,
+          sourceLabel: cloudRecord.sourceLabel,
+          uploadedBy: cloudRecord.uploadedBy,
+          uploaderName: cloudRecord.uploaderName,
+          r2Key: cloudRecord.r2Key,
+          storageMode: cloudRecord.storageMode,
+          updatedAtIso: updatedIso,
+          isCloudSynced: true,
+          cloudRecord,
           workbook: parsed,
           sheetOverrides: {},
           excludedSheetIndices: []
@@ -866,6 +1304,10 @@ export const AdminExcelLogsView: React.FC<Props> = ({
         newlyLoaded.push(entry);
         persistEntryToStorage(entry);
       } catch (err) {
+        if (isR2UploadAbortedError(err)) {
+          wasAborted = true;
+          break;
+        }
         const detail = err instanceof Error ? err.message : '';
         if (/password|encrypt/i.test(detail)) {
           errors.push(
@@ -873,17 +1315,24 @@ export const AdminExcelLogsView: React.FC<Props> = ({
           );
         } else {
           errors.push(
-            `تعذر قراءة الملف «${file.name}»${detail ? ` (${detail})` : ''}. تأكد من أنه ملف Excel سليم وغير محمي بكلمة مرور.`
+            formatFirestoreError(
+              err,
+              `تعذر قراءة أو رفع الملف «${file.name}»${detail ? ` (${detail})` : ''}.`
+            )
           );
+        }
+      } finally {
+        if (uploadAbortControllerRef.current === controller) {
+          uploadAbortControllerRef.current = null;
         }
       }
     }
 
     if (newlyLoaded.length > 0) {
       setUploadedFiles((prev) => {
-        const prevIds = new Set(prev.map((p) => p.id));
-        const uniqueNew = newlyLoaded.filter((item) => !prevIds.has(item.id));
-        return [...uniqueNew, ...prev];
+        const replacedIds = new Set(newlyLoaded.map((item) => item.id));
+        const remaining = prev.filter((item) => !replacedIds.has(item.id));
+        return [...newlyLoaded, ...remaining];
       });
       if (selectedProjectTab !== targetProjectId && sortedProjects.some((p) => p.id === targetProjectId)) {
         setSelectedProjectTab(targetProjectId);
@@ -891,23 +1340,29 @@ export const AdminExcelLogsView: React.FC<Props> = ({
       selectWorkbookEntry(newlyLoaded[0]);
       const firstSheetsCount = newlyLoaded[0].workbook.sheets.length;
       showToast(
-        newlyLoaded.length === 1
-          ? `تم قراءة وحفظ «${newlyLoaded[0].fileName}» (${firstSheetsCount} ورقة) محلياً لموقع «${targetProjectName}».`
-          : `تم قراءة وحفظ ${newlyLoaded.length} ملفات Excel محلياً لموقع «${targetProjectName}».`
+        replaceLogId
+          ? `تم تحديث وحفظ النسخة الجديدة «${newlyLoaded[0].fileName}» (${firstSheetsCount} ورقة) سحابياً لموقع «${targetProjectName}».`
+          : newlyLoaded.length === 1
+            ? `تم رفع وحفظ «${newlyLoaded[0].fileName}» (${firstSheetsCount} ورقة) سحابياً لموقع «${targetProjectName}».`
+            : `تم رفع وحفظ ${newlyLoaded.length} ملفات Excel سحابياً لموقع «${targetProjectName}».`
       );
     }
 
-    if (errors.length > 0) {
+    if (wasAborted) {
+      setUploadError('تم إلغاء رفع ملف Excel بناءً على طلبك.');
+    } else if (errors.length > 0) {
       setUploadError(errors.join(' '));
     }
 
+    setUploadProgress(null);
+    setUploadProgressLabel('');
     setIsParsing(false);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
   };
 
-  // Load & parse an Excel file already uploaded on the website (Site Deliverables or Daily Report) — saved locally in IndexedDB only
+  // Load & parse an Excel file already uploaded on the website (Site Deliverables or Daily Report) and sync to cloud if editable
   const handleLoadRemoteProjectExcel = async (source: RemoteProjectExcelSource) => {
     const existing = uploadedFiles.find(
       (f) => f.projectId === source.projectId && f.remoteKey === source.key
@@ -942,32 +1397,72 @@ export const AdminExcelLogsView: React.FC<Props> = ({
 
       const nowMs = Date.now();
       const entryId = 'xl-' + nowMs.toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+      const projectName =
+        sortedProjects.find((p) => p.id === source.projectId)?.name || 'المشروع';
 
-      const entry: UploadedExcelWorkbook = {
-        id: entryId,
-        projectId: source.projectId,
-        fileName: source.fileName,
-        fileSize: source.fileSize || buffer.byteLength,
-        uploadedAt: new Date(nowMs).toLocaleTimeString('ar-EG', {
-          hour: '2-digit',
-          minute: '2-digit'
-        }),
-        savedAtMs: nowMs,
-        buffer,
-        sourceLabel: source.sourceLabel,
-        remoteKey: source.key,
-        uploadedBy: currentUser.id,
-        uploaderName: currentUser.displayName,
-        workbook: parsed,
-        sheetOverrides: {},
-        excludedSheetIndices: []
-      };
+      let entry: UploadedExcelWorkbook;
+      if (canEdit) {
+        const analysisSummaryJson = buildAnalysisSummaryJson(parsed, {}, []);
+        const cloudRecord = await dataService.uploadSharedExcelLog({
+          id: entryId,
+          projectId: source.projectId,
+          projectName,
+          fileName: source.fileName,
+          buffer,
+          sourceLabel: source.sourceLabel,
+          analysisSummaryJson,
+          sheetOverridesJson: '{}',
+          excludedSheetIndices: []
+        });
+        const updatedIso = cloudRecord.updatedAt || cloudRecord.createdAt;
+        entry = {
+          id: cloudRecord.id,
+          projectId: cloudRecord.projectId,
+          fileName: cloudRecord.fileName,
+          fileSize: cloudRecord.fileSizeBytes || buffer.byteLength,
+          uploadedAt: formatCloudUpdatedAtArabic(updatedIso),
+          savedAtMs: Date.parse(updatedIso) || nowMs,
+          buffer,
+          sourceLabel: cloudRecord.sourceLabel,
+          remoteKey: source.key,
+          uploadedBy: cloudRecord.uploadedBy,
+          uploaderName: cloudRecord.uploaderName,
+          r2Key: cloudRecord.r2Key,
+          storageMode: cloudRecord.storageMode,
+          updatedAtIso: updatedIso,
+          isCloudSynced: true,
+          cloudRecord,
+          workbook: parsed,
+          sheetOverrides: {},
+          excludedSheetIndices: []
+        };
+      } else {
+        entry = {
+          id: entryId,
+          projectId: source.projectId,
+          fileName: source.fileName,
+          fileSize: source.fileSize || buffer.byteLength,
+          uploadedAt: formatCloudUpdatedAtArabic(new Date(nowMs).toISOString()),
+          savedAtMs: nowMs,
+          buffer,
+          sourceLabel: source.sourceLabel,
+          remoteKey: source.key,
+          uploadedBy: currentUser.id,
+          uploaderName: currentUser.displayName,
+          isCloudSynced: false,
+          workbook: parsed,
+          sheetOverrides: {},
+          excludedSheetIndices: []
+        };
+      }
 
-      setUploadedFiles((prev) => [entry, ...prev]);
+      setUploadedFiles((prev) => [entry, ...prev.filter((item) => item.id !== entry.id)]);
       persistEntryToStorage(entry);
       selectWorkbookEntry(entry);
       showToast(
-        `تم استيراد وحفظ «${source.fileName}» (${parsed.sheets.length} ورقة) محلياً من ${source.sourceLabel}.`
+        canEdit
+          ? `تم استيراد وحفظ «${source.fileName}» (${parsed.sheets.length} ورقة) سحابياً من ${source.sourceLabel}.`
+          : `تم فتح «${source.fileName}» (${parsed.sheets.length} ورقة) من ${source.sourceLabel}.`
       );
     } catch (err) {
       setUploadError(formatFirestoreError(err, 'تعذر فتح ملف Excel المرفوع على الموقع.'));
@@ -976,7 +1471,55 @@ export const AdminExcelLogsView: React.FC<Props> = ({
     }
   };
 
+  const handleDownloadOriginalExcel = async (entry: UploadedExcelWorkbook) => {
+    setUploadError(null);
+    setDownloadingLogId(entry.id);
+    try {
+      if (entry.buffer) {
+        const mime = getExcelMimeType(entry.fileName || 'log.xlsx');
+        const blob = new Blob([entry.buffer], { type: mime });
+        const objectUrl = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = objectUrl;
+        a.download = entry.fileName || 'log.xlsx';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);
+        showToast(`تم تحميل الملف الأصلي «${entry.fileName}».`);
+        return;
+      }
+
+      const cloudRecord =
+        entry.cloudRecord || accessibleCloudLogs.find((c) => c.id === entry.id);
+      if (!cloudRecord) {
+        throw new Error('لم يتم العثور على مرجع الملف في التخزين السحابي.');
+      }
+      await dataService.downloadSharedExcelLogFile(cloudRecord);
+      showToast(`تم تحميل الملف الأصلي «${entry.fileName}» من التخزين السحابي.`);
+    } catch (err) {
+      setUploadError(formatFirestoreError(err, 'تعذر تحميل الملف الأصلي من التخزين السحابي.'));
+    } finally {
+      setDownloadingLogId(null);
+    }
+  };
+
   const handleRemoveUploadedFile = async (id: string) => {
+    const target = uploadedFilesRef.current.find((item) => item.id === id);
+    const isCloud =
+      Boolean(target?.isCloudSynced) || accessibleCloudLogs.some((c) => c.id === id);
+
+    setUploadError(null);
+    if (isCloud) {
+      try {
+        await dataService.deleteSharedExcelLog(id);
+      } catch (err) {
+        setUploadError(formatFirestoreError(err, 'تعذر حذف شيت اللوج من السحابة.'));
+        return;
+      }
+    }
+
+    storedCacheMapRef.current.delete(id);
     void deleteStoredExcelFile(id);
     setUploadedFiles((prev) => {
       const removed = prev.find((item) => item.id === id);
@@ -994,6 +1537,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
       }
       return next;
     });
+    showToast('تم حذف شيت اللوج بنجاح.');
   };
 
   const handleDeleteAllExcelLogs = async () => {
@@ -1001,15 +1545,17 @@ export const AdminExcelLogsView: React.FC<Props> = ({
     setIsClearingAllLogs(true);
     setUploadError(null);
     try {
+      await dataService.deleteAllSharedExcelLogs();
       await clearAllStoredExcelFiles();
+      storedCacheMapRef.current.clear();
       setUploadedFiles([]);
       setActiveFileId(null);
       setActiveFileByProject({});
       setActiveView('overview');
       setConfirmClearAllLogs(false);
-      showToast('تم مسح جميع شيتات اللوج المحفوظة محلياً على جهازك بنجاح.');
-    } catch {
-      setUploadError('تعذر مسح شيتات اللوج المحفوظة محلياً.');
+      showToast('تم حذف جميع شيتات اللوج من التخزين السحابي وقاعدة البيانات بنجاح.');
+    } catch (err) {
+      setUploadError(formatFirestoreError(err, 'تعذر حذف شيتات اللوج من السحابة.'));
       setConfirmClearAllLogs(false);
     } finally {
       setIsClearingAllLogs(false);
@@ -1142,6 +1688,23 @@ export const AdminExcelLogsView: React.FC<Props> = ({
       .sort((a, b) => a.sheetIndex - b.sheetIndex);
   }, [activeEntry]);
 
+  const syncEntryMetaToCloud = (updated: UploadedExcelWorkbook) => {
+    persistEntryToStorage(updated);
+    if (canEdit && updated.isCloudSynced) {
+      const summaryJson = buildAnalysisSummaryJson(
+        updated.workbook,
+        updated.sheetOverrides,
+        updated.excludedSheetIndices
+      );
+      void dataService.updateSharedExcelLogMeta(
+        updated.id,
+        updated.sheetOverrides,
+        updated.excludedSheetIndices,
+        summaryJson
+      );
+    }
+  };
+
   const handleDeleteInternalSheet = (sheetIndex: number, sheetName: string) => {
     if (!canEdit) return;
     if (!activeEntry) return;
@@ -1153,7 +1716,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
           ...entry,
           excludedSheetIndices: [...entry.excludedSheetIndices, sheetIndex]
         };
-        persistEntryToStorage(updated);
+        syncEntryMetaToCloud(updated);
         return updated;
       })
     );
@@ -1174,7 +1737,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
           ...entry,
           excludedSheetIndices: entry.excludedSheetIndices.filter((i) => i !== sheetIndex)
         };
-        persistEntryToStorage(updated);
+        syncEntryMetaToCloud(updated);
         return updated;
       })
     );
@@ -1188,7 +1751,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
       prev.map((entry) => {
         if (entry.id !== activeEntry.id) return entry;
         const updated = { ...entry, excludedSheetIndices: [] };
-        persistEntryToStorage(updated);
+        syncEntryMetaToCloud(updated);
         return updated;
       })
     );
@@ -1209,7 +1772,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
             [sheetIdx]: nextConfig
           }
         };
-        persistEntryToStorage(updated);
+        syncEntryMetaToCloud(updated);
         return updated;
       })
     );
@@ -1224,7 +1787,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
         const copy = { ...entry.sheetOverrides };
         delete copy[sheetIdx];
         const updated = { ...entry, sheetOverrides: copy };
-        persistEntryToStorage(updated);
+        syncEntryMetaToCloud(updated);
         return updated;
       })
     );
@@ -1812,7 +2375,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
 
         {canEdit && (
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
-            {isAdmin && uploadedFiles.length > 0 && (
+            {isAdmin && (uploadedFiles.length > 0 || accessibleCloudLogs.length > 0) && (
               <button
                 type="button"
                 disabled={isClearingAllLogs || isParsing}
@@ -1828,23 +2391,50 @@ export const AdminExcelLogsView: React.FC<Props> = ({
               </button>
             )}
 
-            <button
-              type="button"
-              disabled={isParsing || sortedProjects.length === 0}
-              onClick={() => triggerUploadForProject()}
-              className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation"
-            >
-              {isParsing ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Plus className="w-4 h-4" />
-              )}
-              <span>
-                {activeProject
-                  ? `رفع Excel لـ «${activeProject.name.length > 22 ? activeProject.name.slice(0, 21) + '…' : activeProject.name}»`
-                  : 'رفع ملف Excel من الجهاز'}
-              </span>
-            </button>
+            {activeProject && (projectUploadedFiles.length > 0 || activeProjectCloudLogs.length > 0) ? (
+              <>
+                <button
+                  type="button"
+                  disabled={isParsing || sortedProjects.length === 0}
+                  onClick={() => triggerReplaceUploadForProject(activeProject.id, activeEntry?.id)}
+                  className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation"
+                >
+                  {isParsing ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <RefreshCw className="w-4 h-4" />
+                  )}
+                  <span>رفع نسخة محدّثة</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isParsing || sortedProjects.length === 0}
+                  onClick={() => triggerUploadForProject(activeProject.id, null)}
+                  className="w-full sm:w-auto min-h-[44px] px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 disabled:opacity-50 disabled:cursor-not-allowed text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>إضافة ملف آخر</span>
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                disabled={isParsing || sortedProjects.length === 0}
+                onClick={() => triggerUploadForProject(undefined, null)}
+                className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation"
+              >
+                {isParsing ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Plus className="w-4 h-4" />
+                )}
+                <span>
+                  {activeProject
+                    ? `رفع Excel لـ «${activeProject.name.length > 22 ? activeProject.name.slice(0, 21) + '…' : activeProject.name}»`
+                    : 'رفع ملف Excel من الجهاز'}
+                </span>
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -1962,6 +2552,20 @@ export const AdminExcelLogsView: React.FC<Props> = ({
           )}
         </div>
       </div>
+
+      {/* Cloud Upload Progress Card */}
+      {uploadProgress && (
+        <UploadProgressCard
+          label={uploadProgressLabel || 'جاري رفع ملف Excel إلى السحابة...'}
+          percent={uploadProgress.percent}
+          uploadedBytes={uploadProgress.loadedBytes}
+          totalBytes={uploadProgress.totalBytes}
+          bytesPerSecond={uploadProgress.bytesPerSecond}
+          etaSeconds={uploadProgress.etaSeconds}
+          canCancel
+          onCancel={handleCancelExcelUpload}
+        />
+      )}
 
       {/* Toast */}
       {toastMsg && (
@@ -2573,12 +3177,25 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            triggerUploadForProject(item.project.id);
+                            if (item.filesCount > 0) {
+                              triggerReplaceUploadForProject(item.project.id);
+                            } else {
+                              triggerUploadForProject(item.project.id, null);
+                            }
                           }}
                           className="min-h-[36px] px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors shrink-0 whitespace-nowrap"
                         >
-                          <Upload className="w-3.5 h-3.5" />
-                          <span>رفع Excel</span>
+                          {item.filesCount > 0 ? (
+                            <>
+                              <RefreshCw className="w-3.5 h-3.5" />
+                              <span>رفع نسخة محدّثة</span>
+                            </>
+                          ) : (
+                            <>
+                              <Upload className="w-3.5 h-3.5" />
+                              <span>رفع Excel</span>
+                            </>
+                          )}
                         </button>
                       )}
                     </div>
@@ -2653,10 +3270,10 @@ export const AdminExcelLogsView: React.FC<Props> = ({
           )}
 
           {/* Empty State Dropzone OR Compact Uploaded Workbooks Bar for This Project */}
-          {isHydratingSaved && projectUploadedFiles.length === 0 ? (
+          {(isHydratingSaved || isFetchingCloudProject) && projectUploadedFiles.length === 0 ? (
             <div className="bg-white dark:bg-slate-900 rounded-2xl p-8 border border-slate-200 dark:border-slate-800 flex items-center justify-center gap-2.5 text-xs font-bold text-slate-500 dark:text-slate-400">
               <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
-              <span>جاري تحميل شيتات اللوج المحفوظة للموقع...</span>
+              <span>جاري جلب وتحليل آخر شيت لوج محفوظ للمشروع من السحابة...</span>
             </div>
           ) : projectUploadedFiles.length === 0 ? (
             <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 sm:p-6 border border-slate-200 dark:border-slate-800">
@@ -2683,11 +3300,11 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   e.preventDefault();
                   setIsDragging(false);
                   if (e.dataTransfer.files?.length) {
-                    handleLocalFilesSelected(e.dataTransfer.files, selectedProjectTab);
+                    handleLocalFilesSelected(e.dataTransfer.files, selectedProjectTab, null);
                   }
                 }}
                 onClick={() => {
-                  if (!isParsing) triggerUploadForProject(selectedProjectTab);
+                  if (!isParsing) triggerUploadForProject(selectedProjectTab, null);
                 }}
                 className={`border-2 border-dashed rounded-xl p-8 sm:p-12 text-center transition-colors cursor-pointer ${
                   isDragging
@@ -2698,7 +3315,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 {isParsing ? (
                   <div className="flex items-center justify-center gap-2 text-blue-600 dark:text-blue-400 font-bold text-sm py-4">
                     <Loader2 className="w-5 h-5 animate-spin" />
-                    <span>جاري قراءة جميع الأوراق الداخلية وتحليل البيانات...</span>
+                    <span>جاري قراءة جميع الأوراق الداخلية ورفع الملف إلى السحابة...</span>
                   </div>
                 ) : (
                   <div className="space-y-2.5 max-w-lg mx-auto">
@@ -2711,14 +3328,14 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                         : 'اختر ملف Excel من جهازك أو اسحبه وأفلته هنا'}
                     </div>
                     <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                      سيتم ربط الملف وحفظه داخل تبويب هذا الموقع، وقراءة كل شيت داخلي باسمه الحقيقي
+                      سيتم رفع الملف وحفظه سحابياً بشكل دائم داخل تبويب هذا المشروع، وقراءة كل شيت داخلي باسمه الحقيقي
                       وتحليل آخر كود وحالات الاعتماد على آخر Revision فقط.
                     </p>
                     <div
                       className="text-[11px] font-mono text-slate-500 dark:text-slate-400 pt-1"
                       dir="ltr"
                     >
-                      .xlsx · .xls · .xlsm · .csv
+                      .xlsx · .xls · .xlsm · .csv (حتى 50.00 MB)
                     </div>
                   </div>
                 )}
@@ -2739,7 +3356,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 e.preventDefault();
                 setIsDragging(false);
                 if (e.dataTransfer.files?.length) {
-                  handleLocalFilesSelected(e.dataTransfer.files, selectedProjectTab);
+                  handleLocalFilesSelected(e.dataTransfer.files, selectedProjectTab, null);
                 }
               }}
               className={`bg-white dark:bg-slate-900 rounded-2xl p-3.5 sm:p-4 border transition-colors ${
@@ -2748,15 +3365,30 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   : 'border-slate-200 dark:border-slate-800'
               }`}
             >
-              <div className="flex items-center justify-between gap-2 mb-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
                 <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
                   ملفات لوج «{activeProject?.name || 'الموقع'}» ({projectUploadedFiles.length})
                 </span>
-                {canEdit && (
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:inline">
-                    اسحب وأفلت ملفات إضافية هنا لإضافتها لهذا الموقع
-                  </span>
-                )}
+                <div className="flex items-center gap-2">
+                  {canEdit && (
+                    <button
+                      type="button"
+                      disabled={isParsing}
+                      onClick={() =>
+                        triggerReplaceUploadForProject(selectedProjectTab, activeEntry?.id)
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      <span>رفع نسخة محدّثة</span>
+                    </button>
+                  )}
+                  {canEdit && (
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:inline">
+                      أو اسحب وأفلت ملفاً جديداً هنا
+                    </span>
+                  )}
+                </div>
               </div>
 
               <div className="flex items-center gap-2 overflow-x-auto pb-1">
@@ -2858,10 +3490,31 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       </span>
                     </>
                   )}
+                  {activeEntry.uploadedAt && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>آخر تحديث: {activeEntry.uploadedAt}</span>
+                    </>
+                  )}
                 </div>
               </div>
 
               <div className="flex items-center gap-2 flex-wrap shrink-0">
+                <button
+                  type="button"
+                  disabled={downloadingLogId === activeEntry.id}
+                  onClick={() => void handleDownloadOriginalExcel(activeEntry)}
+                  className="min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer border bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 transition-colors whitespace-nowrap disabled:opacity-50"
+                  title="تحميل ملف Excel الأصلي من التخزين السحابي"
+                >
+                  {downloadingLogId === activeEntry.id ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <CloudDownload className="w-3.5 h-3.5" />
+                  )}
+                  <span>تحميل الملف الأصلي</span>
+                </button>
+
                 {typeof activeView === 'number' && activeSheetAnalytics && (
                   <>
                     <button
@@ -5851,7 +6504,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   تأكيد حذف جميع شيتات اللوج
                 </h3>
                 <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                  سيتم حذف جميع ملفات Excel المحفوظة محلياً في تبويب <strong className="font-mono">شيتات اللوج</strong> من الذاكرة المحلية لهذا الجهاز. لا يمكن التراجع عن هذا الإجراء.
+                  سيتم حذف جميع ملفات Excel المحفوظة سحابياً في تبويب <strong className="font-mono">شيتات اللوج</strong> من التخزين السحابي وقاعدة البيانات بشكل نهائي. لا يمكن التراجع عن هذا الإجراء.
                 </p>
               </div>
             </div>

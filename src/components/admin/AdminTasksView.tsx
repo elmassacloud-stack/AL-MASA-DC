@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   CheckSquare,
   Plus,
@@ -24,23 +24,23 @@ import {
 import { ProjectTask, Project, TaskStatus, UserProfile, TaskAttachment } from '../../types';
 import {
   MAX_TASK_ATTACHMENTS,
-  MAX_TASK_ATTACHMENT_SIZE_BYTES,
-  TASK_ATTACHMENT_RETENTION_HOURS
+  MAX_TASK_ATTACHMENT_SIZE_BYTES
 } from '../../config';
 import {
   dataService,
   formatFirestoreError,
   TaskUploadProgress
 } from '../../services/dataService';
+import { isR2UploadAbortedError } from '../../services/r2Storage';
 import {
   prepareTaskAttachmentFile,
   PreparedTaskAttachment,
   formatFileSize,
-  getRemainingRetentionInfo,
   parseExcelPreviewFromBlobUrl,
   ExcelPreviewSheet
 } from '../../utils/pdfUtils';
 import { LoadOlderButton } from '../common/LoadOlderButton';
+import { UploadProgressCard } from '../common/UploadProgressCard';
 import {
   generateTabularSectionPdfBlob,
   triggerPdfDownload
@@ -59,36 +59,6 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, users, curren
   const [filterProject, setFilterProject] = useState<string>('all');
   const [filterAssignee, setFilterAssignee] = useState<string>('all');
   const [filterStatus, setFilterStatus] = useState<string>('all');
-
-  // Live 30s tick for 48-hour retention countdown badges
-  const [nowTick, setNowTick] = useState<number>(() => Date.now());
-  useEffect(() => {
-    let timer: ReturnType<typeof setInterval> | null = null;
-    const start = () => {
-      if (timer !== null) return;
-      timer = setInterval(() => setNowTick(Date.now()), 30000);
-    };
-    const stop = () => {
-      if (timer !== null) {
-        clearInterval(timer);
-        timer = null;
-      }
-    };
-    const handleVisibility = () => {
-      if (document.hidden) {
-        stop();
-      } else {
-        setNowTick(Date.now());
-        start();
-      }
-    };
-    if (!document.hidden) start();
-    document.addEventListener('visibilitychange', handleVisibility);
-    return () => {
-      stop();
-      document.removeEventListener('visibilitychange', handleVisibility);
-    };
-  }, []);
 
   // Create / Edit modal state
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
@@ -110,6 +80,13 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, users, curren
   const [uploadProgress, setUploadProgress] = useState<TaskUploadProgress | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState<boolean>(false);
+  const uploadAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      uploadAbortRef.current?.abort();
+    };
+  }, []);
 
   // Delete confirmation & feedback state
   const [deletingTask, setDeletingTask] = useState<ProjectTask | null>(null);
@@ -227,9 +204,7 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, users, curren
     setDeadline(task.deadline);
     setPriority(task.priority);
     setStatus(task.status);
-    setExistingAttachments(
-      (task.attachments || []).filter((att) => att.expiresAtMs > Date.now())
-    );
+    setExistingAttachments(task.attachments || []);
     setPendingAttachments([]);
     setUploadProgress(null);
     setModalError(null);
@@ -283,6 +258,9 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, users, curren
     const proj = projects.find((p) => p.id === projectId);
     if (!proj || !title.trim()) return;
 
+    const abortController = new AbortController();
+    uploadAbortRef.current = abortController;
+
     setModalError(null);
     setIsSaving(true);
     setUploadProgress(null);
@@ -314,7 +292,8 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, users, curren
             attachments: existingAttachments
           },
           pendingAttachments,
-          (prog) => setUploadProgress(prog)
+          (prog) => setUploadProgress(prog),
+          abortController.signal
         );
         if (ok) {
           setIsModalOpen(false);
@@ -342,7 +321,8 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, users, curren
           createdBy: currentUser.id
         },
         pendingAttachments,
-        (prog) => setUploadProgress(prog)
+        (prog) => setUploadProgress(prog),
+        abortController.signal
       );
 
       setIsModalOpen(false);
@@ -356,12 +336,17 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, users, curren
       showFeedback(
         'success',
         pendingAttachments.length > 0
-          ? `تم إسناد المهمة الجديدة${assigneeSuffix} مع ${pendingAttachments.length} مرفق${pendingAttachments.length > 1 ? 'ات' : ''} (ستُحذف الملفات تلقائياً بعد ${TASK_ATTACHMENT_RETENTION_HOURS} ساعة).`
+          ? `تم إسناد المهمة الجديدة${assigneeSuffix} مع ${pendingAttachments.length} مرفق${pendingAttachments.length > 1 ? 'ات' : ''} بنجاح.`
           : `تم إسناد المهمة الجديدة${assigneeSuffix} بنجاح.`
       );
     } catch (err) {
-      setModalError(formatFirestoreError(err));
+      if (isR2UploadAbortedError(err)) {
+        setModalError('تم إلغاء رفع الملف.');
+      } else {
+        setModalError(formatFirestoreError(err));
+      }
     } finally {
+      uploadAbortRef.current = null;
       setIsSaving(false);
       setUploadProgress(null);
     }
@@ -554,7 +539,7 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, users, curren
             <span>إسناد ومتابعة مهام المواقع (Project Tasks)</span>
           </h2>
           <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 font-medium">
-            توزيع المهام وإرفاق الملفات حتى 25 ميجابايت من مدير النظام (مع الحذف التلقائي للمرفقات بعد 48 ساعة من Cloudflare R2)
+            توزيع المهام وإرفاق الملفات حتى 50 ميجابايت من مدير النظام (محفوظة سحابياً على Cloudflare R2)
           </p>
         </div>
 
@@ -680,9 +665,7 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, users, curren
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filteredTasks.map((task) => {
             const isOverdue = task.status !== 'done' && task.deadline < todayStr;
-            const activeAttachments = (task.attachments || []).filter(
-              (att) => att.expiresAtMs > nowTick
-            );
+            const activeAttachments = task.attachments || [];
             return (
               <div
                 key={task.id}
@@ -753,7 +736,7 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, users, curren
                     </span>
                   </div>
 
-                  {/* Admin Task Attachments (48-hour auto-expiring) */}
+                  {/* Admin Task Attachments */}
                   {activeAttachments.length > 0 && (
                     <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-2">
                       <div className="flex items-center justify-between text-[11px] font-bold text-slate-700 dark:text-slate-300">
@@ -761,14 +744,10 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, users, curren
                           <Paperclip className="w-3.5 h-3.5 text-blue-600" />
                           <span>مرفقات الإدارة ({activeAttachments.length})</span>
                         </span>
-                        <span className="text-amber-700 dark:text-amber-300">
-                          حذف تلقائي بعد {TASK_ATTACHMENT_RETENTION_HOURS} ساعة
-                        </span>
                       </div>
 
                       <div className="space-y-1.5">
                         {activeAttachments.map((att) => {
-                          const retention = getRemainingRetentionInfo(att.expiresAtMs, nowTick);
                           const itemKey = `${task.id}:${att.id}`;
                           const canPreview =
                             att.fileFormat === 'pdf' ||
@@ -796,16 +775,6 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, users, curren
                                         {att.fileFormat === 'excel' ? 'ورقة عمل' : 'صفحة'}
                                       </span>
                                     )}
-                                    <span
-                                      className={`inline-flex items-center gap-1 font-bold ${
-                                        retention.isUrgent
-                                          ? 'text-rose-600 dark:text-rose-400'
-                                          : 'text-blue-600 dark:text-blue-400'
-                                      }`}
-                                    >
-                                      <Clock className="w-3 h-3" />
-                                      <span>{retention.label}</span>
-                                    </span>
                                   </div>
                                 </div>
                               </div>
@@ -1059,15 +1028,15 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, users, curren
                 )}
               </div>
 
-              {/* Admin-Only Task File Attachments (up to 25MB, 48h auto-delete) */}
+              {/* Admin-Only Task File Attachments */}
               <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-3">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <span className="text-xs font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
                     <Paperclip className="w-4 h-4 text-blue-600" />
                     <span>إرفاق ملفات مع المهمة (خاص بمدير النظام فقط)</span>
                   </span>
-                  <span className="text-[11px] font-bold text-amber-700 dark:text-amber-300">
-                    حتى {formatFileSize(MAX_TASK_ATTACHMENT_SIZE_BYTES)} للملف • حذف تلقائي بعد {TASK_ATTACHMENT_RETENTION_HOURS} ساعة
+                  <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                    حتى {formatFileSize(MAX_TASK_ATTACHMENT_SIZE_BYTES)} للملف
                   </span>
                 </div>
 
@@ -1097,51 +1066,48 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, users, curren
                       <>
                         <Upload className="w-5 h-5 text-blue-600" />
                         <span className="text-xs font-bold text-slate-800 dark:text-slate-200 text-center">
-                          اضغط لاختيار ملفات (PDF / Excel / صور / Word / CAD / ZIP) — حتى 25 ميجابايت للملف
+                          اضغط لاختيار ملفات (PDF / Excel / صور / Word / CAD / ZIP) — حتى 50 ميجابايت للملف
                         </span>
                         <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                          المرفقات الحالية: {existingAttachments.length + pendingAttachments.length} من {MAX_TASK_ATTACHMENTS} (تُحفظ سحابياً على Cloudflare R2 وتُحذف تلقائياً بعد 48 ساعة)
+                          المرفقات الحالية: {existingAttachments.length + pendingAttachments.length} من {MAX_TASK_ATTACHMENTS} (تُحفظ سحابياً على Cloudflare R2)
                         </span>
                       </>
                     )}
                   </label>
                 )}
 
-                {/* Existing active attachments (in Edit mode) */}
+                {/* Existing attachments (in Edit mode) */}
                 {existingAttachments.length > 0 && (
                   <div className="space-y-1.5">
-                    {existingAttachments.map((att) => {
-                      const retention = getRemainingRetentionInfo(att.expiresAtMs, nowTick);
-                      return (
-                        <div
-                          key={att.id}
-                          className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs"
-                        >
-                          <div className="flex items-center gap-2 min-w-0 flex-1">
-                            {renderFormatIcon(att.fileFormat)}
-                            <div className="min-w-0 flex-1">
-                              <p className="font-bold text-slate-800 dark:text-slate-100 truncate">
-                                {att.name}
-                              </p>
-                              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                                {formatFileSize(att.fileSizeBytes)} • {retention.label}
-                              </p>
-                            </div>
+                    {existingAttachments.map((att) => (
+                      <div
+                        key={att.id}
+                        className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs"
+                      >
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                          {renderFormatIcon(att.fileFormat)}
+                          <div className="min-w-0 flex-1">
+                            <p className="font-bold text-slate-800 dark:text-slate-100 truncate">
+                              {att.name}
+                            </p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              {formatFileSize(att.fileSizeBytes)}
+                            </p>
                           </div>
-                          <button
-                            type="button"
-                            disabled={isSaving}
-                            onClick={() =>
-                              setExistingAttachments((prev) => prev.filter((x) => x.id !== att.id))
-                            }
-                            className="p-1.5 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/60 rounded-lg cursor-pointer disabled:opacity-40"
-                            title="إزالة المرفق"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
                         </div>
-                      );
-                    })}
+                        <button
+                          type="button"
+                          disabled={isSaving}
+                          onClick={() =>
+                            setExistingAttachments((prev) => prev.filter((x) => x.id !== att.id))
+                          }
+                          className="p-1.5 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/60 rounded-lg cursor-pointer disabled:opacity-40"
+                          title="إزالة المرفق"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 )}
 
@@ -1164,7 +1130,7 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, users, curren
                               {att.pageCount
                                 ? ` • ${att.pageCount} ${att.fileFormat === 'excel' ? 'ورقة' : 'صفحة'}`
                                 : ''}
-                              {' • جاهز للرفع (متاح 48 ساعة)'}
+                              {' • جاهز للرفع'}
                             </p>
                           </div>
                         </div>
@@ -1188,31 +1154,21 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, users, curren
 
                 {/* Upload progress indicator */}
                 {isSaving && uploadProgress && (
-                  <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 space-y-2 text-xs">
-                    <div className="flex items-center justify-between font-bold text-blue-700 dark:text-blue-300">
-                      <span className="truncate">
-                        {uploadProgress.stage === 'finalizing'
-                          ? 'جاري تأكيد حفظ المهمة والمرفقات...'
-                          : `جاري رفع (${uploadProgress.currentFileIndex} / ${uploadProgress.totalFiles}): ${uploadProgress.currentFileName}`}
-                      </span>
-                      <span className="font-mono shrink-0">{uploadProgress.percent}%</span>
-                    </div>
-                    <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                      <div
-                        className="h-full bg-blue-600 transition-all duration-200"
-                        style={{ width: `${uploadProgress.percent}%` }}
-                      />
-                    </div>
-                    <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-                      <span>
-                        الحزم: {uploadProgress.uploadedChunks} / {uploadProgress.totalChunks}
-                      </span>
-                      <span>
-                        {formatFileSize(uploadProgress.uploadedBytes)} /{' '}
-                        {formatFileSize(uploadProgress.totalBytes)}
-                      </span>
-                    </div>
-                  </div>
+                  <UploadProgressCard
+                    compact
+                    label={
+                      uploadProgress.stage === 'finalizing'
+                        ? 'جاري تأكيد حفظ المهمة والمرفقات...'
+                        : `جاري رفع (${uploadProgress.currentFileIndex} / ${uploadProgress.totalFiles}): ${uploadProgress.currentFileName}`
+                    }
+                    percent={uploadProgress.percent}
+                    uploadedBytes={uploadProgress.uploadedBytes}
+                    totalBytes={uploadProgress.totalBytes}
+                    bytesPerSecond={uploadProgress.bytesPerSecond}
+                    etaSeconds={uploadProgress.etaSeconds}
+                    canCancel={uploadProgress.stage !== 'finalizing'}
+                    onCancel={() => uploadAbortRef.current?.abort()}
+                  />
                 )}
               </div>
 
@@ -1309,8 +1265,7 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, users, curren
                     {previewTarget.attachment.name}
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    {formatFileSize(previewTarget.attachment.fileSizeBytes)} •{' '}
-                    {getRemainingRetentionInfo(previewTarget.attachment.expiresAtMs, nowTick).label}
+                    {formatFileSize(previewTarget.attachment.fileSizeBytes)}
                   </p>
                 </div>
               </div>

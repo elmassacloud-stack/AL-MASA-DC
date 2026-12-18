@@ -45,6 +45,8 @@ import {
   UserProfile
 } from '../../types';
 import { dataService } from '../../services/dataService';
+import { isR2UploadAbortedError, R2UploadProgressMeta } from '../../services/r2Storage';
+import { UploadProgressCard } from './UploadProgressCard';
 import {
   DORRAT_DEFAULT_REVIEW_TEMPLATE,
   buildDefaultReviewDocId
@@ -627,8 +629,16 @@ export const ProjectReviewsView: React.FC<ProjectReviewsViewProps> = ({
   const [preparingFile, setPreparingFile] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
   const [uploadProgress, setUploadProgress] = useState<number>(0);
+  const [uploadMeta, setUploadMeta] = useState<R2UploadProgressMeta | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      uploadAbortRef.current?.abort();
+    };
+  }, []);
 
   // Delete / Clear confirmation modal
   const [confirmDeleteRow, setConfirmDeleteRow] = useState<DisplayReviewRow | null>(null);
@@ -1179,9 +1189,17 @@ export const ProjectReviewsView: React.FC<ProjectReviewsViewProps> = ({
       return;
     }
 
+    const abortController = new AbortController();
+    uploadAbortRef.current = abortController;
+
     setFormError(null);
     setSaving(true);
     setUploadProgress(0);
+    setUploadMeta(
+      pendingFile
+        ? { loadedBytes: 0, totalBytes: pendingFile.size, percent: 5 }
+        : null
+    );
 
     try {
       const isAdding = drawerMode === 'add';
@@ -1213,7 +1231,11 @@ export const ProjectReviewsView: React.FC<ProjectReviewsViewProps> = ({
           newReportFile: pendingFile || undefined,
           removeReportAttachment: removeExistingAttachment
         },
-        (pct) => setUploadProgress(pct)
+        (pct, meta) => {
+          setUploadProgress(pct);
+          if (meta) setUploadMeta(meta);
+        },
+        abortController.signal
       );
 
       setPendingFile(null);
@@ -1227,10 +1249,16 @@ export const ProjectReviewsView: React.FC<ProjectReviewsViewProps> = ({
         showFeedback('success', `تم حفظ تحديثات «${resolvedItemName}» بنجاح.`);
       }
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'حدث خطأ أثناء حفظ البيانات.');
+      if (isR2UploadAbortedError(err)) {
+        setFormError('تم إلغاء رفع الملف.');
+      } else {
+        setFormError(err instanceof Error ? err.message : 'حدث خطأ أثناء حفظ البيانات.');
+      }
     } finally {
+      uploadAbortRef.current = null;
       setSaving(false);
       setUploadProgress(0);
+      setUploadMeta(null);
     }
   };
 
@@ -2967,7 +2995,7 @@ export const ProjectReviewsView: React.FC<ProjectReviewsViewProps> = ({
               {/* Single PDF / Excel Report Attachment Zone */}
               <div className="space-y-2">
                 <label className="block text-xs font-extrabold text-slate-700 dark:text-slate-200">
-                  التقرير المرفق (ملف واحد PDF أو Excel · حتى 5 MB)
+                  التقرير المرفق (ملف واحد PDF أو Excel · الحد الأقصى: 50.00 MB)
                 </label>
                 <input
                   ref={fileInputRef}
@@ -3110,7 +3138,7 @@ export const ProjectReviewsView: React.FC<ProjectReviewsViewProps> = ({
                           : 'اسحب وأفلت ملف التقرير هنا أو اضغط للاختيار'}
                       </span>
                       <span className="text-[11px] text-slate-400">
-                        PDF · XLSX · XLS — الحد الأقصى 5 MB
+                        PDF · XLSX · XLS — الحد الأقصى: 50.00 MB
                       </span>
                     </button>
                   </div>
@@ -3133,19 +3161,24 @@ export const ProjectReviewsView: React.FC<ProjectReviewsViewProps> = ({
               </div>
 
               {/* Upload Progress */}
-              {saving && uploadProgress > 0 && (
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between text-[11px] font-bold text-blue-600 dark:text-blue-400">
-                    <span>جاري حفظ التحديثات ورفع الملف...</span>
-                    <span dir="ltr">{uploadProgress}%</span>
-                  </div>
-                  <div className="h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                    <div
-                      className="h-full bg-blue-600 transition-all duration-200"
-                      style={{ width: `${uploadProgress}%` }}
-                    />
-                  </div>
-                </div>
+              {saving && (uploadProgress > 0 || uploadMeta) && (
+                <UploadProgressCard
+                  compact
+                  label={
+                    uploadProgress >= 95
+                      ? 'جاري حفظ التحديثات...'
+                      : pendingFile
+                        ? `جاري رفع: ${pendingFile.name}`
+                        : 'جاري حفظ التحديثات ورفع الملف...'
+                  }
+                  percent={uploadProgress}
+                  uploadedBytes={uploadMeta?.loadedBytes}
+                  totalBytes={uploadMeta?.totalBytes ?? pendingFile?.size}
+                  bytesPerSecond={uploadMeta?.bytesPerSecond}
+                  etaSeconds={uploadMeta?.etaSeconds}
+                  canCancel={uploadProgress < 95}
+                  onCancel={() => uploadAbortRef.current?.abort()}
+                />
               )}
 
               {/* Audit Metadata */}

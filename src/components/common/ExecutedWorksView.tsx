@@ -43,6 +43,8 @@ import {
   formatFirestoreError,
   ReportUploadProgress
 } from '../../services/dataService';
+import { isR2UploadAbortedError } from '../../services/r2Storage';
+import { UploadProgressCard } from './UploadProgressCard';
 import { getTodayDateStr } from '../../seedData';
 import { getAccessibleProjects, canAccessProject, canUserEdit } from '../../utils/accessControl';
 import { exportExecutedWorksToExcel } from '../../utils/exportUtils';
@@ -136,6 +138,13 @@ export const ExecutedWorksView: React.FC<Props> = ({
   const [isDraggingFiles, setIsDraggingFiles] = useState<boolean>(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const attachmentsSectionRef = useRef<HTMLDivElement | null>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      uploadAbortRef.current?.abort();
+    };
+  }, []);
 
   // Attachment preview & download state
   const [loadingAttachmentKey, setLoadingAttachmentKey] = useState<string | null>(null);
@@ -509,6 +518,9 @@ export const ExecutedWorksView: React.FC<Props> = ({
     const effectiveCompletionPercent =
       linkedBoq && selectedBoqPreview ? selectedBoqPreview.projectedPercent : completionPercent;
 
+    const abortController = new AbortController();
+    uploadAbortRef.current = abortController;
+
     setIsSubmitting(true);
     setUploadProgress(null);
     try {
@@ -531,7 +543,8 @@ export const ExecutedWorksView: React.FC<Props> = ({
             ...(isAdmin ? { reviewStatus, adminNote: adminNote.trim() } : {})
           },
           pendingAttachments,
-          (progress) => setUploadProgress(progress)
+          (progress) => setUploadProgress(progress),
+          abortController.signal
         );
         setIsModalOpen(false);
         showToast('تم تحديث سجل العمل المنفذ ومرفقاته بنجاح.');
@@ -563,7 +576,8 @@ export const ExecutedWorksView: React.FC<Props> = ({
             adminNote: isAdmin && adminNote.trim() ? adminNote.trim() : undefined
           },
           pendingAttachments,
-          (progress) => setUploadProgress(progress)
+          (progress) => setUploadProgress(progress),
+          abortController.signal
         );
         setIsModalOpen(false);
         showToast(
@@ -575,8 +589,13 @@ export const ExecutedWorksView: React.FC<Props> = ({
         );
       }
     } catch (err) {
-      setFormError(formatFirestoreError(err));
+      if (isR2UploadAbortedError(err)) {
+        setFormError('تم إلغاء رفع الملف.');
+      } else {
+        setFormError(formatFirestoreError(err));
+      }
     } finally {
+      uploadAbortRef.current = null;
       setIsSubmitting(false);
       setUploadProgress(null);
     }
@@ -1902,7 +1921,7 @@ export const ExecutedWorksView: React.FC<Props> = ({
                         اضغط لاختيار ملفات التقرير اليومي أو اسحبها هنا
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                        يدعم الصور (JPG / PNG / WebP)، ملفات PDF، وجداول Excel (.xlsx / .xls / .csv) حتى 5MB لكل ملف
+                        يدعم الصور (JPG / PNG / WebP)، ملفات PDF، جداول Excel، وملفات CAD / Word — الحد الأقصى: 50.00 MB لكل ملف
                       </div>
                     </div>
                   )}
@@ -1991,21 +2010,21 @@ export const ExecutedWorksView: React.FC<Props> = ({
                 )}
 
                 {uploadProgress && (
-                  <div className="space-y-1.5 pt-1">
-                    <div className="flex items-center justify-between text-[11px] font-bold text-blue-700 dark:text-blue-300">
-                      <span className="truncate">
-                        جاري رفع ({uploadProgress.currentFileIndex}/{uploadProgress.totalFiles}):{' '}
-                        {uploadProgress.currentFileName}
-                      </span>
-                      <span className="font-mono">{uploadProgress.percent}%</span>
-                    </div>
-                    <div className="w-full h-2 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-blue-600 rounded-full transition-all duration-200"
-                        style={{ width: `${uploadProgress.percent}%` }}
-                      />
-                    </div>
-                  </div>
+                  <UploadProgressCard
+                    compact
+                    label={
+                      uploadProgress.stage === 'finalizing'
+                        ? 'جاري حفظ البيانات...'
+                        : `جاري رفع (${uploadProgress.currentFileIndex}/${uploadProgress.totalFiles}): ${uploadProgress.currentFileName}`
+                    }
+                    percent={uploadProgress.percent}
+                    uploadedBytes={uploadProgress.uploadedBytes}
+                    totalBytes={uploadProgress.totalBytes}
+                    bytesPerSecond={uploadProgress.bytesPerSecond}
+                    etaSeconds={uploadProgress.etaSeconds}
+                    canCancel={uploadProgress.stage !== 'finalizing'}
+                    onCancel={() => uploadAbortRef.current?.abort()}
+                  />
                 )}
               </div>
 

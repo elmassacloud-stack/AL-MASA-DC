@@ -89,13 +89,8 @@ import {
   FIRESTORE_QUOTA_EXHAUSTED_MESSAGE,
   stripUndefined,
   updateCurrentAuthDisplayName,
-  isDeliverableExpired,
-  isTaskAttachmentExpired,
   deleteTaskAttachmentChunksFromFirebase,
   deleteAllTaskChunksFromFirebase,
-  purgeExpiredTaskAttachmentsFromFirebase,
-  startFirebaseDeliverablesAutoCleanupScheduler,
-  stopFirebaseDeliverablesAutoCleanupScheduler,
   cachePdfBlobUrl,
   getCachedPdfBlobUrl,
   revokePdfBlobUrl,
@@ -172,7 +167,7 @@ import {
   getCachedAttachmentBlob,
   putCachedAttachmentBlob
 } from '../utils/attachmentBlobCache';
-import { deleteR2Object, fetchR2FileBlob, uploadBlobToR2 } from './r2Storage';
+import { deleteR2Object, fetchR2FileBlob, uploadBlobToR2, R2UploadProgressMeta } from './r2Storage';
 
 export type {
   CreateUserPayload,
@@ -200,8 +195,8 @@ class DataService {
   private liveNotificationListeners: Set<(notif: AppNotification) => void> = new Set();
   private seenNotificationIds: Set<string> = new Set();
   private notificationsInitialized = false;
-  private syncGroupUnsubs: Map<'core' | 'projectScoped' | 'executedWorks' | 'deliverables' | 'projectReviews', Unsubscribe[]> = new Map();
-  private syncGroupSignatures: Map<'core' | 'projectScoped' | 'executedWorks' | 'deliverables' | 'projectReviews', string> = new Map();
+  private syncGroupUnsubs: Map<'core' | 'projectScoped' | 'executedWorks' | 'deliverables' | 'projectReviews' | 'excelLogs', Unsubscribe[]> = new Map();
+  private syncGroupSignatures: Map<'core' | 'projectScoped' | 'executedWorks' | 'deliverables' | 'projectReviews' | 'excelLogs', string> = new Map();
   private currentSyncSignature: string | null = null;
   private autoIdentitySyncRunning = false;
   private autoIdentitySyncTimer: ReturnType<typeof setTimeout> | null = null;
@@ -583,7 +578,7 @@ class DataService {
   }
 
   private registerGroupUnsub(
-    group: 'core' | 'projectScoped' | 'executedWorks' | 'deliverables' | 'projectReviews',
+    group: 'core' | 'projectScoped' | 'executedWorks' | 'deliverables' | 'projectReviews' | 'excelLogs',
     unsub: Unsubscribe
   ): void {
     let list = this.syncGroupUnsubs.get(group);
@@ -595,7 +590,7 @@ class DataService {
   }
 
   private disposeSyncGroup(
-    group: 'core' | 'projectScoped' | 'executedWorks' | 'deliverables' | 'projectReviews'
+    group: 'core' | 'projectScoped' | 'executedWorks' | 'deliverables' | 'projectReviews' | 'excelLogs'
   ): void {
     const list = this.syncGroupUnsubs.get(group);
     if (list) {
@@ -616,7 +611,7 @@ class DataService {
     fallbackQuery: Query<DocumentData> | null,
     onNext: (snap: QuerySnapshot<DocumentData>) => void,
     path: string,
-    group: 'core' | 'projectScoped' | 'executedWorks' | 'deliverables' | 'projectReviews' = 'core'
+    group: 'core' | 'projectScoped' | 'executedWorks' | 'deliverables' | 'projectReviews' | 'excelLogs' = 'core'
   ): void {
     let activeUnsub: Unsubscribe | null = null;
     let disposed = false;
@@ -665,7 +660,7 @@ class DataService {
       cutoffIso?: string;
       orderByField?: string;
       maxDocs?: number;
-      group?: 'core' | 'projectScoped' | 'executedWorks' | 'deliverables' | 'projectReviews';
+      group?: 'core' | 'projectScoped' | 'executedWorks' | 'deliverables' | 'projectReviews' | 'excelLogs';
     }
   ) {
     const group = options?.group ?? 'projectScoped';
@@ -765,11 +760,12 @@ class DataService {
     const canExecWorks = canAccessExecutedWorksTab(user);
     const canDeliverables = canAccessSiteDeliverablesTab(user);
     const canReviews = canAccessTab(user, 'project-reviews');
+    const canExcelLogs = canAccessTab(user, 'excel-logs');
     const assigned = normalizeAssignedProjectsList(user.assignedProjects);
     const allProjAccess = hasAllProjectsAccess(user);
     const reviewAllAccess = hasAllReviewProjectsAccess(user);
     const reviewAssigned = normalizeAssignedProjectsList(user.reviewAssignedProjects);
-    return `${user.id}:${user.role}:${allProjAccess ? 'all' : assigned.join(',')}:${canExecWorks ? '1' : '0'}:${canDeliverables ? '1' : '0'}:${canReviews ? '1' : '0'}:${reviewAllAccess ? 'rall' : reviewAssigned.join(',')}`;
+    return `${user.id}:${user.role}:${allProjAccess ? 'all' : assigned.join(',')}:${canExecWorks ? '1' : '0'}:${canDeliverables ? '1' : '0'}:${canReviews ? '1' : '0'}:${canExcelLogs ? '1' : '0'}:${reviewAllAccess ? 'rall' : reviewAssigned.join(',')}`;
   }
 
   public startRealtimeSync(user: UserProfile) {
@@ -778,6 +774,7 @@ class DataService {
     const canExecWorks = canAccessExecutedWorksTab(user);
     const canDeliverables = canAccessSiteDeliverablesTab(user);
     const canReviews = canAccessTab(user, 'project-reviews') || isAdmin;
+    const canExcelLogs = canAccessTab(user, 'excel-logs') || isAdmin;
     const assigned = normalizeAssignedProjectsList(user.assignedProjects);
     const reviewAllAccess = hasAllReviewProjectsAccess(user);
     const reviewAssigned = normalizeAssignedProjectsList(user.reviewAssignedProjects);
@@ -797,6 +794,7 @@ class DataService {
     const deliverablesSig = `${user.id}:${canDeliverables ? projectScopeKey : 'off'}`;
     const reviewScopeKey = reviewAllAccess ? 'all' : reviewAssigned.join(',');
     const projectReviewsSig = `${user.id}:${canReviews ? reviewScopeKey : 'off'}`;
+    const excelLogsSig = `${user.id}:${canExcelLogs ? projectScopeKey : 'off'}`;
 
     const prevCoreSig = this.syncGroupSignatures.get('core');
     const prevUserId = prevCoreSig ? prevCoreSig.split(':')[0] : null;
@@ -1117,23 +1115,6 @@ class DataService {
         );
       }
 
-      // Schedule a single throttled (6h) 48-hour auto-cleanup sweep using live user scope
-      startFirebaseDeliverablesAutoCleanupScheduler(
-        () => {
-          const active = this.getCurrentUser() || user;
-          const activeIsAdmin = active.role === 'admin' || isSuperAdminEmail(active.email);
-          return {
-            canAccessDeliverables: canAccessSiteDeliverablesTab(active),
-            hasAllProjects: hasAllProjectsAccess(active),
-            assignedProjectIds: normalizeAssignedProjectsList(active.assignedProjects),
-            isAdmin: activeIsAdmin
-          };
-        },
-        (deletedIds) => {
-          this.removeDeliverablesFromLocalState(deletedIds);
-        },
-        () => this.cleanupExpiredTaskAttachments()
-      );
     }
 
     // =========================================================================
@@ -1179,7 +1160,7 @@ class DataService {
         { cutoffIso: cutoffIso45d, orderByField: 'createdAt', maxDocs: 50, group: 'projectScoped' }
       );
 
-      // 5. Tasks sync (most recent 45 days, ordered desc, limit 50 + 48-hour auto-cleanup)
+      // 5. Tasks sync (most recent 45 days, ordered desc, limit 50)
       this.subscribeToScopedCollection<ProjectTask>(
         'tasks',
         'projectId',
@@ -1189,13 +1170,6 @@ class DataService {
         (list) => {
           safeStorage.setJson(STORAGE_KEYS.TASKS, list);
           this.notify();
-          const nowMs = Date.now();
-          const hasExpired = list.some((t) =>
-            (t.attachments || []).some((att) => isTaskAttachmentExpired(att, nowMs))
-          );
-          if (hasExpired) {
-            void this.cleanupExpiredTaskAttachments(list);
-          }
         },
         (a, b) => b.createdAt.localeCompare(a.createdAt),
         { cutoffIso: cutoffIso45d, orderByField: 'createdAt', maxDocs: 50, group: 'projectScoped' }
@@ -1313,19 +1287,10 @@ class DataService {
       this.olderLoadedByCollection.delete('siteDeliverables');
 
       const processDeliverablesSnapshot = (rawList: SiteDeliverable[]) => {
-        const nowMs = Date.now();
-        const activeList = rawList
-          .filter((item) => !isDeliverableExpired(item, nowMs))
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-        const expiredList = rawList.filter((item) => isDeliverableExpired(item, nowMs));
-
-        safeStorage.setJson(STORAGE_KEYS.SITE_DELIVERABLES, activeList);
+        const sortedList = [...rawList].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        safeStorage.setJson(STORAGE_KEYS.SITE_DELIVERABLES, sortedList);
         this.notify();
         this.scheduleAutoIdentitySync();
-
-        if (expiredList.length > 0) {
-          this.cleanupExpiredDeliverables(expiredList).catch(() => undefined);
-        }
       };
 
       if (!canDeliverables) {
@@ -1394,6 +1359,34 @@ class DataService {
             { cutoffIso: cutoffIso7d, orderByField: 'createdAt', maxDocs: 50, group: 'deliverables' }
           );
         }
+      }
+    }
+
+    // =========================================================================
+    // GROUP 5: CLOUD-SYNCED PROJECT EXCEL LOGS (Permanent R2 + Firestore sync)
+    // =========================================================================
+    if (this.syncGroupSignatures.get('excelLogs') !== excelLogsSig) {
+      this.disposeSyncGroup('excelLogs');
+      this.syncGroupSignatures.set('excelLogs', excelLogsSig);
+
+      if (!canExcelLogs) {
+        safeStorage.setJson(STORAGE_KEYS.EXCEL_LOGS, []);
+        this.notify();
+      } else {
+        this.subscribeToScopedCollection<SharedExcelLogFile>(
+          'excelLogs',
+          'projectId',
+          allProjAccess,
+          assigned,
+          STORAGE_KEYS.EXCEL_LOGS,
+          (list) => {
+            safeStorage.setJson(STORAGE_KEYS.EXCEL_LOGS, list);
+            this.notify();
+          },
+          (a, b) =>
+            (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || ''),
+          { maxDocs: 200, group: 'excelLogs' }
+        );
       }
     }
   }
@@ -1638,6 +1631,8 @@ class DataService {
     this.disposeSyncGroup('projectScoped');
     this.disposeSyncGroup('executedWorks');
     this.disposeSyncGroup('deliverables');
+    this.disposeSyncGroup('projectReviews');
+    this.disposeSyncGroup('excelLogs');
     this.syncGroupUnsubs.clear();
     this.syncGroupSignatures.clear();
     this.currentSyncSignature = null;
@@ -1651,7 +1646,6 @@ class DataService {
       this.autoIdentitySyncTimer = null;
     }
     this.attemptedAutoSyncKeys.clear();
-    stopFirebaseDeliverablesAutoCleanupScheduler();
     revokeAllPdfBlobUrls();
   }
 
@@ -2247,7 +2241,8 @@ class DataService {
   private async uploadExecutedWorkAttachmentsToR2(
     workId: string,
     preparedFiles: PreparedReportAttachment[],
-    onProgress?: (progress: ReportUploadProgress) => void
+    onProgress?: (progress: ReportUploadProgress) => void,
+    signal?: AbortSignal
   ): Promise<{
     uploaded: Array<{ item: PreparedReportAttachment; r2Key: string; contentType: string }>;
     uploadedKeys: string[];
@@ -2264,7 +2259,7 @@ class DataService {
     try {
       for (let fileIdx = 0; fileIdx < preparedFiles.length; fileIdx++) {
         const item = preparedFiles[fileIdx];
-        const blob = item.blob || base64ToBlob(item.base64, item.type || 'application/octet-stream');
+        const blob = item.blob;
 
         const uploadRes = await uploadBlobToR2({
           category: 'executed-works',
@@ -2273,12 +2268,17 @@ class DataService {
           fileName: item.name,
           contentType: item.type || 'application/octet-stream',
           data: blob,
-          onProgress: (loadedBytes) => {
+          signal,
+          onProgress: (loadedBytes, _total, _pct, meta) => {
             const aggregateLoaded = Math.min(totalBytes, completedBytes + loadedBytes);
             const percent = Math.min(
               95,
-              Math.max(12, Math.round(12 + (aggregateLoaded / totalBytes) * 82))
+              Math.max(6, Math.round(6 + (aggregateLoaded / totalBytes) * 88))
             );
+            const remainingBytes = Math.max(0, totalBytes - aggregateLoaded);
+            const bps = meta?.bytesPerSecond;
+            const etaSeconds =
+              bps && bps > 0 ? remainingBytes / bps : meta?.etaSeconds;
             onProgress?.({
               percent,
               currentFileIndex: fileIdx + 1,
@@ -2288,6 +2288,8 @@ class DataService {
               totalChunks: totalFiles,
               uploadedBytes: aggregateLoaded,
               totalBytes,
+              bytesPerSecond: bps,
+              etaSeconds,
               stage: 'uploading'
             });
           }
@@ -2370,7 +2372,8 @@ class DataService {
   public async addExecutedWork(
     work: Omit<ExecutedWork, 'id' | 'createdAt' | 'updatedAt'>,
     pendingAttachments: PreparedReportAttachment[] = [],
-    onProgress?: (progress: ReportUploadProgress) => void
+    onProgress?: (progress: ReportUploadProgress) => void,
+    signal?: AbortSignal
   ): Promise<ExecutedWork> {
     assertFirestoreWriteAvailable();
     const existingStaticAttachments = (work.attachments || []).filter(
@@ -2386,7 +2389,7 @@ class DataService {
 
     for (const item of pendingAttachments) {
       if (item.size <= 0 || item.size > MAX_REPORT_ATTACHMENT_SIZE_BYTES) {
-        throw new Error(`حجم المرفق «${item.name}» يتجاوز الحد الأقصى المسموح (5 ميجابايت).`);
+        throw new Error(`حجم المرفق «${item.name}» يتجاوز الحد الأقصى المسموح (50 ميجابايت).`);
       }
     }
 
@@ -2414,7 +2417,8 @@ class DataService {
       const uploadResult = await this.uploadExecutedWorkAttachmentsToR2(
         workId,
         pendingAttachments,
-        onProgress
+        onProgress,
+        signal
       );
       uploadedR2Keys = uploadResult.uploadedKeys;
       uploadedMeta = uploadResult.uploaded.map(({ item, r2Key, contentType }) => ({
@@ -2537,7 +2541,8 @@ class DataService {
       >
     >,
     pendingAttachments: PreparedReportAttachment[] = [],
-    onProgress?: (progress: ReportUploadProgress) => void
+    onProgress?: (progress: ReportUploadProgress) => void,
+    signal?: AbortSignal
   ): Promise<boolean> {
     assertFirestoreWriteAvailable();
     const list = this.getExecutedWorks();
@@ -2562,7 +2567,7 @@ class DataService {
 
       for (const item of pendingAttachments) {
         if (item.size <= 0 || item.size > MAX_REPORT_ATTACHMENT_SIZE_BYTES) {
-          throw new Error(`حجم المرفق «${item.name}» يتجاوز الحد الأقصى المسموح (5 ميجابايت).`);
+          throw new Error(`حجم المرفق «${item.name}» يتجاوز الحد الأقصى المسموح (50 ميجابايت).`);
         }
       }
 
@@ -2584,7 +2589,8 @@ class DataService {
         const uploadResult = await this.uploadExecutedWorkAttachmentsToR2(
           workId,
           pendingAttachments,
-          onProgress
+          onProgress,
+          signal
         );
         uploadedR2Keys = uploadResult.uploadedKeys;
         newlyUploadedMeta = uploadResult.uploaded.map(({ item, r2Key, contentType }) => ({
@@ -2876,7 +2882,7 @@ class DataService {
     throw new Error('تعذر فتح هذا المرفق. يرجى إعادة رفعه من جديد.');
   }
 
-  // --- Site PDF Deliverables (تسليمات الموقع - حذف تلقائي من Firebase بعد 48 ساعة) ---
+  // --- Site Deliverables (تسليمات الموقع - حذف يدوي فقط) ---
   private getDeliverablesContext(): deliverablesDomain.DeliverablesDomainContext {
     return {
       getCurrentUser: () => this.getCurrentUser(),
@@ -2892,21 +2898,21 @@ class DataService {
 
   public async createSiteDeliverable(
     payload: CreateSiteDeliverablePayload,
-    base64Pdf: string,
-    onProgress?: (percent: number, info?: DeliverableUploadProgress) => void
+    fileData: Blob | string,
+    onProgress?: (percent: number, info?: DeliverableUploadProgress) => void,
+    signal?: AbortSignal
   ): Promise<SiteDeliverable> {
     return deliverablesDomain.createSiteDeliverable(
       payload,
-      base64Pdf,
+      fileData,
       this.getDeliverablesContext(),
-      onProgress
+      onProgress,
+      signal
     );
   }
 
   public async fetchSiteDeliverablePdfUrl(deliverable: SiteDeliverable): Promise<string> {
-    return deliverablesDomain.fetchSiteDeliverablePdfUrl(deliverable, (id) =>
-      this.deleteSiteDeliverable(id)
-    );
+    return deliverablesDomain.fetchSiteDeliverablePdfUrl(deliverable);
   }
 
   public async updateSiteDeliverableStatus(
@@ -2924,18 +2930,6 @@ class DataService {
 
   public async deleteSiteDeliverable(deliverableId: string): Promise<boolean> {
     return deliverablesDomain.deleteSiteDeliverable(deliverableId, () => this.notify());
-  }
-
-  public async cleanupExpiredDeliverables(expiredItems: SiteDeliverable[]): Promise<void> {
-    return deliverablesDomain.cleanupExpiredDeliverables(
-      expiredItems,
-      this.getCurrentUser(),
-      () => this.notify()
-    );
-  }
-
-  private removeDeliverablesFromLocalState(deletedIds: string[]) {
-    deliverablesDomain.removeDeliverablesFromLocalState(deletedIds, () => this.notify());
   }
 
   // --- Daily Reports ---
@@ -2975,7 +2969,8 @@ class DataService {
   public async saveReport(
     reportData: Omit<DailyReport, 'id' | 'createdAt' | 'updatedAt'>,
     pendingAttachments: PreparedReportAttachment[] = [],
-    onProgress?: (progress: ReportUploadProgress) => void
+    onProgress?: (progress: ReportUploadProgress) => void,
+    signal?: AbortSignal
   ): Promise<DailyReport> {
     assertFirestoreWriteAvailable();
     const reports = this.getReports();
@@ -2994,7 +2989,7 @@ class DataService {
     const now = new Date().toISOString();
     for (const item of pendingAttachments) {
       if (item.size <= 0 || item.size > MAX_REPORT_ATTACHMENT_SIZE_BYTES) {
-        throw new Error(`حجم المرفق «${item.name}» يتجاوز الحد الأقصى المسموح (5 ميجابايت).`);
+        throw new Error(`حجم المرفق «${item.name}» يتجاوز الحد الأقصى المسموح (50 ميجابايت).`);
       }
     }
 
@@ -3036,7 +3031,8 @@ class DataService {
       const uploadResult = await reportsDomain.uploadReportAttachmentsToR2(
         reportId,
         pendingAttachments,
-        onProgress
+        onProgress,
+        signal
       );
       uploadedR2Keys = uploadResult.uploadedKeys;
       uploadedMeta = uploadResult.uploaded.map(({ item, r2Key, contentType }) => ({
@@ -3232,7 +3228,8 @@ class DataService {
       >
     >,
     pendingNewAttachments: PreparedReportAttachment[] = [],
-    onProgress?: (progress: ReportUploadProgress) => void
+    onProgress?: (progress: ReportUploadProgress) => void,
+    signal?: AbortSignal
   ): Promise<boolean> {
     assertFirestoreWriteAvailable();
     const reports = this.getReports();
@@ -3272,7 +3269,7 @@ class DataService {
 
     for (const item of pendingNewAttachments) {
       if (item.size <= 0 || item.size > MAX_REPORT_ATTACHMENT_SIZE_BYTES) {
-        throw new Error(`حجم المرفق «${item.name}» يتجاوز الحد الأقصى المسموح (5 ميجابايت).`);
+        throw new Error(`حجم المرفق «${item.name}» يتجاوز الحد الأقصى المسموح (50 ميجابايت).`);
       }
     }
 
@@ -3296,7 +3293,8 @@ class DataService {
       const uploadResult = await reportsDomain.uploadReportAttachmentsToR2(
         reportId,
         pendingNewAttachments,
-        onProgress
+        onProgress,
+        signal
       );
       uploadedR2Keys = uploadResult.uploadedKeys;
       newlyUploadedMeta = uploadResult.uploaded.map(({ item, r2Key, contentType }) => ({
@@ -3745,43 +3743,6 @@ class DataService {
     return tasksDomain.getTasks();
   }
 
-  public async cleanupExpiredTaskAttachments(candidateTasks?: ProjectTask[]): Promise<void> {
-    if (isFirestoreQuotaExhausted()) return;
-    const activeUser = this.getCurrentUser();
-    if (!activeUser) return;
-    const isAdmin = activeUser.role === 'admin' || isSuperAdminEmail(activeUser.email);
-    const sourceTasks = candidateTasks ?? this.getTasksRaw();
-    const nowMs = Date.now();
-
-    const hasAnyExpired = sourceTasks.some((t) =>
-      (t.attachments || []).some((att) => isTaskAttachmentExpired(att, nowMs))
-    );
-    if (!hasAnyExpired) return;
-
-    const updatedMap = await purgeExpiredTaskAttachmentsFromFirebase(sourceTasks, isAdmin);
-    const currentRaw = this.getTasksRaw();
-    let changed = false;
-    const nextTasks = currentRaw.map((t) => {
-      if (updatedMap[t.id]) {
-        changed = true;
-        return { ...t, attachments: updatedMap[t.id] };
-      }
-      if (t.attachments && t.attachments.some((att) => isTaskAttachmentExpired(att, nowMs))) {
-        changed = true;
-        return {
-          ...t,
-          attachments: t.attachments.filter((att) => !isTaskAttachmentExpired(att, nowMs))
-        };
-      }
-      return t;
-    });
-
-    if (changed) {
-      localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(nextTasks));
-      this.notify();
-    }
-  }
-
   private async uploadTaskAttachmentChunks(
     taskId: string,
     preparedFiles: { item: PreparedTaskAttachment; chunks: string[]; expiresAtMs: number }[],
@@ -3797,7 +3758,8 @@ class DataService {
   public async addTask(
     task: Omit<ProjectTask, 'id' | 'createdAt' | 'updatedAt' | 'status' | 'attachments'>,
     pendingAttachments: PreparedTaskAttachment[] = [],
-    onProgress?: (progress: TaskUploadProgress) => void
+    onProgress?: (progress: TaskUploadProgress) => void,
+    signal?: AbortSignal
   ): Promise<ProjectTask> {
     assertFirestoreWriteAvailable();
     if (pendingAttachments.length > MAX_TASK_ATTACHMENTS) {
@@ -3813,7 +3775,7 @@ class DataService {
 
     for (const item of pendingAttachments) {
       if (item.fileSizeBytes <= 0 || item.fileSizeBytes > MAX_TASK_ATTACHMENT_SIZE_BYTES) {
-        throw new Error(`حجم الملف «${item.name}» يتجاوز الحد الأقصى المسموح (25 ميجابايت).`);
+        throw new Error(`حجم الملف «${item.name}» يتجاوز الحد الأقصى المسموح (50 ميجابايت).`);
       }
     }
 
@@ -3837,7 +3799,8 @@ class DataService {
       const uploadResult = await tasksDomain.uploadTaskAttachmentsToR2(
         taskId,
         pendingAttachments.map((item) => ({ item, expiresAtMs })),
-        onProgress
+        onProgress,
+        signal
       );
       uploadedR2Keys = uploadResult.uploadedKeys;
       attachmentsMeta = uploadResult.uploaded.map(({ item, r2Key, contentType }) =>
@@ -3922,7 +3885,7 @@ class DataService {
     const adminUser = this.getCurrentUser();
     const attachNote =
       attachmentsMeta.length > 0
-        ? ` مع ${attachmentsMeta.length} مرفق${attachmentsMeta.length > 1 ? 'ات' : ''} (متاحة 48 ساعة)`
+        ? ` مع ${attachmentsMeta.length} مرفق${attachmentsMeta.length > 1 ? 'ات' : ''}`
         : '';
     const assigneeNote = newTask.assignedToUserName
       ? ` (المكلف: ${newTask.assignedToUserName})`
@@ -3976,7 +3939,8 @@ class DataService {
       >
     >,
     pendingNewAttachments: PreparedTaskAttachment[] = [],
-    onProgress?: (progress: TaskUploadProgress) => void
+    onProgress?: (progress: TaskUploadProgress) => void,
+    signal?: AbortSignal
   ): Promise<boolean> {
     assertFirestoreWriteAvailable();
     const tasks = this.getTasksRaw();
@@ -4012,9 +3976,7 @@ class DataService {
 
     if (!nextTitle) return false;
 
-    const keptAttachments = (updates.attachments ?? existing.attachments ?? []).filter(
-      (att) => !isTaskAttachmentExpired(att, nowMs)
-    );
+    const keptAttachments = updates.attachments ?? existing.attachments ?? [];
 
     if (keptAttachments.length + pendingNewAttachments.length > MAX_TASK_ATTACHMENTS) {
       throw new Error(`الحد الأقصى للمرفقات في المهمة الواحدة هو ${MAX_TASK_ATTACHMENTS} ملفات.`);
@@ -4022,7 +3984,7 @@ class DataService {
 
     for (const item of pendingNewAttachments) {
       if (item.fileSizeBytes <= 0 || item.fileSizeBytes > MAX_TASK_ATTACHMENT_SIZE_BYTES) {
-        throw new Error(`حجم الملف «${item.name}» يتجاوز الحد الأقصى المسموح (25 ميجابايت).`);
+        throw new Error(`حجم الملف «${item.name}» يتجاوز الحد الأقصى المسموح (50 ميجابايت).`);
       }
     }
 
@@ -4047,7 +4009,8 @@ class DataService {
       const uploadResult = await tasksDomain.uploadTaskAttachmentsToR2(
         taskId,
         pendingNewAttachments.map((item) => ({ item, expiresAtMs })),
-        onProgress
+        onProgress,
+        signal
       );
       uploadedR2Keys = uploadResult.uploadedKeys;
       newlyUploadedMeta = uploadResult.uploaded.map(({ item, r2Key, contentType }) =>
@@ -4221,9 +4184,7 @@ class DataService {
     taskId: string,
     attachment: TaskAttachment
   ): Promise<string> {
-    return tasksDomain.fetchTaskAttachmentUrl(taskId, attachment, () =>
-      this.cleanupExpiredTaskAttachments()
-    );
+    return tasksDomain.fetchTaskAttachmentUrl(taskId, attachment);
   }
 
   public async deleteTask(taskId: string): Promise<boolean> {
@@ -5608,7 +5569,8 @@ class DataService {
       amount: number;
       receiptFile?: PreparedReportAttachment | null;
     },
-    onProgress?: (percent: number) => void
+    onProgress?: (percent: number, meta?: R2UploadProgressMeta) => void,
+    signal?: AbortSignal
   ): Promise<PersonalExpense> {
     assertFirestoreWriteAvailable();
     const activeUser = this.getCurrentUser();
@@ -5643,13 +5605,18 @@ class DataService {
         payload.receiptFile.size <= 0 ||
         payload.receiptFile.size > MAX_REPORT_ATTACHMENT_SIZE_BYTES
       ) {
-        throw new Error('حجم ملف الفاتورة يتجاوز الحد المسموح به (5 ميجابايت).');
+        throw new Error('حجم ملف الفاتورة يتجاوز الحد المسموح به (50 ميجابايت).');
       }
-      onProgress?.(10);
+      onProgress?.(5, {
+        loadedBytes: 0,
+        totalBytes: payload.receiptFile.size,
+        percent: 5
+      });
       const uploaded = await expensesDomain.uploadExpenseReceiptToR2(
         id,
         payload.receiptFile,
-        onProgress
+        onProgress,
+        signal
       );
       uploadedReceiptKey = uploaded.r2Key;
       receiptMeta = {
@@ -5712,7 +5679,8 @@ class DataService {
       newReceiptFile?: PreparedReportAttachment | null;
       removeReceipt?: boolean;
     },
-    onProgress?: (percent: number) => void
+    onProgress?: (percent: number, meta?: R2UploadProgressMeta) => void,
+    signal?: AbortSignal
   ): Promise<void> {
     assertFirestoreWriteAvailable();
     const activeUser = this.getCurrentUser();
@@ -5752,13 +5720,18 @@ class DataService {
         updates.newReceiptFile.size <= 0 ||
         updates.newReceiptFile.size > MAX_REPORT_ATTACHMENT_SIZE_BYTES
       ) {
-        throw new Error('حجم ملف الفاتورة يتجاوز الحد المسموح به (5 ميجابايت).');
+        throw new Error('حجم ملف الفاتورة يتجاوز الحد المسموح به (50 ميجابايت).');
       }
-      onProgress?.(10);
+      onProgress?.(5, {
+        loadedBytes: 0,
+        totalBytes: updates.newReceiptFile.size,
+        percent: 5
+      });
       const uploaded = await expensesDomain.uploadExpenseReceiptToR2(
         expenseId,
         updates.newReceiptFile,
-        onProgress
+        onProgress,
+        signal
       );
       uploadedReceiptKey = uploaded.r2Key;
 
@@ -6089,13 +6062,24 @@ class DataService {
     return excelLogsDomain.getSharedExcelLogs();
   }
 
+  public async fetchSharedExcelLogsFromFirestore(): Promise<SharedExcelLogFile[]> {
+    return excelLogsDomain.fetchSharedExcelLogsFromFirestore(this.getExcelLogsContext());
+  }
+
   public async uploadSharedExcelLog(payload: {
     id: string;
     projectId: string;
     projectName: string;
     fileName: string;
     buffer: ArrayBuffer;
+    file?: File;
     sourceLabel?: string;
+    analysisSummaryJson?: string;
+    sheetOverridesJson?: string;
+    excludedSheetIndices?: number[];
+    replaceLogId?: string;
+    onProgress?: (progress: import('./r2Storage').R2UploadProgressMeta) => void;
+    signal?: AbortSignal;
   }): Promise<SharedExcelLogFile> {
     return excelLogsDomain.uploadSharedExcelLog(payload, this.getExcelLogsContext());
   }
@@ -6104,16 +6088,22 @@ class DataService {
     return excelLogsDomain.fetchSharedExcelLogBuffer(log);
   }
 
+  public async downloadSharedExcelLogFile(log: SharedExcelLogFile): Promise<void> {
+    return excelLogsDomain.downloadSharedExcelLogFile(log);
+  }
+
   public async updateSharedExcelLogMeta(
     logId: string,
     sheetOverrides: Record<number, unknown>,
-    excludedSheetIndices: number[]
+    excludedSheetIndices: number[],
+    analysisSummaryJson?: string
   ): Promise<boolean> {
     return excelLogsDomain.updateSharedExcelLogMeta(
       logId,
       sheetOverrides,
       excludedSheetIndices,
-      this.getExcelLogsContext()
+      this.getExcelLogsContext(),
+      analysisSummaryJson
     );
   }
 
@@ -6370,7 +6360,8 @@ class DataService {
       newReportFile?: PreparedReportAttachment;
       removeReportAttachment?: boolean;
     },
-    onProgress?: (percent: number) => void
+    onProgress?: (percent: number, meta?: R2UploadProgressMeta) => void,
+    signal?: AbortSignal
   ): Promise<ProjectReviewItem> {
     assertFirestoreWriteAvailable();
     const user = this.getCurrentUser();
@@ -6424,13 +6415,14 @@ class DataService {
 
     if (newFile) {
       if (newFile.size <= 0 || newFile.size > MAX_REPORT_ATTACHMENT_SIZE_BYTES) {
-        throw new Error('حجم ملف التقرير يتجاوز الحد المسموح به (5 ميجابايت).');
+        throw new Error('حجم ملف التقرير يتجاوز الحد المسموح به (50 ميجابايت).');
       }
       onProgress?.(10);
       const uploaded = await projectReviewsDomain.uploadProjectReviewReportToR2(
         targetId,
         newFile,
-        onProgress
+        onProgress,
+        signal
       );
       uploadedReportKey = uploaded.r2Key;
       nextAttachment = {

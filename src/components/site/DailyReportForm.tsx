@@ -33,6 +33,7 @@ import {
   formatFirestoreError,
   ReportUploadProgress
 } from '../../services/dataService';
+import { isR2UploadAbortedError } from '../../services/r2Storage';
 import { getTodayDateStr } from '../../seedData';
 import { getAccessibleProjects, canUserEdit } from '../../utils/accessControl';
 import {
@@ -41,6 +42,7 @@ import {
   formatFileSize
 } from '../../utils/pdfUtils';
 import { EditDailyReportModal } from './EditDailyReportModal';
+import { UploadProgressCard } from '../common/UploadProgressCard';
 import {
   parseExcelSubmittalRows,
   parseTsvMatrix,
@@ -128,6 +130,13 @@ export const DailyReportForm: React.FC<Props> = ({
   const [validationError, setValidationError] = useState<string | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState<boolean>(false);
   const [editSuccessMsg, setEditSuccessMsg] = useState<string | null>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      uploadAbortRef.current?.abort();
+    };
+  }, []);
 
   // Excel paste modal & feedback state
   const [pasteModalTarget, setPasteModalTarget] = useState<'submitted' | 'received' | null>(null);
@@ -527,6 +536,9 @@ export const DailyReportForm: React.FC<Props> = ({
       return;
     }
 
+    const abortController = new AbortController();
+    uploadAbortRef.current = abortController;
+
     setIsSubmitting(true);
     setUploadProgress(
       pendingAttachments.length > 0
@@ -560,21 +572,26 @@ export const DailyReportForm: React.FC<Props> = ({
           status: 'submitted'
         },
         pendingAttachments,
-        (progress) => setUploadProgress(progress)
+        (progress) => setUploadProgress(progress),
+        abortController.signal
       );
     } catch (err) {
-      if (err instanceof Error && err.message === 'DAILY_REPORT_ALREADY_EXISTS') {
+      if (isR2UploadAbortedError(err)) {
+        setValidationError('تم إلغاء رفع الملف.');
+      } else if (err instanceof Error && err.message === 'DAILY_REPORT_ALREADY_EXISTS') {
         setValidationError(
           'تم إرسال التقرير اليومي لهذا المشروع في هذا التاريخ بالفعل. يمكنك تعديله وحفظه مباشرة عبر زر «تعديل التقرير المرسل» أدناه أو من تبويب «تقديماتي».'
         );
       } else {
         setValidationError(formatFirestoreError(err));
       }
+      uploadAbortRef.current = null;
       setIsSubmitting(false);
       setUploadProgress(null);
       return;
     }
 
+    uploadAbortRef.current = null;
     setIsSubmitting(false);
     setUploadProgress(null);
     setPendingAttachments([]);
@@ -1098,7 +1115,7 @@ export const DailyReportForm: React.FC<Props> = ({
                 مرفقات التقرير (PDF أو صور الموقع أو Excel)
               </label>
               <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                بحد أقصى {formatFileSize(MAX_REPORT_ATTACHMENT_SIZE_BYTES)} للملف • حتى {MAX_REPORT_ATTACHMENTS} مرفقات ({pendingAttachments.length}/{MAX_REPORT_ATTACHMENTS})
+                الحد الأقصى: {formatFileSize(MAX_REPORT_ATTACHMENT_SIZE_BYTES)} للملف • حتى {MAX_REPORT_ATTACHMENTS} مرفقات ({pendingAttachments.length}/{MAX_REPORT_ATTACHMENTS})
               </span>
             </div>
 
@@ -1174,51 +1191,24 @@ export const DailyReportForm: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Upload Progress Bar (when sending attachments to Firebase) */}
+        {/* Upload Progress Bar */}
         {isSubmitting && uploadProgress && (
-          <div className="p-4 rounded-2xl bg-blue-50/90 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 space-y-2.5 shadow-xs">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-blue-800 dark:text-blue-200 min-w-0">
-                <Loader2 className="w-4 h-4 animate-spin text-blue-600 dark:text-blue-400 shrink-0" />
-                <span className="truncate">
-                  {uploadProgress.stage === 'metadata'
-                    ? 'جاري تسجيل بيانات التقرير اليومي...'
-                    : uploadProgress.stage === 'finalizing'
-                      ? 'جاري تأكيد الحفظ وإشعار الإدارة...'
-                      : `جاري رفع المرفق ${uploadProgress.currentFileIndex} من ${uploadProgress.totalFiles}: ${uploadProgress.currentFileName}`}
-                </span>
-              </div>
-              <span className="px-2.5 py-0.5 rounded-lg bg-blue-600 text-white text-xs font-extrabold font-mono shrink-0">
-                {uploadProgress.percent}%
-              </span>
-            </div>
-
-            <div
-              role="progressbar"
-              aria-label="نسبة التقدم في رفع مرفقات التقرير"
-              aria-valuenow={uploadProgress.percent}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              className="w-full h-3.5 bg-blue-100 dark:bg-slate-800 rounded-full overflow-hidden border border-blue-200/80 dark:border-slate-700"
-            >
-              <div
-                className="h-full bg-gradient-to-l from-blue-600 via-blue-500 to-cyan-500 transition-all duration-300 rounded-full"
-                style={{ width: `${uploadProgress.percent}%` }}
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-              <span className="font-mono" dir="ltr">
-                {formatFileSize(uploadProgress.uploadedBytes)} / {formatFileSize(uploadProgress.totalBytes)}
-              </span>
-              {uploadProgress.totalChunks > 1 && (
-                <span>
-                  الأجزاء المرفوعة: <strong className="font-mono">{uploadProgress.uploadedChunks}</strong> من{' '}
-                  <strong className="font-mono">{uploadProgress.totalChunks}</strong>
-                </span>
-              )}
-            </div>
-          </div>
+          <UploadProgressCard
+            label={
+              uploadProgress.stage === 'metadata'
+                ? 'جاري تسجيل بيانات التقرير اليومي...'
+                : uploadProgress.stage === 'finalizing'
+                  ? 'جاري تأكيد الحفظ وإشعار الإدارة...'
+                  : `جاري رفع المرفق ${uploadProgress.currentFileIndex} من ${uploadProgress.totalFiles}: ${uploadProgress.currentFileName}`
+            }
+            percent={uploadProgress.percent}
+            uploadedBytes={uploadProgress.uploadedBytes}
+            totalBytes={uploadProgress.totalBytes}
+            bytesPerSecond={uploadProgress.bytesPerSecond}
+            etaSeconds={uploadProgress.etaSeconds}
+            canCancel={uploadProgress.stage !== 'finalizing'}
+            onCancel={() => uploadAbortRef.current?.abort()}
+          />
         )}
 
         {/* Submit Actions Button Bar */}

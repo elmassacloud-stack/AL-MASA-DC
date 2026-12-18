@@ -8,12 +8,12 @@ import {
 import { ReportAttachment } from '../types';
 
 export interface PreparedPdfPayload {
-  base64: string;
-  blob?: Blob;
+  blob: Blob;
+  base64?: string;
   fileName: string;
   fileSizeBytes: number;
   pageCount: number;
-  fileFormat: 'pdf' | 'excel';
+  fileFormat: 'pdf' | 'excel' | 'other';
   mimeType: string;
 }
 
@@ -47,8 +47,11 @@ export function isExcelFile(file: File): boolean {
 }
 
 export function getExcelMimeType(fileName: string): string {
-  const lower = fileName.toLowerCase();
+  const lower = fileName.trim().toLowerCase();
   if (lower.endsWith('.xls')) return 'application/vnd.ms-excel';
+  if (lower.endsWith('.xlsm')) return 'application/vnd.ms-excel.sheet.macroenabled.12';
+  if (lower.endsWith('.csv')) return 'text/csv';
+  if (lower.endsWith('.tsv')) return 'text/tab-separated-values';
   return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 }
 
@@ -498,27 +501,21 @@ export async function preparePdfFromFiles(
       maxSizeBytes: MAX_PDF_FILE_SIZE_BYTES,
       contextLabel: 'تسليمات الموقع'
     });
-    onProgress?.(20, 'جاري قراءة ملف الـ PDF...');
-    const buffer = await first.arrayBuffer();
-    const bytes = new Uint8Array(buffer);
-    onProgress?.(55, 'جاري فحص صفحات المستند...');
+    onProgress?.(20, 'جاري فحص صفحات ملف الـ PDF...');
     let pageCount = 1;
     try {
+      const buffer = await first.arrayBuffer();
       const { PDFDocument } = await import('pdf-lib');
-      const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+      const doc = await PDFDocument.load(new Uint8Array(buffer), { ignoreEncryption: true });
       pageCount = doc.getPageCount() || 1;
     } catch {
       pageCount = 1;
     }
-    onProgress?.(80, 'جاري تجهيز الملف للرفع...');
-    const base64 = uint8ArrayToBase64(bytes);
-    const blob = new Blob([bytes], { type: 'application/pdf' });
     onProgress?.(100, 'تم تجهيز الملف بنجاح');
     return {
-      base64,
-      blob,
+      blob: first,
       fileName: first.name.toLowerCase().endsWith('.pdf') ? first.name : `${first.name}.pdf`,
-      fileSizeBytes: bytes.byteLength,
+      fileSizeBytes: first.size,
       pageCount,
       fileFormat: 'pdf',
       mimeType: 'application/pdf'
@@ -532,30 +529,50 @@ export async function preparePdfFromFiles(
       maxSizeBytes: MAX_PDF_FILE_SIZE_BYTES,
       contextLabel: 'تسليمات الموقع'
     });
-    onProgress?.(20, 'جاري قراءة ملف الـ Excel...');
-    const buffer = await first.arrayBuffer();
-    const bytes = new Uint8Array(buffer);
-    onProgress?.(55, 'جاري فحص أوراق العمل في الملف...');
+    onProgress?.(35, 'جاري فحص أوراق العمل في ملف الـ Excel...');
     let sheetCount = 1;
     try {
+      const buffer = await first.arrayBuffer();
       const XLSX = await import('xlsx');
-      const workbook = XLSX.read(bytes, { type: 'array', bookSheets: true });
+      const workbook = XLSX.read(new Uint8Array(buffer), { type: 'array', bookSheets: true });
       sheetCount = Math.max(1, workbook.SheetNames.length || 1);
     } catch {
       sheetCount = 1;
     }
-    onProgress?.(80, 'جاري تجهيز ملف الـ Excel للرفع...');
-    const base64 = uint8ArrayToBase64(bytes);
-    const blob = new Blob([bytes], { type: validatedExcel.canonicalMimeType });
     onProgress?.(100, 'تم تجهيز ملف الـ Excel بنجاح');
     return {
-      base64,
-      blob,
+      blob: first,
       fileName: first.name,
-      fileSizeBytes: bytes.byteLength,
+      fileSizeBytes: first.size,
       pageCount: sheetCount,
       fileFormat: 'excel',
       mimeType: validatedExcel.canonicalMimeType
+    };
+  }
+
+  const firstFormat = detectFormatFromExtension(first.name);
+  const isSingleOtherSupported =
+    files.length === 1 &&
+    (firstFormat === 'dwg' ||
+      firstFormat === 'dxf' ||
+      firstFormat === 'doc' ||
+      firstFormat === 'docx' ||
+      firstFormat === 'zip' ||
+      firstFormat === 'rar');
+  if (isSingleOtherSupported) {
+    const validatedOther = await validateUploadedFile(first, {
+      allowedFormats: ['dwg', 'dxf', 'doc', 'docx', 'zip', 'rar'],
+      maxSizeBytes: MAX_PDF_FILE_SIZE_BYTES,
+      contextLabel: 'تسليمات الموقع'
+    });
+    onProgress?.(100, 'تم تجهيز الملف بنجاح');
+    return {
+      blob: first,
+      fileName: first.name,
+      fileSizeBytes: first.size,
+      pageCount: 1,
+      fileFormat: 'other',
+      mimeType: validatedOther.canonicalMimeType
     };
   }
 
@@ -609,18 +626,16 @@ export async function preparePdfFromFiles(
     );
   }
 
-  onProgress?.(95, 'جاري ترميز الملف تمهيداً للرفع...');
+  onProgress?.(95, 'جاري تجهيز ملف الـ PDF للرفع...');
   const sanitizedBase = (customTitle || first.name.replace(/\.[^.]+$/, '') || 'site-deliverable')
     .replace(/[\\/:*?"<>|]+/g, '_')
     .trim()
     .slice(0, 80);
 
-  const base64 = uint8ArrayToBase64(pdfBytes);
   const blob = new Blob([pdfBytes.slice()], { type: 'application/pdf' });
   onProgress?.(100, 'تم تجهيز الملف بنجاح');
 
   return {
-    base64,
     blob,
     fileName: `${sanitizedBase || 'site-deliverable'}.pdf`,
     fileSizeBytes: pdfBytes.byteLength,
@@ -670,8 +685,8 @@ export interface PreparedReportAttachment {
   name: string;
   size: number;
   type: string;
-  base64: string;
-  blob?: Blob;
+  blob: Blob;
+  base64?: string;
   kind: 'pdf' | 'image' | 'excel' | 'other';
 }
 
@@ -695,10 +710,6 @@ export async function prepareReportAttachmentFile(
   const attachmentId =
     'att-' + Date.now().toString(36) + '-' + Math.random().toString(36).substring(2, 7);
 
-  const MAX_RAW_IMAGE_BYTES = 15 * 1024 * 1024;
-  const extFormat = detectFormatFromExtension(file.name);
-  const isImageExt = extFormat === 'jpeg' || extFormat === 'png' || extFormat === 'webp';
-
   const validated = await validateUploadedFile(file, {
     allowedFormats: [
       'pdf',
@@ -714,7 +725,7 @@ export async function prepareReportAttachmentFile(
       'zip',
       'rar'
     ],
-    maxSizeBytes: isImageExt ? MAX_RAW_IMAGE_BYTES : MAX_REPORT_ATTACHMENT_SIZE_BYTES,
+    maxSizeBytes: MAX_REPORT_ATTACHMENT_SIZE_BYTES,
     contextLabel: 'المرفقات'
   });
 
@@ -726,8 +737,7 @@ export async function prepareReportAttachmentFile(
         `حجم الصورة «${file.name}» بعد الضغط (${formatFileSize(bytes.byteLength)}) يتجاوز الحد الأقصى المسموح (${formatFileSize(MAX_REPORT_ATTACHMENT_SIZE_BYTES)}).`
       );
     }
-    onProgress?.(70);
-    const base64 = uint8ArrayToBase64(bytes);
+    onProgress?.(85);
     const blob = new Blob([bytes.slice()], { type: 'image/jpeg' });
     onProgress?.(100);
     const safeName = /\.(jpg|jpeg|png|webp)$/i.test(file.name)
@@ -738,18 +748,11 @@ export async function prepareReportAttachmentFile(
       name: safeName.slice(0, 200),
       size: bytes.byteLength,
       type: 'image/jpeg',
-      base64,
       blob,
       kind: 'image'
     };
   }
 
-  onProgress?.(30);
-  const buffer = await file.arrayBuffer();
-  const bytes = new Uint8Array(buffer);
-  onProgress?.(75);
-  const base64 = uint8ArrayToBase64(bytes);
-  const blob = new Blob([bytes], { type: validated.canonicalMimeType });
   onProgress?.(100);
 
   const kind: PreparedReportAttachment['kind'] =
@@ -762,10 +765,9 @@ export async function prepareReportAttachmentFile(
   return {
     attachmentId,
     name: file.name.slice(0, 200),
-    size: bytes.byteLength,
+    size: file.size,
     type: validated.canonicalMimeType,
-    base64,
-    blob,
+    blob: file,
     kind
   };
 }
@@ -777,8 +779,8 @@ export interface PreparedTaskAttachment {
   mimeType: string;
   fileFormat: 'pdf' | 'excel' | 'image' | 'other';
   pageCount?: number;
-  base64: string;
-  blob?: Blob;
+  blob: Blob;
+  base64?: string;
 }
 
 export async function prepareTaskAttachmentFile(
@@ -811,32 +813,28 @@ export async function prepareTaskAttachmentFile(
   const isImage =
     validated.format === 'jpeg' || validated.format === 'png' || validated.format === 'webp';
 
-  onProgress?.(25);
-  const buffer = await file.arrayBuffer();
-  const bytes = new Uint8Array(buffer);
-
+  onProgress?.(30);
   let pageCount: number | undefined;
   if (isPdf) {
     try {
+      const buffer = await file.arrayBuffer();
       const { PDFDocument } = await import('pdf-lib');
-      const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+      const doc = await PDFDocument.load(new Uint8Array(buffer), { ignoreEncryption: true });
       pageCount = doc.getPageCount() || 1;
     } catch {
       pageCount = 1;
     }
   } else if (isExcel) {
     try {
+      const buffer = await file.arrayBuffer();
       const XLSX = await import('xlsx');
-      const workbook = XLSX.read(bytes, { type: 'array', bookSheets: true });
+      const workbook = XLSX.read(new Uint8Array(buffer), { type: 'array', bookSheets: true });
       pageCount = Math.max(1, workbook.SheetNames.length || 1);
     } catch {
       pageCount = 1;
     }
   }
 
-  onProgress?.(70);
-  const base64 = uint8ArrayToBase64(bytes);
-  const blob = new Blob([bytes], { type: validated.canonicalMimeType });
   onProgress?.(100);
 
   const fileFormat: 'pdf' | 'excel' | 'image' | 'other' = isPdf
@@ -850,11 +848,10 @@ export async function prepareTaskAttachmentFile(
   return {
     attachmentId,
     name: file.name.slice(0, 260),
-    fileSizeBytes: bytes.byteLength,
+    fileSizeBytes: file.size,
     mimeType: validated.canonicalMimeType.slice(0, 150),
     fileFormat,
     pageCount,
-    base64,
-    blob
+    blob: file
   };
 }

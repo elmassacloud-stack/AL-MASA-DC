@@ -3,6 +3,7 @@ import type { JSONWebKeySet } from 'jose';
 import {
   createR2PresignedGetUrl,
   createR2PresignedPutUrl,
+  r2SignedCopyObject,
   r2SignedFetch,
   validateR2Credentials
 } from './r2SigV4.ts';
@@ -24,7 +25,10 @@ interface R2BucketBinding {
   put(
     key: string,
     value: ArrayBuffer | Uint8Array | ReadableStream<Uint8Array>,
-    options?: { httpMetadata?: { contentType?: string } }
+    options?: {
+      httpMetadata?: { contentType?: string };
+      customMetadata?: Record<string, string>;
+    }
   ): Promise<unknown>;
   get(key: string): Promise<R2ObjectBodyBinding | null>;
   delete(keys: string | string[]): Promise<void>;
@@ -38,14 +42,22 @@ export interface WorkerEnv {
   R2_SECRET_ACCESS_KEY?: string;
   R2_BUCKET_NAME?: string;
   FIREBASE_PROJECT_ID?: string;
+  FIREBASE_DATABASE_ID?: string;
+  SUPER_ADMIN_EMAIL?: string;
 }
 
 const DEFAULT_FIREBASE_PROJECT_ID = 'gen-lang-client-0751190379';
+const DEFAULT_FIREBASE_DATABASE_ID = 'ai-studio-dc-731fa181-7511-4cbc-af75-e665ff0247af';
+const DEFAULT_SUPER_ADMIN_EMAIL = 'elmassacloud@gmail.com';
 const FIREBASE_JWKS_URL =
   'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
+const FORBIDDEN_DELETE_MESSAGE = 'غير مصرح لك بحذف هذا الملف.';
+const FORBIDDEN_PERMANENT_DELETE_MESSAGE =
+  'الحذف النهائي من سلة المهملات محصور على حساب الأدمن فقط.';
 
 const R2_KEY_PREFIX = 'dc/';
-const MAX_UPLOAD_BYTES = 26_500_000; // ~25.2 MB
+const RECYCLE_BIN_PREFIX = 'dc/recycle-bin/';
+const MAX_UPLOAD_BYTES = 53_000_000; // ~50.5 MB (covers 50 MiB with margin)
 const MAX_JSON_BODY_BYTES = 65_536; // 64 KB
 const PRESIGN_UPLOAD_TTL_SECONDS = 600; // 10 minutes
 const PRESIGN_DOWNLOAD_TTL_SECONDS = 900; // 15 minutes
@@ -121,11 +133,22 @@ function cleanSecret(raw: string | undefined): string {
   return raw.trim().replace(/^["']|["']$/g, '').trim();
 }
 
+const R2_HEX_32_REGEX = /^[0-9a-fA-F]{32}$/;
+const R2_HEX_64_REGEX = /^[0-9a-fA-F]{64}$/;
+
 function getR2Credentials(env: WorkerEnv): R2Credentials | null {
+  let accessKeyId = cleanSecret(env.R2_ACCESS_KEY_ID);
+  let secretAccessKey = cleanSecret(env.R2_SECRET_ACCESS_KEY);
+
+  // Auto-normalize if the 32-char R2 Access Key ID and 64-char Secret Access Key were swapped
+  if (R2_HEX_64_REGEX.test(accessKeyId) && R2_HEX_32_REGEX.test(secretAccessKey)) {
+    [accessKeyId, secretAccessKey] = [secretAccessKey, accessKeyId];
+  }
+
   const creds: R2Credentials = {
     accountId: cleanSecret(env.R2_ACCOUNT_ID),
-    accessKeyId: cleanSecret(env.R2_ACCESS_KEY_ID),
-    secretAccessKey: cleanSecret(env.R2_SECRET_ACCESS_KEY),
+    accessKeyId,
+    secretAccessKey,
     bucketName: cleanSecret(env.R2_BUCKET_NAME)
   };
   if (
@@ -187,10 +210,50 @@ async function loadFirebaseJwks(forceRefresh = false): Promise<JSONWebKeySet> {
   return data;
 }
 
+interface VerifiedFirebaseUser {
+  uid: string;
+  email?: string;
+  emailVerified: boolean;
+  idToken: string;
+}
+
+interface FirestoreRestValue {
+  stringValue?: string;
+  booleanValue?: boolean;
+  nullValue?: null;
+  arrayValue?: {
+    values?: FirestoreRestValue[];
+  };
+  mapValue?: {
+    fields?: Record<string, FirestoreRestValue>;
+  };
+}
+
+type FirestoreFields = Record<string, FirestoreRestValue>;
+
+interface AuthorizedUserProfile {
+  displayName: string;
+  role: string;
+  status: string;
+  accessMode: string;
+  allProjects: boolean;
+  assignedProjects: string[];
+  reviewAllProjects: boolean;
+  reviewAssignedProjects: string[];
+  canAccessExecutedWorks: boolean;
+  allowedTabs: string[] | null;
+}
+
+interface DeleteAuthResult {
+  allowed: boolean;
+  isAdmin: boolean;
+  deletedByName: string;
+}
+
 async function verifyFirebaseAuth(
   request: Request,
   env: WorkerEnv
-): Promise<{ uid: string; email?: string } | Response> {
+): Promise<VerifiedFirebaseUser | Response> {
   const authHeader = request.headers.get('authorization') || '';
   if (!authHeader.startsWith('Bearer ')) {
     return jsonResponse({ error: 'يرجى تسجيل الدخول للوصول إلى خدمة التخزين السحابي.' }, 401);
@@ -237,11 +300,291 @@ async function verifyFirebaseAuth(
 
     return {
       uid,
-      email: typeof result.payload.email === 'string' ? result.payload.email : undefined
+      email: typeof result.payload.email === 'string' ? result.payload.email : undefined,
+      emailVerified: result.payload.email_verified === true,
+      idToken
     };
   } catch {
     return jsonResponse({ error: 'انتهت جلسة الدخول أو رمز المصادقة غير صالح.' }, 401);
   }
+}
+
+function readFsString(fields: FirestoreFields | undefined, key: string): string {
+  const val = fields?.[key];
+  return typeof val?.stringValue === 'string' ? val.stringValue : '';
+}
+
+function readFsBool(fields: FirestoreFields | undefined, key: string): boolean | undefined {
+  const val = fields?.[key];
+  return typeof val?.booleanValue === 'boolean' ? val.booleanValue : undefined;
+}
+
+function readFsStringArray(fields: FirestoreFields | undefined, key: string): string[] {
+  const values = fields?.[key]?.arrayValue?.values;
+  if (!Array.isArray(values)) return [];
+  const out: string[] = [];
+  for (const item of values) {
+    if (typeof item?.stringValue === 'string') {
+      out.push(item.stringValue);
+    }
+  }
+  return out;
+}
+
+function readFsMap(fields: FirestoreFields | undefined, key: string): FirestoreFields | undefined {
+  return fields?.[key]?.mapValue?.fields;
+}
+
+async function fetchFirestoreDocument(
+  env: WorkerEnv,
+  collectionName: string,
+  docId: string,
+  idToken: string
+): Promise<FirestoreFields | null> {
+  if (!SAFE_ID_REGEX.test(collectionName) || !SAFE_ID_REGEX.test(docId)) {
+    return null;
+  }
+
+  const projectId = cleanSecret(env.FIREBASE_PROJECT_ID) || DEFAULT_FIREBASE_PROJECT_ID;
+  const databaseId = cleanSecret(env.FIREBASE_DATABASE_ID) || DEFAULT_FIREBASE_DATABASE_ID;
+
+  const url =
+    `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}` +
+    `/databases/${encodeURIComponent(databaseId)}` +
+    `/documents/${encodeURIComponent(collectionName)}/${encodeURIComponent(docId)}`;
+
+  try {
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+        Accept: 'application/json'
+      }
+    });
+    if (!res.ok) {
+      return null;
+    }
+
+    const payload = (await res.json()) as { fields?: FirestoreFields };
+    if (!payload || typeof payload !== 'object' || !payload.fields) {
+      return null;
+    }
+    return payload.fields;
+  } catch {
+    return null;
+  }
+}
+
+function parseUserProfile(fields: FirestoreFields): AuthorizedUserProfile {
+  const allowedTabsVal = fields.allowedTabs;
+  const hasExplicitAllowedTabs =
+    Boolean(allowedTabsVal) && !('nullValue' in allowedTabsVal) && Boolean(allowedTabsVal?.arrayValue);
+
+  return {
+    displayName: readFsString(fields, 'displayName'),
+    role: readFsString(fields, 'role'),
+    status: readFsString(fields, 'status'),
+    accessMode: readFsString(fields, 'accessMode'),
+    allProjects: readFsBool(fields, 'allProjects') === true,
+    assignedProjects: readFsStringArray(fields, 'assignedProjects'),
+    reviewAllProjects: readFsBool(fields, 'reviewAllProjects') === true,
+    reviewAssignedProjects: readFsStringArray(fields, 'reviewAssignedProjects'),
+    canAccessExecutedWorks: readFsBool(fields, 'canAccessExecutedWorks') !== false,
+    allowedTabs: hasExplicitAllowedTabs ? readFsStringArray(fields, 'allowedTabs') : null
+  };
+}
+
+function userHasProjectAccess(user: AuthorizedUserProfile, projectId: string): boolean {
+  if (!projectId) return false;
+  return user.allProjects || user.assignedProjects.includes(projectId);
+}
+
+function userHasReviewProjectAccess(user: AuthorizedUserProfile, projectId: string): boolean {
+  if (!projectId) return false;
+  return user.reviewAllProjects || user.reviewAssignedProjects.includes(projectId);
+}
+
+function userHasExcelLogsTabAccess(user: AuthorizedUserProfile): boolean {
+  return user.allowedTabs === null || user.allowedTabs.includes('excel-logs');
+}
+
+function isReportOwner(auth: VerifiedFirebaseUser, reportFields: FirestoreFields): boolean {
+  const senderId = readFsString(reportFields, 'senderId');
+  return Boolean(senderId && senderId === auth.uid);
+}
+
+function isSuperAdminUser(auth: VerifiedFirebaseUser, env: WorkerEnv): boolean {
+  const superAdminEmail = (
+    cleanSecret(env.SUPER_ADMIN_EMAIL) || DEFAULT_SUPER_ADMIN_EMAIL
+  ).toLowerCase();
+  return Boolean(
+    auth.emailVerified && auth.email && auth.email.trim().toLowerCase() === superAdminEmail
+  );
+}
+
+async function authorizeAdminPermanentDelete(
+  auth: VerifiedFirebaseUser,
+  env: WorkerEnv
+): Promise<boolean> {
+  if (isSuperAdminUser(auth, env)) {
+    return true;
+  }
+
+  const userFields = await fetchFirestoreDocument(env, 'users', auth.uid, auth.idToken);
+  if (!userFields) {
+    return false;
+  }
+
+  const user = parseUserProfile(userFields);
+  return user.status !== 'disabled' && user.accessMode !== 'view' && user.role === 'admin';
+}
+
+async function authorizeR2ObjectDelete(
+  auth: VerifiedFirebaseUser,
+  key: string,
+  env: WorkerEnv
+): Promise<DeleteAuthResult> {
+  const fallbackName = auth.email || auth.uid;
+
+  // 1. Super Admin fast-path (mirrors isSuperAdmin() in firestore.rules)
+  if (isSuperAdminUser(auth, env)) {
+    const userFields = await fetchFirestoreDocument(env, 'users', auth.uid, auth.idToken);
+    const displayName = userFields ? readFsString(userFields, 'displayName') : '';
+    return {
+      allowed: true,
+      isAdmin: true,
+      deletedByName: displayName || fallbackName
+    };
+  }
+
+  // 2. Load caller's Firestore user profile using their verified ID token
+  const userFields = await fetchFirestoreDocument(env, 'users', auth.uid, auth.idToken);
+  if (!userFields) {
+    return { allowed: false, isAdmin: false, deletedByName: fallbackName };
+  }
+
+  const user = parseUserProfile(userFields);
+  const deletedByName = user.displayName || fallbackName;
+
+  // Disabled or read-only ("view") accounts can never delete files
+  if (user.status === 'disabled' || user.accessMode === 'view') {
+    return { allowed: false, isAdmin: false, deletedByName };
+  }
+
+  // Active Admin editors have full delete authorization
+  if (user.role === 'admin') {
+    return { allowed: true, isAdmin: true, deletedByName };
+  }
+
+  // 3. Non-admin active editors: enforce record-level edit/delete permissions per category
+  // Valid key format: dc/{category}/{scopeId}/{fileId}/{fileName}
+  const parts = key.split('/');
+  if (parts.length !== 5) {
+    return { allowed: false, isAdmin: false, deletedByName };
+  }
+  const [, category, scopeId, fileId] = parts;
+
+  let allowed = false;
+  switch (category) {
+    case 'deliverables': {
+      // Key layout: dc/deliverables/{projectId}/{deliverableId}/{fileName}
+      const docFields = await fetchFirestoreDocument(
+        env,
+        'siteDeliverables',
+        fileId,
+        auth.idToken
+      );
+      if (docFields) {
+        const docProjectId = readFsString(docFields, 'projectId');
+        const storedR2Key = readFsString(docFields, 'r2Key');
+        allowed =
+          (!docProjectId || docProjectId === scopeId) &&
+          (!storedR2Key || storedR2Key === key) &&
+          readFsString(docFields, 'senderId') === auth.uid;
+      }
+      break;
+    }
+
+    case 'expenses': {
+      // Key layout: dc/expenses/{expenseId}/{attachmentId}/{fileName}
+      const docFields = await fetchFirestoreDocument(env, 'expenses', scopeId, auth.idToken);
+      if (docFields) {
+        const isSettled = readFsBool(docFields, 'isSettled') === true;
+        const reviewStatus = readFsString(docFields, 'reviewStatus');
+        allowed =
+          readFsString(docFields, 'userId') === auth.uid &&
+          !isSettled &&
+          reviewStatus !== 'approved';
+      }
+      break;
+    }
+
+    case 'reports': {
+      // Key layout: dc/reports/{reportId}/{attachmentId}/{fileName}
+      const docFields = await fetchFirestoreDocument(env, 'reports', scopeId, auth.idToken);
+      if (docFields) {
+        const projectId = readFsString(docFields, 'projectId');
+        allowed = isReportOwner(auth, docFields) || userHasProjectAccess(user, projectId);
+      }
+      break;
+    }
+
+    case 'executed-works': {
+      // Key layout: dc/executed-works/{workId}/{attachmentId}/{fileName}
+      if (user.canAccessExecutedWorks) {
+        const docFields = await fetchFirestoreDocument(
+          env,
+          'executedWorks',
+          scopeId,
+          auth.idToken
+        );
+        if (docFields) {
+          const projectId = readFsString(docFields, 'projectId');
+          allowed =
+            userHasProjectAccess(user, projectId) &&
+            readFsString(docFields, 'authorId') === auth.uid &&
+            readFsString(docFields, 'reviewStatus') === 'pending';
+        }
+      }
+      break;
+    }
+
+    case 'project-reviews': {
+      // Key layout: dc/project-reviews/{reviewId}/{attachmentId}/{fileName}
+      const docFields = await fetchFirestoreDocument(env, 'projectReviews', scopeId, auth.idToken);
+      if (docFields) {
+        const projectId = readFsString(docFields, 'projectId');
+        allowed = userHasReviewProjectAccess(user, projectId);
+      }
+      break;
+    }
+
+    case 'excel-logs': {
+      // Key layout: dc/excel-logs/{projectId}/{fileId}/{fileName}
+      allowed = userHasExcelLogsTabAccess(user) && userHasProjectAccess(user, scopeId);
+      break;
+    }
+
+    case 'tasks': {
+      // Only Admin editors can delete task attachments, except an assignee replacing their own proof attachment
+      const docFields = await fetchFirestoreDocument(env, 'tasks', scopeId, auth.idToken);
+      if (docFields) {
+        const projectId = readFsString(docFields, 'projectId');
+        const assignedToUserId = readFsString(docFields, 'assignedToUserId');
+        const proofAttachment = readFsMap(docFields, 'proofAttachment');
+        allowed =
+          userHasProjectAccess(user, projectId) &&
+          (!assignedToUserId || assignedToUserId === auth.uid) &&
+          Boolean(proofAttachment && readFsString(proofAttachment, 'r2Key') === key);
+      }
+      break;
+    }
+
+    default:
+      allowed = false;
+  }
+
+  return { allowed, isAdmin: false, deletedByName };
 }
 
 async function parseJsonBody(request: Request): Promise<Record<string, unknown> | null> {
@@ -339,6 +682,25 @@ function isValidDcR2Key(key: unknown): key is string {
   return STRICT_DC_KEY_REGEX.test(key);
 }
 
+function isValidRecycleBinR2Key(key: unknown): key is string {
+  if (typeof key !== 'string') return false;
+  if (!key.startsWith(RECYCLE_BIN_PREFIX) || key.length > 540) return false;
+  if (key.includes('..') || key.includes('\\') || key.includes('\0')) return false;
+  const originalKey = key.slice(RECYCLE_BIN_PREFIX.length);
+  return isValidDcR2Key(originalKey);
+}
+
+function buildRecycleBinKey(originalKey: string): string {
+  return `${RECYCLE_BIN_PREFIX}${originalKey}`;
+}
+
+function encodeR2MetadataValue(value: string): string {
+  const cleaned = value.replace(/[\r\n]/g, ' ').trim();
+  if (!cleaned) return '';
+  // Percent-encode non-ASCII characters (e.g. Arabic display names) so R2/S3 HTTP headers remain valid ASCII
+  return encodeURIComponent(cleaned).slice(0, 256);
+}
+
 function buildDcObjectKey(
   category: string,
   scopeId: string,
@@ -405,7 +767,7 @@ async function handleStorageRequest(request: Request, env: WorkerEnv, url: URL):
 
     if (!Number.isFinite(fileSizeBytes) || fileSizeBytes < 1 || fileSizeBytes > MAX_UPLOAD_BYTES) {
       return jsonResponse(
-        { error: 'حجم الملف غير صالح أو يتجاوز الحد المسموح (25 ميجابايت).' },
+        { error: 'حجم الملف غير صالح أو يتجاوز الحد المسموح (50 ميجابايت).' },
         400
       );
     }
@@ -449,7 +811,7 @@ async function handleStorageRequest(request: Request, env: WorkerEnv, url: URL):
     const declaredLength = Number(request.headers.get('content-length') || '0');
     if (Number.isFinite(declaredLength) && declaredLength > MAX_UPLOAD_BYTES) {
       return jsonResponse(
-        { error: 'حجم الملف غير صالح أو يتجاوز الحد المسموح (25 ميجابايت).' },
+        { error: 'حجم الملف غير صالح أو يتجاوز الحد المسموح (50 ميجابايت).' },
         400
       );
     }
@@ -478,7 +840,7 @@ async function handleStorageRequest(request: Request, env: WorkerEnv, url: URL):
     const bodyBuffer = await request.arrayBuffer();
     if (bodyBuffer.byteLength < 1 || bodyBuffer.byteLength > MAX_UPLOAD_BYTES) {
       return jsonResponse(
-        { error: 'حجم الملف غير صالح أو يتجاوز الحد المسموح (25 ميجابايت).' },
+        { error: 'حجم الملف غير صالح أو يتجاوز الحد المسموح (50 ميجابايت).' },
         400
       );
     }
@@ -621,7 +983,7 @@ async function handleStorageRequest(request: Request, env: WorkerEnv, url: URL):
     }
   }
 
-  // 6. DELETE /api/storage/object
+  // 6. DELETE /api/storage/object (Soft-delete to dc/recycle-bin/{originalKey}; Admin-only explicit permanent delete)
   if (pathname === '/api/storage/object' && method === 'DELETE') {
     const creds = getR2Credentials(env);
     if (!creds && !env.R2_BUCKET) {
@@ -634,26 +996,149 @@ async function handleStorageRequest(request: Request, env: WorkerEnv, url: URL):
     }
 
     const key = body.key;
+    const isPermanent = body.permanent === true;
+
+    // A. Explicit Permanent Delete — Admin ONLY, strictly inside dc/recycle-bin/
+    if (isPermanent) {
+      const canPermanentlyDelete = await authorizeAdminPermanentDelete(authResult, env);
+      if (!canPermanentlyDelete) {
+        return jsonResponse({ error: FORBIDDEN_PERMANENT_DELETE_MESSAGE }, 403);
+      }
+
+      if (!isValidRecycleBinR2Key(key)) {
+        return jsonResponse(
+          { error: 'الحذف النهائي متاح فقط للملفات الموجودة داخل سلة المهملات (dc/recycle-bin/).' },
+          400
+        );
+      }
+
+      try {
+        if (env.R2_BUCKET) {
+          await env.R2_BUCKET.delete(key);
+        } else if (creds) {
+          const delRes = await r2SignedFetch({
+            creds,
+            method: 'DELETE',
+            key
+          });
+          if (!delRes.ok && delRes.status !== 404) {
+            return jsonResponse({ error: 'تعذر الحذف النهائي للملف من سلة المهملات.' }, 502);
+          }
+        }
+        return jsonResponse({ deleted: true, permanentlyDeleted: true, key });
+      } catch {
+        return jsonResponse({ error: 'تعذر الحذف النهائي للملف من سلة المهملات.' }, 500);
+      }
+    }
+
+    // B. Standard Delete — Never delete objects already inside dc/recycle-bin/
+    if (typeof key === 'string' && key.startsWith(RECYCLE_BIN_PREFIX)) {
+      return jsonResponse(
+        {
+          error:
+            'الملف موجود بالفعل داخل سلة المهملات ولا يمكن حذفه عبر مسار الحذف العادي. يتطلب الحذف النهائي صلاحية الأدمن وخيار الحذف النهائي الصريح.'
+        },
+        400
+      );
+    }
+
     if (!isValidDcR2Key(key)) {
       return jsonResponse({ error: 'مسار الملف غير صالح للحذف.' }, 400);
     }
 
+    const deleteAuth = await authorizeR2ObjectDelete(authResult, key, env);
+    if (!deleteAuth.allowed) {
+      return jsonResponse({ error: FORBIDDEN_DELETE_MESSAGE }, 403);
+    }
+
+    const recycleKey = buildRecycleBinKey(key);
+    const deletedAt = new Date().toISOString();
+    const recycleMetadata: Record<string, string> = {
+      'original-key': key,
+      'deleted-at': deletedAt,
+      'deleted-by-uid': authResult.uid,
+      'deleted-by-name': encodeR2MetadataValue(
+        deleteAuth.deletedByName || authResult.email || authResult.uid
+      )
+    };
+    if (authResult.email) {
+      recycleMetadata['deleted-by-email'] = encodeR2MetadataValue(authResult.email);
+    }
+
     try {
       if (env.R2_BUCKET) {
+        // 1. Fetch source object from R2
+        const existing = await env.R2_BUCKET.get(key);
+        if (!existing) {
+          return jsonResponse({
+            deleted: true,
+            movedToRecycleBin: false,
+            alreadyMissing: true,
+            key
+          });
+        }
+
+        // 2. Copy to dc/recycle-bin/{originalKey} with deletion metadata FIRST
+        await env.R2_BUCKET.put(recycleKey, existing.body, {
+          httpMetadata: existing.httpMetadata,
+          customMetadata: recycleMetadata
+        });
+
+        // 3. Delete original ONLY after copy succeeds
         await env.R2_BUCKET.delete(key);
       } else if (creds) {
+        const inferredContentType =
+          normalizeAndValidateMime(undefined, key) || 'application/octet-stream';
+
+        // 1. Server-side CopyObject inside R2 to dc/recycle-bin/{originalKey} FIRST
+        const copyRes = await r2SignedCopyObject({
+          creds,
+          sourceKey: key,
+          destinationKey: recycleKey,
+          contentType: inferredContentType,
+          metadata: recycleMetadata
+        });
+
+        if (copyRes.status === 404) {
+          return jsonResponse({
+            deleted: true,
+            movedToRecycleBin: false,
+            alreadyMissing: true,
+            key
+          });
+        }
+
+        const copyBody = await copyRes.text();
+        if (!copyRes.ok || copyBody.includes('<Error>')) {
+          return jsonResponse(
+            { error: 'تعذر نقل الملف إلى سلة المهملات في Cloudflare R2.' },
+            502
+          );
+        }
+
+        // 2. Delete original ONLY after copy succeeds
         const delRes = await r2SignedFetch({
           creds,
           method: 'DELETE',
           key
         });
         if (!delRes.ok && delRes.status !== 404) {
-          return jsonResponse({ error: 'تعذر حذف الملف من Cloudflare R2.' }, 502);
+          return jsonResponse(
+            { error: 'تم نسخ الملف إلى سلة المهملات لكن تعذر إزالة النسخة الأصلية.' },
+            502
+          );
         }
       }
-      return jsonResponse({ deleted: true, key });
+
+      return jsonResponse({
+        deleted: true,
+        movedToRecycleBin: true,
+        key,
+        recycleKey,
+        deletedAt
+      });
     } catch {
-      return jsonResponse({ error: 'تعذر حذف الملف من Cloudflare R2.' }, 500);
+      return jsonResponse({ error: 'تعذر نقل الملف إلى سلة المهملات في Cloudflare R2.' }, 500);
     }
   }
 

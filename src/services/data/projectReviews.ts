@@ -27,7 +27,7 @@ import {
   putCachedAttachmentBlob
 } from '../../utils/attachmentBlobCache';
 import { safeStorage, STORAGE_KEYS } from './shared';
-import { deleteR2Object, fetchR2FileBlob, uploadBlobToR2 } from '../r2Storage';
+import { deleteR2Object, fetchR2FileBlob, uploadBlobToR2, R2UploadProgressMeta } from '../r2Storage';
 
 export interface DefaultProjectReviewTemplateRow {
   defaultKey: string;
@@ -161,13 +161,14 @@ export async function deleteProjectReviewChunksByIds(
 export async function uploadProjectReviewReportToR2(
   reviewId: string,
   file: PreparedReportAttachment,
-  onProgress?: (percent: number) => void
+  onProgress?: (percent: number, meta?: R2UploadProgressMeta) => void,
+  signal?: AbortSignal
 ): Promise<{ r2Key: string; contentType: string }> {
   const fallbackMime = isExcelFileName(file.name)
     ? getExcelMimeType(file.name)
     : 'application/pdf';
   const resolvedMime = file.type || fallbackMime;
-  const blob = file.blob || base64ToBlob(file.base64, resolvedMime);
+  const blob = file.blob;
 
   const uploadRes = await uploadBlobToR2({
     category: 'project-reviews',
@@ -176,8 +177,9 @@ export async function uploadProjectReviewReportToR2(
     fileName: file.name,
     contentType: resolvedMime,
     data: blob,
-    onProgress: (_loaded, _total, pct) => {
-      onProgress?.(Math.min(92, Math.max(15, Math.round(15 + pct * 0.77))));
+    signal,
+    onProgress: (_loaded, _total, pct, meta) => {
+      onProgress?.(Math.min(95, Math.max(6, Math.round(6 + pct * 0.88))), meta);
     }
   });
 

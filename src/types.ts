@@ -430,6 +430,53 @@ export interface ActivityLogEntry {
   createdAt: string;
 }
 
+export interface ExcelLogSheetSummaryItem {
+  sheetIndex: number;
+  sheetName: string;
+  totalRows: number;
+  rawRows: number;
+  supersededRevisions: number;
+  approvedCount: number;
+  pendingCount: number;
+  rejectedCount: number;
+  otherCount: number;
+  approvalRate: number;
+  lastCode: string;
+  statusCounts: {
+    A: number;
+    B: number;
+    W: number;
+    C: number;
+    D: number;
+    H: number;
+    OTHER: number;
+  };
+}
+
+export interface ExcelLogAnalysisSummary {
+  sheetsCount: number;
+  sheetNames: string[];
+  totalRows: number;
+  totalRawRows: number;
+  totalSupersededRevisions: number;
+  approvedCount: number;
+  pendingCount: number;
+  rejectedCount: number;
+  otherCount: number;
+  approvalRate: number;
+  statusCounts: {
+    A: number;
+    B: number;
+    W: number;
+    C: number;
+    D: number;
+    H: number;
+    OTHER: number;
+  };
+  sheets: ExcelLogSheetSummaryItem[];
+  analyzedAt: string;
+}
+
 export interface SharedExcelLogFile {
   id: string;
   projectId: string;
@@ -445,6 +492,7 @@ export interface SharedExcelLogFile {
   sourceLabel?: string;
   sheetOverridesJson?: string;
   excludedSheetIndices?: number[];
+  analysisSummaryJson?: string;
   createdAt: string;
   updatedAt: string;
 }

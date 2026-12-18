@@ -438,7 +438,7 @@
     },
     "SharedExcelLogFile": {
       "title": "SharedExcelLogFile",
-      "description": "Cloud-synced Excel log workbook metadata uploaded in the admin-only logs tab.",
+      "description": "Cloud-synced project Excel log workbook metadata, R2 reference, and latest-revision analysis summary.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -455,6 +455,7 @@
         "sourceLabel": { "type": "string", "maxLength": 200 },
         "sheetOverridesJson": { "type": "string", "maxLength": 30000 },
         "excludedSheetIndices": { "type": "array" },
+        "analysisSummaryJson": { "type": "string", "maxLength": 50000 },
         "createdAt": { "type": "string", "maxLength": 64 },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },

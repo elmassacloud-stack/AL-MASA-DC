@@ -313,7 +313,7 @@ export const IssueReportForm: React.FC<Props> = ({
                   <span className="text-xs sm:text-sm font-bold text-blue-600 dark:text-blue-400">
                     التقط صورة بالكاميرا أو اختر من المعرض
                   </span>
-                  <p className="text-[11px] text-slate-400 mt-0.5">PNG, JPG حتى 5 ميجابايت</p>
+                  <p className="text-[11px] text-slate-400 mt-0.5">PNG, JPG — الحد الأقصى: 50.00 MB</p>
                 </div>
                 <input
                   type="file"

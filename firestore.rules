@@ -1040,7 +1040,7 @@ service cloud.firestore {
         && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 260
         && (!('fileFormat' in data) || data.fileFormat in ['pdf', 'excel', 'image', 'other'])
         && (!('mimeType' in data) || isAllowedUploadMimeType(data.mimeType))
-        && data.fileSizeBytes is int && data.fileSizeBytes >= 1 && data.fileSizeBytes <= 26500000
+        && data.fileSizeBytes is int && data.fileSizeBytes >= 1 && data.fileSizeBytes <= 53000000
         && data.chunkCount is int && data.chunkCount >= 0 && data.chunkCount <= 60
         && (!('storageMode' in data) || data.storageMode in ['firestore_chunks', 'r2'])
         && (!('r2Key' in data) || isValidR2Key(data.r2Key))
@@ -1145,12 +1145,12 @@ service cloud.firestore {
 
     function isValidSharedExcelLog(data) {
       return data.keys().hasAll(['id', 'projectId', 'projectName', 'fileName', 'fileSizeBytes', 'chunkCount', 'uploadedBy', 'uploaderName', 'uploaderRole', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'projectId', 'projectName', 'fileName', 'fileSizeBytes', 'chunkCount', 'storageMode', 'r2Key', 'uploadedBy', 'uploaderName', 'uploaderRole', 'sourceLabel', 'sheetOverridesJson', 'excludedSheetIndices', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'projectId', 'projectName', 'fileName', 'fileSizeBytes', 'chunkCount', 'storageMode', 'r2Key', 'uploadedBy', 'uploaderName', 'uploaderRole', 'sourceLabel', 'sheetOverridesJson', 'excludedSheetIndices', 'analysisSummaryJson', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && isValidId(data.projectId)
         && data.projectName is string && data.projectName.size() >= 1 && data.projectName.size() <= 200
         && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 260
-        && data.fileSizeBytes is int && data.fileSizeBytes >= 1 && data.fileSizeBytes <= 26500000
+        && data.fileSizeBytes is int && data.fileSizeBytes >= 1 && data.fileSizeBytes <= 53000000
         && data.chunkCount is int && data.chunkCount >= 0 && data.chunkCount <= 60
         && (!('storageMode' in data) || data.storageMode in ['firestore_chunks', 'r2'])
         && (!('r2Key' in data) || isValidR2Key(data.r2Key))
@@ -1164,6 +1164,7 @@ service cloud.firestore {
           && data.excludedSheetIndices.size() <= 200
           && (data.excludedSheetIndices.size() == 0 || data.excludedSheetIndices[0] is int)
         ))
+        && (!('analysisSummaryJson' in data) || data.analysisSummaryJson == null || (data.analysisSummaryJson is string && data.analysisSummaryJson.size() <= 50000))
         && data.createdAt is string && data.createdAt.size() <= 64
         && data.updatedAt is string && data.updatedAt.size() <= 64;
     }
@@ -1465,44 +1466,107 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Cloud-Synced Excel Logs (Admin-readable, Admin-editor writable)
+    function userDataHasExcelLogsTabAccess(u) {
+      return userDataIsAdmin(u) || (
+        userDataIsActive(u) &&
+        (!('allowedTabs' in u) || u.allowedTabs == null || 'excel-logs' in u.allowedTabs)
+      );
+    }
+
+    function userDataCanReadExcelLog(u, logData) {
+      return userDataIsAdmin(u) || (
+        userDataHasExcelLogsTabAccess(u) &&
+        logData != null &&
+        'projectId' in logData &&
+        userDataHasProjectAccess(u, logData.projectId)
+      );
+    }
+
+    function canReadExcelLog(logData) {
+      return isSuperAdmin() || (userDocExists() && userDataCanReadExcelLog(currentUserData(), logData));
+    }
+
+    function userDataCanWriteExcelLog(u, projectId) {
+      return userDataIsAdminEditor(u) || (
+        userDataCanEdit(u) &&
+        userDataHasExcelLogsTabAccess(u) &&
+        userDataHasProjectAccess(u, projectId)
+      );
+    }
+
+    function canWriteExcelLog(projectId) {
+      return isSuperAdmin() || (userDocExists() && userDataCanWriteExcelLog(currentUserData(), projectId));
+    }
+
+    // Cloud-Synced Project Excel Logs (Admins & authorized project users with excel-logs tab)
     match /excelLogs/{logId} {
-      allow get: if isValidId(logId) && isAdmin();
-      allow list: if isAdmin();
+      allow get: if isValidId(logId) && canReadExcelLog(existing());
+      allow list: if canReadExcelLog(resource.data);
       allow create: if isValidId(logId)
         && isSignedIn()
         && incoming().id == logId
         && incoming().uploadedBy == request.auth.uid
-        && incoming().uploaderRole == 'admin'
         && isValidSharedExcelLog(incoming())
-        && isAdminEditor();
+        && canWriteExcelLog(incoming().projectId);
       allow update: if isValidId(logId)
+        && isSignedIn()
         && isValidSharedExcelLog(incoming())
         && incoming().id == existing().id
         && incoming().projectId == existing().projectId
-        && incoming().fileName == existing().fileName
-        && incoming().fileSizeBytes == existing().fileSizeBytes
-        && incoming().chunkCount == existing().chunkCount
-        && incoming().uploadedBy == existing().uploadedBy
         && incoming().createdAt == existing().createdAt
-        && incoming().diff(existing()).affectedKeys().hasOnly(['sheetOverridesJson', 'excludedSheetIndices', 'updatedAt'])
-        && isAdminEditor();
-      allow delete: if isValidId(logId) && isAdminEditor();
+        && canWriteExcelLog(existing().projectId)
+        && (
+          (
+            incoming().fileName == existing().fileName
+            && incoming().fileSizeBytes == existing().fileSizeBytes
+            && incoming().chunkCount == existing().chunkCount
+            && incoming().uploadedBy == existing().uploadedBy
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'sheetOverridesJson',
+              'excludedSheetIndices',
+              'analysisSummaryJson',
+              'updatedAt'
+            ])
+          )
+          || (
+            incoming().uploadedBy == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'projectName',
+              'fileName',
+              'fileSizeBytes',
+              'chunkCount',
+              'storageMode',
+              'r2Key',
+              'uploadedBy',
+              'uploaderName',
+              'uploaderRole',
+              'sourceLabel',
+              'sheetOverridesJson',
+              'excludedSheetIndices',
+              'analysisSummaryJson',
+              'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(logId) && canWriteExcelLog(existing().projectId);
 
       match /chunks/{chunkId} {
         allow get: if isValidId(logId)
           && isValidId(chunkId)
-          && isAdmin();
+          && exists(/databases/$(database)/documents/excelLogs/$(logId))
+          && canReadExcelLog(get(/databases/$(database)/documents/excelLogs/$(logId)).data);
         allow list: if isValidId(logId)
-          && isAdmin();
+          && exists(/databases/$(database)/documents/excelLogs/$(logId))
+          && canReadExcelLog(get(/databases/$(database)/documents/excelLogs/$(logId)).data);
         allow create: if isValidId(logId)
           && isValidId(chunkId)
           && isValidSharedExcelLogChunk(incoming())
           && exists(/databases/$(database)/documents/excelLogs/$(logId))
-          && isAdminEditor();
+          && canWriteExcelLog(get(/databases/$(database)/documents/excelLogs/$(logId)).data.projectId);
         allow delete: if isValidId(logId)
           && isValidId(chunkId)
-          && isAdminEditor();
+          && exists(/databases/$(database)/documents/excelLogs/$(logId))
+          && canWriteExcelLog(get(/databases/$(database)/documents/excelLogs/$(logId)).data.projectId);
       }
     }
 

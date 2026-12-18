@@ -14,6 +14,8 @@ export interface StoredProjectExcelFile {
   uploadedBy?: string;
   uploaderName?: string;
   isCloudSynced?: boolean;
+  updatedAtIso?: string;
+  r2Key?: string;
 }
 
 const DB_NAME = 'elmassa_excel_logs_store_v1';

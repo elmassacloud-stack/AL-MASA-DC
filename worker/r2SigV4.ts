@@ -25,8 +25,7 @@ export function validateR2Credentials(creds: R2Credentials): boolean {
   return (
     ACCOUNT_ID_REGEX.test(creds.accountId) &&
     BUCKET_NAME_REGEX.test(creds.bucketName) &&
-    creds.accessKeyId.length >= 8 &&
-    creds.accessKeyId.length <= 256 &&
+    creds.accessKeyId.length === 32 &&
     creds.secretAccessKey.length >= 16 &&
     creds.secretAccessKey.length <= 512
   );
@@ -336,5 +335,117 @@ export async function r2SignedFetch(params: {
     method,
     headers: fetchHeaders,
     body: requestBody
+  });
+}
+
+function sanitizeMetaKey(rawKey: string): string {
+  return rawKey
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, '')
+    .slice(0, 64);
+}
+
+function sanitizeAsciiHeaderValue(rawValue: string): string {
+  // Keep only safe printable ASCII (0x20-0x7E) and strip CR/LF to prevent header injection
+  return rawValue
+    .replace(/[\r\n]/g, ' ')
+    .replace(/[^\x20-\x7E]/g, '')
+    .trim()
+    .slice(0, 256);
+}
+
+/**
+ * Executes a server-side S3 CopyObject request inside Cloudflare R2 using SigV4,
+ * attaching custom metadata (`x-amz-meta-*`) via `x-amz-metadata-directive: REPLACE`.
+ */
+export async function r2SignedCopyObject(params: {
+  creds: R2Credentials;
+  sourceKey: string;
+  destinationKey: string;
+  contentType?: string;
+  metadata?: Record<string, string>;
+  now?: Date;
+}): Promise<Response> {
+  const { creds, sourceKey, destinationKey, contentType, metadata } = params;
+  const host = getR2Host(creds.accountId);
+  const canonicalUri = encodeCanonicalPath(creds.bucketName, destinationKey);
+  const copySource = encodeCanonicalPath(creds.bucketName, sourceKey);
+  const { amzDate, dateStamp } = formatAmzDate(params.now ?? new Date());
+  const credentialScope = `${dateStamp}/${R2_REGION}/${R2_SERVICE}/aws4_request`;
+
+  const headersToSign: Record<string, string> = {
+    host,
+    'x-amz-content-sha256': EMPTY_PAYLOAD_SHA256,
+    'x-amz-copy-source': copySource,
+    'x-amz-date': amzDate,
+    'x-amz-metadata-directive': 'REPLACE'
+  };
+
+  if (contentType) {
+    const safeContentType = sanitizeAsciiHeaderValue(contentType);
+    if (safeContentType) {
+      headersToSign['content-type'] = safeContentType;
+    }
+  }
+
+  const normalizedMetaEntries: Array<[string, string]> = [];
+  if (metadata) {
+    for (const [rawKey, rawVal] of Object.entries(metadata)) {
+      const cleanKey = sanitizeMetaKey(rawKey);
+      const cleanVal = sanitizeAsciiHeaderValue(rawVal);
+      if (cleanKey && cleanVal) {
+        const headerName = `x-amz-meta-${cleanKey}`;
+        headersToSign[headerName] = cleanVal;
+        normalizedMetaEntries.push([headerName, cleanVal]);
+      }
+    }
+  }
+
+  const { canonicalHeaders, signedHeaders } = buildCanonicalHeaders(headersToSign);
+  const canonicalRequest = [
+    'PUT',
+    canonicalUri,
+    '',
+    canonicalHeaders,
+    signedHeaders,
+    EMPTY_PAYLOAD_SHA256
+  ].join('\n');
+
+  const stringToSign = [
+    'AWS4-HMAC-SHA256',
+    amzDate,
+    credentialScope,
+    await sha256Hex(canonicalRequest)
+  ].join('\n');
+
+  const signingKey = await deriveSigningKey(
+    creds.secretAccessKey,
+    dateStamp,
+    R2_REGION,
+    R2_SERVICE
+  );
+  const signature = toHex(await hmacSha256(signingKey, stringToSign));
+
+  const authorization =
+    `AWS4-HMAC-SHA256 Credential=${creds.accessKeyId}/${credentialScope}, ` +
+    `SignedHeaders=${signedHeaders}, Signature=${signature}`;
+
+  const fetchHeaders = new Headers();
+  fetchHeaders.set('Authorization', authorization);
+  fetchHeaders.set('x-amz-date', amzDate);
+  fetchHeaders.set('x-amz-content-sha256', EMPTY_PAYLOAD_SHA256);
+  fetchHeaders.set('x-amz-copy-source', copySource);
+  fetchHeaders.set('x-amz-metadata-directive', 'REPLACE');
+  if (headersToSign['content-type']) {
+    fetchHeaders.set('Content-Type', headersToSign['content-type']);
+  }
+  for (const [headerName, headerVal] of normalizedMetaEntries) {
+    fetchHeaders.set(headerName, headerVal);
+  }
+
+  return fetch(`https://${host}${canonicalUri}`, {
+    method: 'PUT',
+    headers: fetchHeaders
   });
 }

@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Wallet,
   Plus,
@@ -31,6 +31,7 @@ import {
   UserProfile
 } from '../../types';
 import { dataService } from '../../services/dataService';
+import { isR2UploadAbortedError, R2UploadProgressMeta } from '../../services/r2Storage';
 import { getTodayDateStr } from '../../seedData';
 import { canUserEdit } from '../../utils/accessControl';
 import {
@@ -40,6 +41,7 @@ import {
   PreparedReportAttachment
 } from '../../utils/pdfUtils';
 import { GlassKpiStage, GlassKpiCard } from './GlassKpiCards';
+import { UploadProgressCard } from './UploadProgressCard';
 
 interface MyExpensesViewProps {
   currentUser: UserProfile;
@@ -92,9 +94,11 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
   const [isPreparingFile, setIsPreparingFile] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [uploadPercent, setUploadPercent] = useState<number>(0);
+  const [uploadMeta, setUploadMeta] = useState<R2UploadProgressMeta | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const createAbortRef = useRef<AbortController | null>(null);
 
   // Filters state
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -121,8 +125,18 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
   const [editRemoveReceipt, setEditRemoveReceipt] = useState<boolean>(false);
   const [isPreparingEditFile, setIsPreparingEditFile] = useState<boolean>(false);
   const [isSavingEdit, setIsSavingEdit] = useState<boolean>(false);
+  const [editUploadPercent, setEditUploadPercent] = useState<number>(0);
+  const [editUploadMeta, setEditUploadMeta] = useState<R2UploadProgressMeta | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
   const editFileInputRef = useRef<HTMLInputElement | null>(null);
+  const editAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      createAbortRef.current?.abort();
+      editAbortRef.current?.abort();
+    };
+  }, []);
 
   // Receipt preview modal state
   const [previewState, setPreviewState] = useState<{
@@ -284,8 +298,16 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
       return;
     }
 
+    const abortController = new AbortController();
+    createAbortRef.current = abortController;
+
     setIsSubmitting(true);
-    setUploadPercent(0);
+    setUploadPercent(preparedReceipt ? 5 : 0);
+    setUploadMeta(
+      preparedReceipt
+        ? { loadedBytes: 0, totalBytes: preparedReceipt.size, percent: 5 }
+        : null
+    );
     try {
       await dataService.addPersonalExpense(
         {
@@ -294,7 +316,11 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
           amount: parsedAmount,
           receiptFile: preparedReceipt
         },
-        (pct) => setUploadPercent(pct)
+        (pct, meta) => {
+          setUploadPercent(pct);
+          if (meta) setUploadMeta(meta);
+        },
+        abortController.signal
       );
       setDescription('');
       setAmountInput('');
@@ -303,10 +329,16 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
       setFormSuccess('تم تسجيل المصروف بنجاح وإرساله للمراجعة.');
       window.setTimeout(() => setFormSuccess(null), 3500);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'تعذر حفظ المصروف.');
+      if (isR2UploadAbortedError(err)) {
+        setFormError('تم إلغاء رفع الملف.');
+      } else {
+        setFormError(err instanceof Error ? err.message : 'تعذر حفظ المصروف.');
+      }
     } finally {
+      createAbortRef.current = null;
       setIsSubmitting(false);
       setUploadPercent(0);
+      setUploadMeta(null);
     }
   };
 
@@ -335,20 +367,44 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
       return;
     }
 
+    const abortController = new AbortController();
+    editAbortRef.current = abortController;
+
     setIsSavingEdit(true);
+    setEditUploadPercent(editNewReceipt ? 5 : 0);
+    setEditUploadMeta(
+      editNewReceipt
+        ? { loadedBytes: 0, totalBytes: editNewReceipt.size, percent: 5 }
+        : null
+    );
     try {
-      await dataService.updatePersonalExpense(editingExpense.id, {
-        expenseDate: editDate || editingExpense.expenseDate,
-        description: editDescription.trim(),
-        amount: parsedAmount,
-        newReceiptFile: editNewReceipt,
-        removeReceipt: editRemoveReceipt
-      });
+      await dataService.updatePersonalExpense(
+        editingExpense.id,
+        {
+          expenseDate: editDate || editingExpense.expenseDate,
+          description: editDescription.trim(),
+          amount: parsedAmount,
+          newReceiptFile: editNewReceipt,
+          removeReceipt: editRemoveReceipt
+        },
+        (pct, meta) => {
+          setEditUploadPercent(pct);
+          if (meta) setEditUploadMeta(meta);
+        },
+        abortController.signal
+      );
       setEditingExpense(null);
     } catch (err) {
-      setEditError(err instanceof Error ? err.message : 'تعذر حفظ التعديلات.');
+      if (isR2UploadAbortedError(err)) {
+        setEditError('تم إلغاء رفع الملف.');
+      } else {
+        setEditError(err instanceof Error ? err.message : 'تعذر حفظ التعديلات.');
+      }
     } finally {
+      editAbortRef.current = null;
       setIsSavingEdit(false);
+      setEditUploadPercent(0);
+      setEditUploadMeta(null);
     }
   };
 
@@ -693,7 +749,7 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
             {/* Receipt Attachment */}
             <div className="lg:col-span-2">
               <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
-                الفاتورة (اختياري)
+                الفاتورة (اختياري · الحد الأقصى: 50.00 MB)
               </label>
               <input
                 ref={fileInputRef}
@@ -769,6 +825,24 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
               </button>
             </div>
           </div>
+
+          {isSubmitting && preparedReceipt && (uploadPercent > 0 || uploadMeta) && (
+            <UploadProgressCard
+              compact
+              label={
+                uploadPercent >= 95
+                  ? 'جاري حفظ المصروف...'
+                  : `جاري رفع الفاتورة: ${preparedReceipt.name}`
+              }
+              percent={uploadPercent}
+              uploadedBytes={uploadMeta?.loadedBytes}
+              totalBytes={uploadMeta?.totalBytes ?? preparedReceipt.size}
+              bytesPerSecond={uploadMeta?.bytesPerSecond}
+              etaSeconds={uploadMeta?.etaSeconds}
+              canCancel={uploadPercent < 95}
+              onCancel={() => createAbortRef.current?.abort()}
+            />
+          )}
         </form>
       )}
 
@@ -1426,7 +1500,7 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  مرفق الفاتورة
+                  مرفق الفاتورة (الحد الأقصى: 50.00 MB)
                 </label>
                 <input
                   ref={editFileInputRef}
@@ -1495,11 +1569,30 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
                 )}
               </div>
 
+              {isSavingEdit && editNewReceipt && (editUploadPercent > 0 || editUploadMeta) && (
+                <UploadProgressCard
+                  compact
+                  label={
+                    editUploadPercent >= 95
+                      ? 'جاري حفظ التعديلات...'
+                      : `جاري رفع الفاتورة: ${editNewReceipt.name}`
+                  }
+                  percent={editUploadPercent}
+                  uploadedBytes={editUploadMeta?.loadedBytes}
+                  totalBytes={editUploadMeta?.totalBytes ?? editNewReceipt.size}
+                  bytesPerSecond={editUploadMeta?.bytesPerSecond}
+                  etaSeconds={editUploadMeta?.etaSeconds}
+                  canCancel={editUploadPercent < 95}
+                  onCancel={() => editAbortRef.current?.abort()}
+                />
+              )}
+
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
+                  disabled={isSavingEdit}
                   onClick={() => setEditingExpense(null)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-xs font-bold cursor-pointer"
+                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-xs font-bold cursor-pointer disabled:opacity-50"
                 >
                   إلغاء
                 </button>
@@ -1509,7 +1602,11 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
                   className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   {isSavingEdit && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>حفظ التعديلات</span>
+                  <span>
+                    {isSavingEdit && editUploadPercent > 0
+                      ? `جاري الرفع (${editUploadPercent}%)`
+                      : 'حفظ التعديلات'}
+                  </span>
                 </button>
               </div>
             </form>

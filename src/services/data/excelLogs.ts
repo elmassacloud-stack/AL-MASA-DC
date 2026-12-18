@@ -3,11 +3,19 @@ import {
   deleteDoc,
   doc,
   getDocs,
+  limit,
+  query,
   setDoc,
   updateDoc,
+  where,
   writeBatch
 } from 'firebase/firestore';
-import { SharedExcelLogChunk, SharedExcelLogFile, UserProfile, UserRole } from '../../types';
+import {
+  SharedExcelLogChunk,
+  SharedExcelLogFile,
+  UserProfile,
+  UserRole
+} from '../../types';
 import { isSuperAdminEmail, MAX_PDF_FILE_SIZE_BYTES } from '../../config';
 import {
   assertFirestoreWriteAvailable,
@@ -19,17 +27,31 @@ import {
   markFirestoreQuotaExhausted,
   OperationType
 } from '../firebase';
+import { base64ToArrayBuffer, getExcelMimeType } from '../../utils/pdfUtils';
 import {
-  base64ToArrayBuffer,
-  getExcelMimeType
-} from '../../utils/pdfUtils';
-import { safeStorage, STORAGE_KEYS, stripUndefined } from './shared';
+  canAccessProject,
+  canAccessTab,
+  canUserEdit,
+  hasAllProjectsAccess
+} from '../../utils/accessControl';
+import {
+  chunkArray,
+  normalizeAssignedProjectsList,
+  safeStorage,
+  STORAGE_KEYS,
+  stripUndefined
+} from './shared';
 import {
   deleteCachedAttachmentBlobsByPrefix,
   getCachedAttachmentBlob,
   putCachedAttachmentBlob
 } from '../../utils/attachmentBlobCache';
-import { deleteR2Object, fetchR2FileBlob, uploadBlobToR2 } from '../r2Storage';
+import {
+  deleteR2Object,
+  fetchR2FileBlob,
+  R2UploadProgressMeta,
+  uploadBlobToR2
+} from '../r2Storage';
 
 export interface ExcelLogsDomainContext {
   getCurrentUser: () => UserProfile | null;
@@ -50,6 +72,39 @@ export function isExcelLogLoadingPausedForProject(info: {
   );
 }
 
+function canUserWriteExcelLogForProject(
+  activeUser: UserProfile | null,
+  projectId: string
+): boolean {
+  const fbEmail = auth.currentUser?.email || activeUser?.email;
+  if (isSuperAdminEmail(fbEmail)) return true;
+  if (!activeUser || activeUser.status === 'disabled') return false;
+  if (!canUserEdit(activeUser)) return false;
+  if (activeUser.role === 'admin') return true;
+  return canAccessTab(activeUser, 'excel-logs') && canAccessProject(activeUser, projectId);
+}
+
+function clampAnalysisSummaryJson(raw?: string): string | undefined {
+  if (!raw || typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.length <= 49500) return trimmed;
+  try {
+    const parsed = JSON.parse(trimmed) as { sheets?: unknown[] } & Record<string, unknown>;
+    if (Array.isArray(parsed.sheets)) {
+      const compact = { ...parsed, sheets: parsed.sheets.slice(0, 60) };
+      const serialized = JSON.stringify(compact);
+      if (serialized.length <= 49500) return serialized;
+      const minimal = { ...parsed, sheets: [] };
+      const minimalStr = JSON.stringify(minimal);
+      if (minimalStr.length <= 49500) return minimalStr;
+    }
+  } catch {
+    // ignore malformed JSON
+  }
+  return undefined;
+}
+
 export function getSharedExcelLogs(): SharedExcelLogFile[] {
   try {
     const raw = safeStorage.getItem(STORAGE_KEYS.EXCEL_LOGS);
@@ -61,6 +116,64 @@ export function getSharedExcelLogs(): SharedExcelLogFile[] {
   }
 }
 
+export async function fetchSharedExcelLogsFromFirestore(
+  ctx: ExcelLogsDomainContext
+): Promise<SharedExcelLogFile[]> {
+  const activeUser = ctx.getCurrentUser();
+  if (!activeUser || !auth.currentUser) {
+    return getSharedExcelLogs();
+  }
+  if (isFirestoreQuotaExhausted()) {
+    return getSharedExcelLogs();
+  }
+
+  const isAdminActor =
+    activeUser.role === 'admin' || isSuperAdminEmail(auth.currentUser.email || activeUser.email);
+  if (!isAdminActor && !canAccessTab(activeUser, 'excel-logs')) {
+    return [];
+  }
+
+  const allProjAccess = hasAllProjectsAccess(activeUser);
+  const assigned = normalizeAssignedProjectsList(activeUser.assignedProjects);
+  const docs: SharedExcelLogFile[] = [];
+
+  try {
+    if (allProjAccess) {
+      const snap = await getDocs(query(collection(db, 'excelLogs'), limit(200)));
+      snap.docs.forEach((d) => {
+        docs.push({ ...(d.data() as SharedExcelLogFile), id: d.id });
+      });
+    } else if (assigned.length > 0) {
+      const batches = chunkArray(assigned, 30);
+      for (const batchIds of batches) {
+        const snap = await getDocs(
+          query(collection(db, 'excelLogs'), where('projectId', 'in', batchIds), limit(200))
+        );
+        snap.docs.forEach((d) => {
+          docs.push({ ...(d.data() as SharedExcelLogFile), id: d.id });
+        });
+      }
+    }
+  } catch (error) {
+    const code = getFirestoreErrorCode(error);
+    if (code === 'resource-exhausted') {
+      markFirestoreQuotaExhausted();
+      return getSharedExcelLogs();
+    }
+    if (code === 'permission-denied') {
+      return getSharedExcelLogs();
+    }
+    handleFirestoreError(error, OperationType.LIST, 'excelLogs');
+  }
+
+  docs.sort((a, b) =>
+    (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || '')
+  );
+  safeStorage.setJson(STORAGE_KEYS.EXCEL_LOGS, docs);
+  ctx.notify();
+  return docs;
+}
+
 export async function uploadSharedExcelLog(
   payload: {
     id: string;
@@ -68,7 +181,14 @@ export async function uploadSharedExcelLog(
     projectName: string;
     fileName: string;
     buffer: ArrayBuffer;
+    file?: File;
     sourceLabel?: string;
+    analysisSummaryJson?: string;
+    sheetOverridesJson?: string;
+    excludedSheetIndices?: number[];
+    replaceLogId?: string;
+    onProgress?: (progress: R2UploadProgressMeta) => void;
+    signal?: AbortSignal;
   },
   ctx: ExcelLogsDomainContext
 ): Promise<SharedExcelLogFile> {
@@ -88,25 +208,28 @@ export async function uploadSharedExcelLog(
     throw new Error('يجب تسجيل الدخول أولاً لرفع وحفظ شيتات اللوج سحابياً.');
   }
 
-  const totalBytes = payload.buffer.byteLength;
+  const totalBytes = payload.file ? payload.file.size : payload.buffer.byteLength;
   if (totalBytes <= 0 || totalBytes > MAX_PDF_FILE_SIZE_BYTES) {
-    throw new Error('حجم ملف Excel يتجاوز الحد الأقصى المسموح للمزامنة السحابية (25 ميجابايت).');
+    throw new Error('حجم ملف Excel يتجاوز الحد الأقصى المسموح للمزامنة السحابية (50 ميجابايت).');
   }
 
   const activeUser = ctx.getCurrentUser();
-  const isAdminActor =
-    activeUser?.role === 'admin' || isSuperAdminEmail(firebaseUser.email || activeUser?.email);
-  if (!isAdminActor) {
-    throw new Error('تبويب اللوج متاح للأدمن فقط.');
-  }
-  const uploaderRole: UserRole = 'admin';
-  const nowIso = new Date().toISOString();
-
-  const safeId = payload.id
+  const safeProjectId = payload.projectId
     .trim()
     .replace(/[^a-zA-Z0-9_-]/g, '_')
     .slice(0, 128);
-  const safeProjectId = payload.projectId
+
+  if (!canUserWriteExcelLogForProject(activeUser, safeProjectId)) {
+    throw new Error('ليس لديك صلاحية رفع أو تحديث شيت اللوج لهذا المشروع.');
+  }
+
+  const isAdminActor =
+    activeUser?.role === 'admin' || isSuperAdminEmail(firebaseUser.email || activeUser?.email);
+  const uploaderRole: UserRole = isAdminActor ? 'admin' : 'site';
+  const nowIso = new Date().toISOString();
+
+  const targetIdRaw = payload.replaceLogId || payload.id;
+  const safeId = targetIdRaw
     .trim()
     .replace(/[^a-zA-Z0-9_-]/g, '_')
     .slice(0, 128);
@@ -122,8 +245,29 @@ export async function uploadSharedExcelLog(
     fileId: `${safeId}-${Date.now().toString(36)}`,
     fileName: resolvedFileName,
     contentType: excelMime,
-    data: payload.buffer
+    data: payload.file || payload.buffer,
+    onProgress: payload.onProgress
+      ? (loadedBytes, total, percent, meta) => {
+          payload.onProgress?.(
+            meta || {
+              loadedBytes,
+              totalBytes: total,
+              percent
+            }
+          );
+        }
+      : undefined,
+    signal: payload.signal
   });
+
+  const safeOverridesJson =
+    payload.sheetOverridesJson && payload.sheetOverridesJson.length <= 30000
+      ? payload.sheetOverridesJson
+      : undefined;
+  const safeExcluded = Array.isArray(payload.excludedSheetIndices)
+    ? payload.excludedSheetIndices.filter((n) => Number.isInteger(n) && n >= 0).slice(0, 200)
+    : [];
+  const safeAnalysisSummaryJson = clampAnalysisSummaryJson(payload.analysisSummaryJson);
 
   const record: SharedExcelLogFile = stripUndefined({
     id: safeId,
@@ -141,7 +285,10 @@ export async function uploadSharedExcelLog(
         .slice(0, 150) || 'مستخدم',
     uploaderRole,
     sourceLabel: payload.sourceLabel ? payload.sourceLabel.trim().slice(0, 200) : undefined,
-    createdAt: nowIso,
+    sheetOverridesJson: safeOverridesJson ?? '{}',
+    excludedSheetIndices: safeExcluded,
+    analysisSummaryJson: safeAnalysisSummaryJson,
+    createdAt: previousRecord?.createdAt || nowIso,
     updatedAt: nowIso
   });
 
@@ -149,15 +296,41 @@ export async function uploadSharedExcelLog(
     await setDoc(doc(db, 'excelLogs', safeId), record);
   } catch (error) {
     await deleteR2Object(uploadRes.key).catch(() => false);
-    handleFirestoreError(error, OperationType.CREATE, `excelLogs/${safeId}`);
+    handleFirestoreError(
+      error,
+      previousRecord ? OperationType.UPDATE : OperationType.CREATE,
+      `excelLogs/${safeId}`
+    );
   }
 
-  // Clean up previous R2 object if overwriting the same log ID with a new key
+  // Clean up previous R2 object if replacing an existing log with a new R2 key
   if (previousRecord?.r2Key && previousRecord.r2Key !== uploadRes.key) {
-    void deleteR2Object(previousRecord.r2Key);
+    void deleteR2Object(previousRecord.r2Key).catch(() => false);
+  }
+
+  // Clean up legacy Firestore chunks if replacing an older chunked log
+  if (previousRecord && previousRecord.chunkCount > 0) {
+    void (async () => {
+      try {
+        const snap = await getDocs(collection(db, 'excelLogs', safeId, 'chunks'));
+        const chunkIds = snap.docs.map((d) => d.id);
+        for (let i = 0; i < chunkIds.length; i += 400) {
+          const batch = writeBatch(db);
+          chunkIds.slice(i, i + 400).forEach((chunkId) => {
+            batch.delete(doc(db, 'excelLogs', safeId, 'chunks', chunkId));
+          });
+          await batch.commit();
+        }
+      } catch {
+        // non-fatal legacy cleanup
+      }
+    })();
   }
 
   const nextList = [record, ...existingLogs.filter((item) => item.id !== record.id)];
+  nextList.sort((a, b) =>
+    (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || '')
+  );
   safeStorage.setJson(STORAGE_KEYS.EXCEL_LOGS, nextList);
 
   const cacheKey = `excellog-${record.id}-${record.updatedAt || record.createdAt}`;
@@ -221,20 +394,33 @@ export async function fetchSharedExcelLogBuffer(log: SharedExcelLogFile): Promis
   return buffer;
 }
 
+export async function downloadSharedExcelLogFile(log: SharedExcelLogFile): Promise<void> {
+  const buffer = await fetchSharedExcelLogBuffer(log);
+  const excelMime = getExcelMimeType(log.fileName || 'log.xlsx');
+  const blob = new Blob([buffer], { type: excelMime });
+  const objectUrl = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = objectUrl;
+  a.download = log.fileName || 'log.xlsx';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);
+}
+
 export async function updateSharedExcelLogMeta(
   logId: string,
   sheetOverrides: Record<number, unknown>,
   excludedSheetIndices: number[],
-  ctx: ExcelLogsDomainContext
+  ctx: ExcelLogsDomainContext,
+  analysisSummaryJson?: string
 ): Promise<boolean> {
   const logs = getSharedExcelLogs();
   const target = logs.find((item) => item.id === logId);
   if (!target) return false;
 
   const activeUser = ctx.getCurrentUser();
-  const isAdminActor =
-    activeUser?.role === 'admin' || isSuperAdminEmail(auth.currentUser?.email || activeUser?.email);
-  if (!isAdminActor) {
+  if (!canUserWriteExcelLogForProject(activeUser, target.projectId)) {
     return false;
   }
 
@@ -243,18 +429,24 @@ export async function updateSharedExcelLogMeta(
   const safeExcluded = (excludedSheetIndices || [])
     .filter((n) => Number.isInteger(n) && n >= 0)
     .slice(0, 200);
+  const safeAnalysisSummaryJson = clampAnalysisSummaryJson(analysisSummaryJson);
   const updatedAt = new Date().toISOString();
 
   if (isFirestoreQuotaExhausted()) {
     return false;
   }
 
+  const patch: Record<string, unknown> = {
+    sheetOverridesJson: serializedOverrides,
+    excludedSheetIndices: safeExcluded,
+    updatedAt
+  };
+  if (safeAnalysisSummaryJson !== undefined) {
+    patch.analysisSummaryJson = safeAnalysisSummaryJson;
+  }
+
   try {
-    await updateDoc(doc(db, 'excelLogs', logId), {
-      sheetOverridesJson: serializedOverrides,
-      excludedSheetIndices: safeExcluded,
-      updatedAt
-    });
+    await updateDoc(doc(db, 'excelLogs', logId), patch);
   } catch (error) {
     if (getFirestoreErrorCode(error) === 'resource-exhausted') {
       markFirestoreQuotaExhausted();
@@ -268,6 +460,9 @@ export async function updateSharedExcelLogMeta(
           ...item,
           sheetOverridesJson: serializedOverrides,
           excludedSheetIndices: safeExcluded,
+          ...(safeAnalysisSummaryJson !== undefined
+            ? { analysisSummaryJson: safeAnalysisSummaryJson }
+            : {}),
           updatedAt
         }
       : item
@@ -282,17 +477,20 @@ export async function deleteSharedExcelLog(
   ctx: ExcelLogsDomainContext
 ): Promise<boolean> {
   const logs = getSharedExcelLogs();
+  const targetLog = logs.find((item) => item.id === logId);
   const activeUser = ctx.getCurrentUser();
   const isAdminActor =
     activeUser?.role === 'admin' || isSuperAdminEmail(auth.currentUser?.email || activeUser?.email);
 
-  if (!isAdminActor) {
-    throw new Error('يمكن للأدمن فقط حذف شيت اللوج من قاعدة البيانات.');
+  const canDelete =
+    isAdminActor ||
+    (targetLog ? canUserWriteExcelLogForProject(activeUser, targetLog.projectId) : false);
+
+  if (!canDelete) {
+    throw new Error('ليس لديك صلاحية حذف شيت اللوج من قاعدة البيانات.');
   }
 
   assertFirestoreWriteAvailable();
-
-  const targetLog = logs.find((item) => item.id === logId);
 
   if (targetLog?.r2Key) {
     await deleteR2Object(targetLog.r2Key).catch(() => false);
@@ -421,4 +619,3 @@ export async function deleteAllSharedExcelLogs(
   ctx.notify();
   return logDocs.length;
 }
-

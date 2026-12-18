@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   CheckSquare,
   Clock,
@@ -18,12 +18,10 @@ import {
   User
 } from 'lucide-react';
 import { UserProfile, ProjectTask, TaskAttachment } from '../../types';
-import { TASK_ATTACHMENT_RETENTION_HOURS } from '../../config';
 import { dataService, formatFirestoreError } from '../../services/dataService';
 import { canAccessProject, canUserEdit } from '../../utils/accessControl';
 import {
   formatFileSize,
-  getRemainingRetentionInfo,
   parseExcelPreviewFromBlobUrl,
   ExcelPreviewSheet
 } from '../../utils/pdfUtils';
@@ -45,36 +43,6 @@ export const MyTasksView: React.FC<Props> = ({ currentUser, tasks }) => {
   const [proofAttachment, setProofAttachment] = useState<string>('');
   const [isCompleting, setIsCompleting] = useState<boolean>(false);
   const [completeError, setCompleteError] = useState<string | null>(null);
-
-  // Live 30s tick for 48-hour retention countdown badges
-  const [nowTick, setNowTick] = useState<number>(() => Date.now());
-  useEffect(() => {
-    let timer: ReturnType<typeof setInterval> | null = null;
-    const start = () => {
-      if (timer !== null) return;
-      timer = setInterval(() => setNowTick(Date.now()), 30000);
-    };
-    const stop = () => {
-      if (timer !== null) {
-        clearInterval(timer);
-        timer = null;
-      }
-    };
-    const handleVisibility = () => {
-      if (document.hidden) {
-        stop();
-      } else {
-        setNowTick(Date.now());
-        start();
-      }
-    };
-    if (!document.hidden) start();
-    document.addEventListener('visibilitychange', handleVisibility);
-    return () => {
-      stop();
-      document.removeEventListener('visibilitychange', handleVisibility);
-    };
-  }, []);
 
   // Read-only attachment preview / download state for site engineers
   const [previewTarget, setPreviewTarget] = useState<{
@@ -170,9 +138,7 @@ export const MyTasksView: React.FC<Props> = ({ currentUser, tasks }) => {
   };
 
   const renderTaskAttachmentsBlock = (task: ProjectTask) => {
-    const activeAttachments = (task.attachments || []).filter(
-      (att) => att.expiresAtMs > nowTick
-    );
+    const activeAttachments = task.attachments || [];
     if (activeAttachments.length === 0) return null;
 
     return (
@@ -182,14 +148,10 @@ export const MyTasksView: React.FC<Props> = ({ currentUser, tasks }) => {
             <Paperclip className="w-3.5 h-3.5 text-blue-600" />
             <span>مرفقات المهمة من الإدارة ({activeAttachments.length})</span>
           </span>
-          <span className="text-amber-700 dark:text-amber-300">
-            متاحة {TASK_ATTACHMENT_RETENTION_HOURS} ساعة فقط قبل الحذف التلقائي
-          </span>
         </div>
 
         <div className="space-y-1.5">
           {activeAttachments.map((att) => {
-            const retention = getRemainingRetentionInfo(att.expiresAtMs, nowTick);
             const itemKey = `${task.id}:${att.id}`;
             const canPreview =
               att.fileFormat === 'pdf' ||
@@ -216,16 +178,6 @@ export const MyTasksView: React.FC<Props> = ({ currentUser, tasks }) => {
                           • {att.pageCount} {att.fileFormat === 'excel' ? 'ورقة عمل' : 'صفحة'}
                         </span>
                       )}
-                      <span
-                        className={`inline-flex items-center gap-1 font-bold ${
-                          retention.isUrgent
-                            ? 'text-rose-600 dark:text-rose-400'
-                            : 'text-blue-600 dark:text-blue-400'
-                        }`}
-                      >
-                        <Clock className="w-3 h-3" />
-                        <span>{retention.label}</span>
-                      </span>
                     </div>
                   </div>
                 </div>
@@ -385,7 +337,7 @@ export const MyTasksView: React.FC<Props> = ({ currentUser, tasks }) => {
             مهامي المطلوبة بالمشاريع
           </h2>
           <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 font-medium">
-            المهام الموكلة لمشاريعك من إدارة مراقبة الوثائق (DC) مع المواعيد المحددة والمرفقات المؤقتة
+            المهام الموكلة لمشاريعك من إدارة مراقبة الوثائق (DC) مع المواعيد المحددة والمرفقات
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -639,8 +591,7 @@ export const MyTasksView: React.FC<Props> = ({ currentUser, tasks }) => {
                     {previewTarget.attachment.name}
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    {formatFileSize(previewTarget.attachment.fileSizeBytes)} •{' '}
-                    {getRemainingRetentionInfo(previewTarget.attachment.expiresAtMs, nowTick).label}
+                    {formatFileSize(previewTarget.attachment.fileSizeBytes)}
                   </p>
                 </div>
               </div>

@@ -24,16 +24,13 @@ import {
   collection,
   getDocFromServer,
   getDocs,
-  updateDoc,
   query,
   where,
-  limit,
   writeBatch,
   Firestore
 } from 'firebase/firestore';
 import firebaseAppletConfig from '../../firebase-applet-config.json';
-import { SITE_DELIVERABLE_RETENTION_MS, TASK_ATTACHMENT_RETENTION_MS } from '../config';
-import { SiteDeliverable, ProjectTask, TaskAttachment } from '../types';
+import { TaskAttachment } from '../types';
 import {
   clearFreshDeviceLogin,
   markFreshDeviceLogin,
@@ -582,52 +579,14 @@ export function translateFirebaseAuthError(error: unknown): string {
 
 /**
  * ============================================================================
- * 48-HOUR AUTO CLEANUP & MEMORY MANAGEMENT FOR SITE PDF DELIVERABLES
- * الحذف التلقائي لملفات PDF في تبويب "تسليمات الموقع" بعد مرور 48 ساعة على الرفع
+ * MEMORY MANAGEMENT & MANUAL DELETION FOR SITE DELIVERABLES & TASK ATTACHMENTS
+ * إدارة ذاكرة المعاينة والحذف اليدوي لتسليمات الموقع ومرفقات المهام
  * ============================================================================
  */
 const SITE_DELIVERABLES_COLLECTION = 'siteDeliverables';
-const SITE_DELIVERABLES_CLEANUP_COOLDOWN_MS = 6 * 60 * 60 * 1000; // حد أقصى مرة كل 6 ساعات لكل مستخدم
-const SITE_DELIVERABLES_CLEANUP_INITIAL_DELAY_MS = 3000;
-const SITE_DELIVERABLES_CLEANUP_BATCH_LIMIT = 20;
-const CLEANUP_LAST_RUN_STORAGE_PREFIX = 'dc_expired_cleanup_last_run_v1_';
 
 const inFlightDeliverableDeletions = new Set<string>();
-const failedDeliverableDeletions = new Set<string>();
-const inFlightTaskAttachmentCleanups = new Set<string>();
-const failedTaskAttachmentCleanups = new Set<string>();
 const pdfBlobUrlMemoryCache = new Map<string, string>();
-let deliverablesCleanupTimer: ReturnType<typeof setTimeout> | null = null;
-
-export interface DeliverableCleanupScope {
-  canAccessDeliverables: boolean;
-  hasAllProjects: boolean;
-  assignedProjectIds: string[];
-  isAdmin?: boolean;
-}
-
-function getLastCleanupRunMs(uid: string): number {
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      const raw = window.localStorage.getItem(`${CLEANUP_LAST_RUN_STORAGE_PREFIX}${uid}`);
-      const parsed = raw ? Number(raw) : 0;
-      return Number.isFinite(parsed) ? parsed : 0;
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return 0;
-}
-
-function setLastCleanupRunMs(uid: string, timestampMs: number): void {
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      window.localStorage.setItem(`${CLEANUP_LAST_RUN_STORAGE_PREFIX}${uid}`, String(timestampMs));
-    }
-  } catch {
-    // ignore storage errors
-  }
-}
 
 export function cachePdfBlobUrl(deliverableId: string, url: string): void {
   const existingUrl = pdfBlobUrlMemoryCache.get(deliverableId);
@@ -670,26 +629,8 @@ export function revokeAllPdfBlobUrls(): void {
 }
 
 /**
- * Checks whether a SiteDeliverable has reached or exceeded 48 hours since its upload (`createdAt`).
- */
-export function isDeliverableExpired(
-  deliverable: Pick<SiteDeliverable, 'createdAt' | 'expiresAtMs'>,
-  nowMs = Date.now()
-): boolean {
-  if (typeof deliverable.expiresAtMs === 'number' && Number.isFinite(deliverable.expiresAtMs)) {
-    return nowMs >= deliverable.expiresAtMs;
-  }
-  const uploadedAtMs = Date.parse(deliverable.createdAt);
-  if (Number.isFinite(uploadedAtMs)) {
-    return nowMs - uploadedAtMs >= SITE_DELIVERABLE_RETENTION_MS;
-  }
-  return false;
-}
-
-/**
- * Atomically deletes a SiteDeliverable and all its PDF chunks from Firebase Firestore,
+ * Manually deletes a SiteDeliverable and all its stored files/chunks from R2 and Firebase Firestore,
  * and evicts its cached Blob from browser memory and IndexedDB.
- * When `knownChunkCount` is provided, deletes `chunk-0..N-1` directly with 0 Firestore reads.
  */
 export async function deleteDeliverableFromFirebase(
   deliverableId: string,
@@ -755,160 +696,6 @@ export async function deleteDeliverableFromFirebase(
   } finally {
     inFlightDeliverableDeletions.delete(deliverableId);
   }
-}
-
-/**
- * Purges expired SiteDeliverables (older than 48 hours) along with their chunks.
- * - When `preloadedDeliverables` is supplied (from the active onSnapshot cache),
- *   it performs 0 extra Firestore reads.
- * - When querying Firestore directly (Admin-only background sweep), it strictly
- *   filters by `expiresAtMs <= nowMs` and caps results with `limit(20)`.
- * - Non-admin users NEVER execute an unbounded collection scan.
- * - Any document that fails deletion is recorded in `failedDeliverableDeletions`
- *   so it is not re-read or retried repeatedly in the same session.
- */
-export async function purgeExpiredSiteDeliverablesFromFirebase(
-  scope: DeliverableCleanupScope,
-  preloadedDeliverables?: SiteDeliverable[]
-): Promise<string[]> {
-  if (!scope.canAccessDeliverables || !auth.currentUser || isFirestoreQuotaExhausted()) {
-    return [];
-  }
-
-  const nowMs = Date.now();
-  let candidates: SiteDeliverable[] = [];
-
-  if (preloadedDeliverables) {
-    candidates = preloadedDeliverables
-      .filter(
-        (item) =>
-          item.id &&
-          !failedDeliverableDeletions.has(item.id) &&
-          !inFlightDeliverableDeletions.has(item.id) &&
-          isDeliverableExpired(item, nowMs)
-      )
-      .slice(0, SITE_DELIVERABLES_CLEANUP_BATCH_LIMIT);
-  } else if (scope.isAdmin || scope.hasAllProjects) {
-    try {
-      const expiredQuery = query(
-        collection(db, SITE_DELIVERABLES_COLLECTION),
-        where('expiresAtMs', '<=', nowMs),
-        limit(SITE_DELIVERABLES_CLEANUP_BATCH_LIMIT)
-      );
-      const snap = await getDocs(expiredQuery);
-      candidates = snap.docs
-        .map((d) => ({ ...(d.data() as SiteDeliverable), id: d.id }))
-        .filter(
-          (item) =>
-            !failedDeliverableDeletions.has(item.id) &&
-            !inFlightDeliverableDeletions.has(item.id) &&
-            isDeliverableExpired(item, nowMs)
-        );
-    } catch (error) {
-      if (getFirestoreErrorCode(error) === 'resource-exhausted') {
-        markFirestoreQuotaExhausted();
-      }
-      // Background sweep must not crash UI on transient network or rules boundary checks
-      return [];
-    }
-  } else {
-    // Non-admin users rely on their active onSnapshot preloadedDeliverables (0 extra reads)
-    return [];
-  }
-
-  const deletedIds: string[] = [];
-  for (const item of candidates) {
-    if (isFirestoreQuotaExhausted()) break;
-    if (failedDeliverableDeletions.has(item.id) || inFlightDeliverableDeletions.has(item.id)) {
-      continue;
-    }
-    try {
-      const deleted = await deleteDeliverableFromFirebase(item.id, item.chunkCount, item.r2Key);
-      if (deleted) {
-        deletedIds.push(item.id);
-      }
-    } catch (error) {
-      if (getFirestoreErrorCode(error) === 'resource-exhausted') {
-        markFirestoreQuotaExhausted();
-        break;
-      }
-      // Prevent repeated read/delete loops for docs that failed (e.g. clock skew or permission mismatch)
-      failedDeliverableDeletions.add(item.id);
-    }
-  }
-
-  return deletedIds;
-}
-
-/**
- * Schedules a single, throttled (max once per 6 hours per user across tabs/reloads)
- * cleanup sweep for expired deliverables (Admin only, limit 20) and in-memory task attachments.
- * No recurring setInterval polling is used.
- */
-export function startFirebaseDeliverablesAutoCleanupScheduler(
-  getScope: () => DeliverableCleanupScope | null,
-  onPurged?: (deletedIds: string[]) => void,
-  onExtraSweep?: () => Promise<void> | void
-): void {
-  stopFirebaseDeliverablesAutoCleanupScheduler();
-
-  const runOnceIfDue = async () => {
-    deliverablesCleanupTimer = null;
-    const uid = auth.currentUser?.uid;
-    if (!uid || isFirestoreQuotaExhausted()) return;
-    if (typeof document !== 'undefined' && document.hidden) return;
-
-    const nowMs = Date.now();
-    const lastRunMs = getLastCleanupRunMs(uid);
-    if (lastRunMs > 0 && nowMs - lastRunMs < SITE_DELIVERABLES_CLEANUP_COOLDOWN_MS) {
-      return;
-    }
-
-    // Stamp before running so concurrent tabs do not duplicate the sweep
-    setLastCleanupRunMs(uid, nowMs);
-
-    const scope = getScope();
-    if (scope && scope.canAccessDeliverables && scope.isAdmin) {
-      const deletedIds = await purgeExpiredSiteDeliverablesFromFirebase(scope);
-      if (deletedIds.length > 0 && onPurged) {
-        onPurged(deletedIds);
-      }
-    }
-    if (onExtraSweep && !isFirestoreQuotaExhausted()) {
-      await Promise.resolve(onExtraSweep()).catch(() => undefined);
-    }
-  };
-
-  deliverablesCleanupTimer = setTimeout(() => {
-    void runOnceIfDue();
-  }, SITE_DELIVERABLES_CLEANUP_INITIAL_DELAY_MS);
-}
-
-export function stopFirebaseDeliverablesAutoCleanupScheduler(): void {
-  if (deliverablesCleanupTimer) {
-    clearTimeout(deliverablesCleanupTimer);
-    deliverablesCleanupTimer = null;
-  }
-}
-
-/**
- * ============================================================================
- * 48-HOUR AUTO CLEANUP FOR ADMIN TASK ATTACHMENTS
- * الحذف التلقائي لمرفقات المهام بعد مرور 48 ساعة من الرفع
- * ============================================================================
- */
-export function isTaskAttachmentExpired(
-  attachment: Pick<TaskAttachment, 'createdAt' | 'expiresAtMs'>,
-  nowMs = Date.now()
-): boolean {
-  if (typeof attachment.expiresAtMs === 'number' && Number.isFinite(attachment.expiresAtMs)) {
-    return nowMs >= attachment.expiresAtMs;
-  }
-  const uploadedAtMs = Date.parse(attachment.createdAt);
-  if (Number.isFinite(uploadedAtMs)) {
-    return nowMs - uploadedAtMs >= TASK_ATTACHMENT_RETENTION_MS;
-  }
-  return false;
 }
 
 export async function deleteTaskAttachmentChunksFromFirebase(
@@ -1011,89 +798,4 @@ export async function deleteAllTaskChunksFromFirebase(
     revokeTaskBlobUrls(taskId);
     void deleteCachedAttachmentBlobsByPrefix(`task-${taskId}-`);
   }
-}
-
-/**
- * Purges expired task attachment chunks (> 48h) from Firestore,
- * and if the current user is Admin, strips expired attachment entries from the parent Task document.
- */
-export async function purgeExpiredTaskAttachmentsFromFirebase(
-  tasks: ProjectTask[],
-  isAdmin: boolean
-): Promise<Record<string, TaskAttachment[]>> {
-  if (!auth.currentUser || tasks.length === 0 || isFirestoreQuotaExhausted()) return {};
-
-  const nowMs = Date.now();
-  const updatedAttachmentsByTaskId: Record<string, TaskAttachment[]> = {};
-
-  let processedAttachments = 0;
-
-  for (const task of tasks) {
-    if (isFirestoreQuotaExhausted() || processedAttachments >= SITE_DELIVERABLES_CLEANUP_BATCH_LIMIT) {
-      break;
-    }
-    const attachments = task.attachments || [];
-    if (attachments.length === 0) continue;
-
-    const expired = attachments.filter((att) => isTaskAttachmentExpired(att, nowMs));
-    if (expired.length === 0) continue;
-
-    const active = attachments.filter((att) => !isTaskAttachmentExpired(att, nowMs));
-    let anyChunkDeleted = false;
-
-    for (const att of expired) {
-      if (
-        isFirestoreQuotaExhausted() ||
-        processedAttachments >= SITE_DELIVERABLES_CLEANUP_BATCH_LIMIT
-      ) {
-        break;
-      }
-      const lockKey = `${task.id}:${att.id}`;
-      if (
-        inFlightTaskAttachmentCleanups.has(lockKey) ||
-        failedTaskAttachmentCleanups.has(lockKey)
-      ) {
-        continue;
-      }
-      inFlightTaskAttachmentCleanups.add(lockKey);
-      processedAttachments++;
-      try {
-        await deleteTaskAttachmentChunksFromFirebase(task.id, att.id, att.chunkCount, att.r2Key);
-        anyChunkDeleted = true;
-      } catch (error) {
-        if (getFirestoreErrorCode(error) === 'resource-exhausted') {
-          markFirestoreQuotaExhausted();
-          break;
-        }
-        // Prevent repeated read/delete loops for attachments that failed cleanup
-        failedTaskAttachmentCleanups.add(lockKey);
-      } finally {
-        inFlightTaskAttachmentCleanups.delete(lockKey);
-      }
-    }
-
-    const taskUpdateKey = `task-doc:${task.id}`;
-    if (
-      !isFirestoreQuotaExhausted() &&
-      isAdmin &&
-      !failedTaskAttachmentCleanups.has(taskUpdateKey) &&
-      (anyChunkDeleted || expired.length > 0)
-    ) {
-      try {
-        await updateDoc(doc(db, 'tasks', task.id), {
-          attachments: active,
-          updatedAt: new Date().toISOString()
-        });
-        updatedAttachmentsByTaskId[task.id] = active;
-      } catch (error) {
-        if (getFirestoreErrorCode(error) === 'resource-exhausted') {
-          markFirestoreQuotaExhausted();
-        } else {
-          failedTaskAttachmentCleanups.add(taskUpdateKey);
-        }
-      }
-    }
-  }
-
-  return updatedAttachmentsByTaskId;
 }

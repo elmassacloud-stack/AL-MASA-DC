@@ -126,7 +126,8 @@ export async function deleteReportChunksByIds(
 export async function uploadReportAttachmentsToR2(
   reportId: string,
   preparedFiles: PreparedReportAttachment[],
-  onProgress?: (progress: ReportUploadProgress) => void
+  onProgress?: (progress: ReportUploadProgress) => void,
+  signal?: AbortSignal
 ): Promise<{
   uploaded: Array<{ item: PreparedReportAttachment; r2Key: string; contentType: string }>;
   uploadedKeys: string[];
@@ -143,7 +144,7 @@ export async function uploadReportAttachmentsToR2(
   try {
     for (let fileIdx = 0; fileIdx < preparedFiles.length; fileIdx++) {
       const item = preparedFiles[fileIdx];
-      const blob = item.blob || base64ToBlob(item.base64, item.type || 'application/octet-stream');
+      const blob = item.blob;
 
       const uploadRes = await uploadBlobToR2({
         category: 'reports',
@@ -152,9 +153,14 @@ export async function uploadReportAttachmentsToR2(
         fileName: item.name,
         contentType: item.type || 'application/octet-stream',
         data: blob,
-        onProgress: (loadedBytes) => {
+        signal,
+        onProgress: (loadedBytes, _total, _pct, meta) => {
           const aggregateLoaded = Math.min(totalBytes, completedBytes + loadedBytes);
-          const percent = Math.min(95, Math.max(12, Math.round(12 + (aggregateLoaded / totalBytes) * 82)));
+          const percent = Math.min(95, Math.max(6, Math.round(6 + (aggregateLoaded / totalBytes) * 88)));
+          const remainingBytes = Math.max(0, totalBytes - aggregateLoaded);
+          const bps = meta?.bytesPerSecond;
+          const etaSeconds =
+            bps && bps > 0 ? remainingBytes / bps : meta?.etaSeconds;
           onProgress?.({
             percent,
             currentFileIndex: fileIdx + 1,
@@ -164,6 +170,8 @@ export async function uploadReportAttachmentsToR2(
             totalChunks: totalFiles,
             uploadedBytes: aggregateLoaded,
             totalBytes,
+            bytesPerSecond: bps,
+            etaSeconds,
             stage: 'uploading'
           });
         }

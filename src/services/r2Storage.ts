@@ -15,6 +15,14 @@ export interface R2UploadResult {
   size: number;
 }
 
+export interface R2UploadProgressMeta {
+  loadedBytes: number;
+  totalBytes: number;
+  percent: number;
+  bytesPerSecond?: number;
+  etaSeconds?: number;
+}
+
 export interface R2UploadParams {
   category: R2StorageCategory;
   scopeId: string;
@@ -22,7 +30,63 @@ export interface R2UploadParams {
   fileName: string;
   contentType: string;
   data: Blob | ArrayBuffer | Uint8Array;
-  onProgress?: (loadedBytes: number, totalBytes: number, percent: number) => void;
+  signal?: AbortSignal;
+  onProgress?: (
+    loadedBytes: number,
+    totalBytes: number,
+    percent: number,
+    meta?: R2UploadProgressMeta
+  ) => void;
+}
+
+export class R2UploadAbortedError extends Error {
+  public readonly isUploadAborted = true;
+  constructor(message = 'تم إلغاء رفع الملف.') {
+    super(message);
+    this.name = 'R2UploadAbortedError';
+  }
+}
+
+export function isR2UploadAbortedError(err: unknown): boolean {
+  if (!err) return false;
+  if (err instanceof R2UploadAbortedError) return true;
+  if (typeof err === 'object' && 'isUploadAborted' in err && (err as { isUploadAborted?: boolean }).isUploadAborted) {
+    return true;
+  }
+  if (err instanceof DOMException && err.name === 'AbortError') return true;
+  if (err instanceof Error && err.name === 'AbortError') return true;
+  return false;
+}
+
+export function formatUploadSpeed(bytesPerSecond?: number): string {
+  if (!bytesPerSecond || !Number.isFinite(bytesPerSecond) || bytesPerSecond <= 0) {
+    return '';
+  }
+  if (bytesPerSecond >= 1024 * 1024) {
+    return `${(bytesPerSecond / (1024 * 1024)).toFixed(2)} MB/s`;
+  }
+  if (bytesPerSecond >= 1024) {
+    return `${Math.round(bytesPerSecond / 1024)} KB/s`;
+  }
+  return `${Math.round(bytesPerSecond)} B/s`;
+}
+
+export function formatEtaArabic(etaSeconds?: number): string {
+  if (etaSeconds === undefined || !Number.isFinite(etaSeconds) || etaSeconds < 0) {
+    return '';
+  }
+  const rounded = Math.max(1, Math.round(etaSeconds));
+  if (rounded < 60) {
+    return `متبقي ~${rounded} ث`;
+  }
+  const mins = Math.floor(rounded / 60);
+  const secs = rounded % 60;
+  if (mins < 60) {
+    return secs > 0 ? `متبقي ~${mins} د ${secs} ث` : `متبقي ~${mins} د`;
+  }
+  const hrs = Math.floor(mins / 60);
+  const remMins = mins % 60;
+  return remMins > 0 ? `متبقي ~${hrs} س ${remMins} د` : `متبقي ~${hrs} س`;
 }
 
 async function getFirebaseBearerToken(): Promise<string> {
@@ -62,10 +126,44 @@ function xhrUpload(
   url: string,
   blob: Blob,
   headers: Record<string, string>,
-  onProgress?: (loadedBytes: number, totalBytes: number, percent: number) => void
+  onProgress?: (
+    loadedBytes: number,
+    totalBytes: number,
+    percent: number,
+    meta?: R2UploadProgressMeta
+  ) => void,
+  signal?: AbortSignal
 ): Promise<{ status: number; responseText: string }> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new R2UploadAbortedError());
+      return;
+    }
+
     const xhr = new XMLHttpRequest();
+    const startTime = performance.now();
+    let lastSampleTime = startTime;
+    let lastSampleBytes = 0;
+    let smoothedBps = 0;
+
+    const cleanupAbort = () => {
+      if (signal) {
+        signal.removeEventListener('abort', handleAbort);
+      }
+    };
+
+    const handleAbort = () => {
+      try {
+        xhr.abort();
+      } catch {
+        // ignore
+      }
+    };
+
+    if (signal) {
+      signal.addEventListener('abort', handleAbort, { once: true });
+    }
+
     xhr.open(method, url, true);
     Object.entries(headers).forEach(([k, v]) => {
       xhr.setRequestHeader(k, v);
@@ -75,20 +173,61 @@ function xhrUpload(
       const total = evt.lengthComputable && evt.total > 0 ? evt.total : blob.size;
       const loaded = Math.min(total, evt.loaded);
       const percent = total > 0 ? Math.min(100, Math.round((loaded / total) * 100)) : 0;
-      onProgress?.(loaded, total, percent);
+
+      const now = performance.now();
+      const totalElapsedSec = (now - startTime) / 1000;
+      const deltaMs = now - lastSampleTime;
+
+      if (deltaMs >= 200 && loaded > lastSampleBytes) {
+        const instantBps = (loaded - lastSampleBytes) / (deltaMs / 1000);
+        smoothedBps = smoothedBps > 0 ? smoothedBps * 0.65 + instantBps * 0.35 : instantBps;
+        lastSampleTime = now;
+        lastSampleBytes = loaded;
+      } else if (smoothedBps === 0 && totalElapsedSec >= 0.12 && loaded > 0) {
+        smoothedBps = loaded / totalElapsedSec;
+      }
+
+      const bytesPerSecond = smoothedBps > 0 ? smoothedBps : undefined;
+      const remainingBytes = Math.max(0, total - loaded);
+      const etaSeconds =
+        bytesPerSecond && bytesPerSecond > 0 && remainingBytes > 0
+          ? remainingBytes / bytesPerSecond
+          : loaded >= total
+            ? 0
+            : undefined;
+
+      onProgress?.(loaded, total, percent, {
+        loadedBytes: loaded,
+        totalBytes: total,
+        percent,
+        bytesPerSecond,
+        etaSeconds
+      });
     };
 
     xhr.onload = () => {
+      cleanupAbort();
       resolve({ status: xhr.status, responseText: xhr.responseText || '' });
     };
 
+    xhr.onabort = () => {
+      cleanupAbort();
+      reject(new R2UploadAbortedError());
+    };
+
     xhr.onerror = () => {
+      cleanupAbort();
+      if (signal?.aborted) {
+        reject(new R2UploadAbortedError());
+        return;
+      }
       const err = new Error('XHR_NETWORK_OR_CORS_ERROR') as Error & { isNetworkError?: boolean };
       err.isNetworkError = true;
       reject(err);
     };
 
     xhr.ontimeout = () => {
+      cleanupAbort();
       reject(new Error('انتهت مهلة رفع الملف إلى السحابة. يرجى المحاولة مرة أخرى.'));
     };
 
@@ -99,30 +238,47 @@ function xhrUpload(
 /**
  * Uploads a file to Cloudflare R2 under the `dc/` prefix.
  * 1. Requests a short-lived Presigned PUT URL from the server.
- * 2. Uploads directly from browser to Cloudflare R2 with real-time progress.
+ * 2. Uploads directly from browser to Cloudflare R2 with real-time progress, speed, ETA, and AbortSignal cancellation.
  * 3. If direct browser PUT is blocked by R2 bucket CORS, transparently falls back
  *    to the authenticated server relay endpoint so uploads always succeed.
  */
 export async function uploadBlobToR2(params: R2UploadParams): Promise<R2UploadResult> {
+  if (params.signal?.aborted) {
+    throw new R2UploadAbortedError();
+  }
+
   const token = await getFirebaseBearerToken();
+  if (params.signal?.aborted) {
+    throw new R2UploadAbortedError();
+  }
+
   const blob = toBlob(params.data, params.contentType);
   const fileSizeBytes = blob.size;
 
-  const presignRes = await fetch('/api/storage/presign-upload', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`
-    },
-    body: JSON.stringify({
-      category: params.category,
-      scopeId: params.scopeId,
-      fileId: params.fileId,
-      fileName: params.fileName,
-      contentType: params.contentType,
-      fileSizeBytes
-    })
-  });
+  let presignRes: Response;
+  try {
+    presignRes = await fetch('/api/storage/presign-upload', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({
+        category: params.category,
+        scopeId: params.scopeId,
+        fileId: params.fileId,
+        fileName: params.fileName,
+        contentType: params.contentType,
+        fileSizeBytes
+      }),
+      signal: params.signal
+    });
+  } catch (err) {
+    if (isR2UploadAbortedError(err) || params.signal?.aborted) {
+      throw new R2UploadAbortedError();
+    }
+    throw err;
+  }
 
   if (!presignRes.ok) {
     throw new Error(
@@ -136,6 +292,10 @@ export async function uploadBlobToR2(params: R2UploadParams): Promise<R2UploadRe
     contentType: string;
   };
 
+  if (params.signal?.aborted) {
+    throw new R2UploadAbortedError();
+  }
+
   // Attempt direct browser PUT to Cloudflare R2 Presigned URL
   let shouldFallbackToRelay = false;
   try {
@@ -144,11 +304,17 @@ export async function uploadBlobToR2(params: R2UploadParams): Promise<R2UploadRe
       presignData.uploadUrl,
       blob,
       { 'Content-Type': presignData.contentType },
-      params.onProgress
+      params.onProgress,
+      params.signal
     );
 
     if (putResult.status >= 200 && putResult.status < 300) {
-      params.onProgress?.(fileSizeBytes, fileSizeBytes, 100);
+      params.onProgress?.(fileSizeBytes, fileSizeBytes, 100, {
+        loadedBytes: fileSizeBytes,
+        totalBytes: fileSizeBytes,
+        percent: 100,
+        etaSeconds: 0
+      });
       return {
         key: presignData.key,
         contentType: presignData.contentType,
@@ -162,6 +328,9 @@ export async function uploadBlobToR2(params: R2UploadParams): Promise<R2UploadRe
       throw new Error(`فشل رفع الملف إلى Cloudflare R2 (رمز ${putResult.status}).`);
     }
   } catch (err) {
+    if (isR2UploadAbortedError(err) || params.signal?.aborted) {
+      throw new R2UploadAbortedError();
+    }
     if (err instanceof Error && (err as Error & { isNetworkError?: boolean }).isNetworkError) {
       shouldFallbackToRelay = true;
     } else {
@@ -170,6 +339,9 @@ export async function uploadBlobToR2(params: R2UploadParams): Promise<R2UploadRe
   }
 
   if (shouldFallbackToRelay) {
+    if (params.signal?.aborted) {
+      throw new R2UploadAbortedError();
+    }
     const relayResult = await xhrUpload(
       'POST',
       '/api/storage/upload',
@@ -182,12 +354,18 @@ export async function uploadBlobToR2(params: R2UploadParams): Promise<R2UploadRe
         'X-R2-File-Id': params.fileId,
         'X-R2-File-Name': encodeURIComponent(params.fileName)
       },
-      params.onProgress
+      params.onProgress,
+      params.signal
     );
 
     if (relayResult.status >= 200 && relayResult.status < 300) {
       const parsed = JSON.parse(relayResult.responseText) as R2UploadResult;
-      params.onProgress?.(fileSizeBytes, fileSizeBytes, 100);
+      params.onProgress?.(fileSizeBytes, fileSizeBytes, 100, {
+        loadedBytes: fileSizeBytes,
+        totalBytes: fileSizeBytes,
+        percent: 100,
+        etaSeconds: 0
+      });
       return {
         key: parsed.key || presignData.key,
         contentType: parsed.contentType || presignData.contentType,
@@ -298,21 +476,29 @@ export async function fetchR2FileBlob(
 }
 
 /**
- * Deletes an object under `dc/` from Cloudflare R2 (best-effort safe).
+ * Moves an object under `dc/` to the Cloudflare R2 Recycle Bin (`dc/recycle-bin/{originalKey}`),
+ * or permanently deletes a recycled object when `options.permanent === true` (Admin only).
  */
-export async function deleteR2Object(key?: string): Promise<boolean> {
+export async function deleteR2Object(
+  key?: string,
+  options?: { permanent?: boolean }
+): Promise<boolean> {
   if (!key || !key.startsWith('dc/')) return false;
+  const isPermanent = options?.permanent === true;
+  if (isPermanent && !key.startsWith('dc/recycle-bin/')) return false;
+
   try {
     const user = auth.currentUser;
     if (!user) return false;
     const token = await user.getIdToken();
+    const payload = isPermanent ? { key, permanent: true } : { key };
     const res = await fetch('/api/storage/object', {
       method: 'DELETE',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`
       },
-      body: JSON.stringify({ key })
+      body: JSON.stringify(payload)
     });
     return res.ok;
   } catch {

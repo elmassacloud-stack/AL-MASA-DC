@@ -27,7 +27,7 @@ import {
   getCachedAttachmentBlob,
   putCachedAttachmentBlob
 } from '../../utils/attachmentBlobCache';
-import { deleteR2Object, fetchR2FileBlob, uploadBlobToR2 } from '../r2Storage';
+import { deleteR2Object, fetchR2FileBlob, uploadBlobToR2, R2UploadProgressMeta } from '../r2Storage';
 
 export function getPersonalExpenses(): PersonalExpense[] {
   try {
@@ -97,9 +97,10 @@ export async function deleteExpenseChunksByIds(
 export async function uploadExpenseReceiptToR2(
   expenseId: string,
   item: PreparedReportAttachment,
-  onProgress?: (percent: number) => void
+  onProgress?: (percent: number, meta?: R2UploadProgressMeta) => void,
+  signal?: AbortSignal
 ): Promise<{ r2Key: string; contentType: string }> {
-  const blob = item.blob || base64ToBlob(item.base64, item.type || 'image/jpeg');
+  const blob = item.blob;
   const uploadRes = await uploadBlobToR2({
     category: 'expenses',
     scopeId: expenseId,
@@ -107,8 +108,9 @@ export async function uploadExpenseReceiptToR2(
     fileName: item.name,
     contentType: item.type || 'image/jpeg',
     data: blob,
-    onProgress: (_loaded, _total, pct) => {
-      onProgress?.(Math.min(95, Math.max(15, Math.round(15 + pct * 0.8))));
+    signal,
+    onProgress: (_loaded, _total, pct, meta) => {
+      onProgress?.(Math.min(95, Math.max(6, Math.round(6 + pct * 0.88))), meta);
     }
   });
   void putCachedAttachmentBlob(`exp-${expenseId}-${item.attachmentId}`, blob);
