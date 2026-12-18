@@ -137,7 +137,7 @@ export const MyTasksView: React.FC<Props> = ({ currentUser, tasks }) => {
       setPreviewBlobUrl(blobUrl);
       setPreviewTarget({ taskId, attachment });
     } catch (err) {
-      setAttachmentError(formatFirestoreError(err, 'تعذر فتح معاينة المرفق من Firebase.'));
+      setAttachmentError(formatFirestoreError(err, 'تعذر فتح معاينة المرفق من التخزين السحابي.'));
     } finally {
       setPreviewLoadingKey(null);
     }
@@ -156,7 +156,7 @@ export const MyTasksView: React.FC<Props> = ({ currentUser, tasks }) => {
       a.click();
       document.body.removeChild(a);
     } catch (err) {
-      setAttachmentError(formatFirestoreError(err, 'تعذر تحميل المرفق من Firebase.'));
+      setAttachmentError(formatFirestoreError(err, 'تعذر تحميل المرفق من التخزين السحابي.'));
     } finally {
       setDownloadingKey(null);
     }

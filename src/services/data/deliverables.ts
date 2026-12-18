@@ -1,4 +1,4 @@
-import { collection, deleteDoc, doc, getDocs, setDoc, updateDoc } from 'firebase/firestore';
+import { collection, doc, getDocs, setDoc, updateDoc } from 'firebase/firestore';
 import {
   AppNotification,
   SiteDeliverable,
@@ -9,7 +9,6 @@ import {
 import {
   isSuperAdminEmail,
   MAX_PDF_FILE_SIZE_BYTES,
-  PDF_CHUNK_SIZE_CHARS,
   SITE_DELIVERABLE_RETENTION_MS
 } from '../../config';
 import {
@@ -32,8 +31,7 @@ import {
 import {
   base64ToBlob,
   getExcelMimeType,
-  isExcelFileName,
-  splitBase64IntoChunks
+  isExcelFileName
 } from '../../utils/pdfUtils';
 import {
   CreateSiteDeliverablePayload,
@@ -47,6 +45,7 @@ import {
   getCachedAttachmentBlob,
   putCachedAttachmentBlob
 } from '../../utils/attachmentBlobCache';
+import { deleteR2Object, fetchR2FileBlob, uploadBlobToR2 } from '../r2Storage';
 
 export interface DeliverablesDomainContext {
   getCurrentUser: () => UserProfile | null;
@@ -91,14 +90,12 @@ export async function createSiteDeliverable(
   onProgress?: (percent: number, info?: DeliverableUploadProgress) => void
 ): Promise<SiteDeliverable> {
   assertFirestoreWriteAvailable();
-  const chunks = splitBase64IntoChunks(base64Pdf, PDF_CHUNK_SIZE_CHARS);
   if (
     payload.fileSizeBytes <= 0 ||
     payload.fileSizeBytes > MAX_PDF_FILE_SIZE_BYTES ||
-    chunks.length === 0 ||
-    chunks.length > 60
+    !base64Pdf
   ) {
-    throw new Error('حجم ملف الـ PDF غير صالح أو يتجاوز الحد المسموح (25 ميجابايت).');
+    throw new Error('حجم الملف غير صالح أو يتجاوز الحد المسموح (25 ميجابايت).');
   }
 
   const nowMs = Date.now();
@@ -107,6 +104,40 @@ export async function createSiteDeliverable(
   const expiresIso = new Date(expiresAtMs).toISOString();
   const id = 'deliv-' + nowMs.toString(36) + '-' + Math.random().toString(36).substring(2, 6);
   const totalBytes = Math.max(1, Math.round(payload.fileSizeBytes));
+  const resolvedFileName = payload.fileName.trim().slice(0, 260);
+  const resolvedMime =
+    payload.mimeType?.trim().slice(0, 150) ||
+    (isExcelFileName(resolvedFileName) ? getExcelMimeType(resolvedFileName) : 'application/pdf');
+  const uploadedBlob = base64ToBlob(base64Pdf, resolvedMime);
+
+  onProgress?.(8, {
+    percent: 8,
+    uploadedChunks: 0,
+    totalChunks: 1,
+    uploadedBytes: 0,
+    totalBytes,
+    stage: 'uploading'
+  });
+
+  const uploadRes = await uploadBlobToR2({
+    category: 'deliverables',
+    scopeId: payload.projectId,
+    fileId: id,
+    fileName: resolvedFileName,
+    contentType: resolvedMime,
+    data: uploadedBlob,
+    onProgress: (loadedBytes, _total, r2Pct) => {
+      const pct = Math.min(92, Math.max(10, Math.round(10 + r2Pct * 0.82)));
+      onProgress?.(pct, {
+        percent: pct,
+        uploadedChunks: r2Pct >= 100 ? 1 : 0,
+        totalChunks: 1,
+        uploadedBytes: Math.min(totalBytes, loadedBytes),
+        totalBytes,
+        stage: r2Pct >= 100 ? 'finalizing' : 'uploading'
+      });
+    }
+  });
 
   const deliverable: SiteDeliverable = stripUndefined({
     id,
@@ -117,13 +148,13 @@ export async function createSiteDeliverable(
     submittalNumber: payload.submittalNumber?.trim().slice(0, 120) || undefined,
     rev: typeof payload.rev === 'number' && Number.isFinite(payload.rev) ? payload.rev : undefined,
     notes: payload.notes?.trim().slice(0, 2000) || undefined,
-    fileName: payload.fileName.trim().slice(0, 260),
-    fileFormat: payload.fileFormat || (isExcelFileName(payload.fileName) ? 'excel' : 'pdf'),
-    mimeType:
-      payload.mimeType?.trim().slice(0, 150) ||
-      (isExcelFileName(payload.fileName) ? getExcelMimeType(payload.fileName) : 'application/pdf'),
+    fileName: resolvedFileName,
+    fileFormat: payload.fileFormat || (isExcelFileName(resolvedFileName) ? 'excel' : 'pdf'),
+    mimeType: uploadRes.contentType || resolvedMime,
     fileSizeBytes: totalBytes,
-    chunkCount: chunks.length,
+    chunkCount: 0,
+    storageMode: 'r2',
+    r2Key: uploadRes.key,
     pageCount: payload.pageCount,
     senderId: auth.currentUser?.uid || payload.senderId,
     senderName: (
@@ -142,11 +173,11 @@ export async function createSiteDeliverable(
     expiresAtMs
   });
 
-  onProgress?.(8, {
-    percent: 8,
-    uploadedChunks: 0,
-    totalChunks: chunks.length,
-    uploadedBytes: 0,
+  onProgress?.(95, {
+    percent: 95,
+    uploadedChunks: 1,
+    totalChunks: 1,
+    uploadedBytes: totalBytes,
     totalBytes,
     stage: 'metadata'
   });
@@ -154,59 +185,8 @@ export async function createSiteDeliverable(
   try {
     await setDoc(doc(db, 'siteDeliverables', id), stripUndefined(deliverable));
   } catch (error) {
+    await deleteR2Object(uploadRes.key).catch(() => false);
     handleFirestoreError(error, OperationType.CREATE, `siteDeliverables/${id}`);
-  }
-
-  onProgress?.(15, {
-    percent: 15,
-    uploadedChunks: 0,
-    totalChunks: chunks.length,
-    uploadedBytes: 0,
-    totalBytes,
-    stage: 'uploading'
-  });
-
-  try {
-    const BATCH_CONCURRENCY = 5;
-    let uploadedChunks = 0;
-    for (let start = 0; start < chunks.length; start += BATCH_CONCURRENCY) {
-      const end = Math.min(start + BATCH_CONCURRENCY, chunks.length);
-      const batchPromises: Promise<void>[] = [];
-      for (let idx = start; idx < end; idx++) {
-        const chunkDoc: SiteDeliverableChunk = {
-          index: idx,
-          data: chunks[idx],
-          expiresAtMs
-        };
-        batchPromises.push(
-          setDoc(doc(db, 'siteDeliverables', id, 'chunks', `chunk-${idx}`), chunkDoc).then(() => {
-            uploadedChunks += 1;
-            const isAllChunksDone = uploadedChunks === chunks.length;
-            const pct = isAllChunksDone
-              ? 98
-              : Math.min(97, Math.round(15 + (uploadedChunks / chunks.length) * 82));
-            const uploadedBytes = Math.min(
-              totalBytes,
-              Math.round((uploadedChunks / chunks.length) * totalBytes)
-            );
-            onProgress?.(pct, {
-              percent: pct,
-              uploadedChunks,
-              totalChunks: chunks.length,
-              uploadedBytes,
-              totalBytes,
-              stage: isAllChunksDone ? 'finalizing' : 'uploading'
-            });
-          })
-        );
-      }
-      await Promise.all(batchPromises);
-    }
-  } catch (error) {
-    await deleteDeliverableFromFirebase(id).catch(() =>
-      deleteDoc(doc(db, 'siteDeliverables', id)).catch(() => undefined)
-    );
-    handleFirestoreError(error, OperationType.CREATE, `siteDeliverables/${id}/chunks`);
   }
 
   const list = getSiteDeliverables();
@@ -215,7 +195,6 @@ export async function createSiteDeliverable(
 
   // Warm persistent IndexedDB cache so uploader reopening after refresh incurs 0 reads
   try {
-    const uploadedBlob = base64ToBlob(base64Pdf, deliverable.mimeType || 'application/pdf');
     void putCachedAttachmentBlob(deliverable.id, uploadedBlob, deliverable.expiresAtMs);
   } catch {
     // ignore background cache warm errors
@@ -237,8 +216,8 @@ export async function createSiteDeliverable(
 
   onProgress?.(100, {
     percent: 100,
-    uploadedChunks: chunks.length,
-    totalChunks: chunks.length,
+    uploadedChunks: 1,
+    totalChunks: 1,
     uploadedBytes: totalBytes,
     totalBytes,
     stage: 'finalizing'
@@ -254,7 +233,7 @@ export async function fetchSiteDeliverablePdfUrl(
 ): Promise<string> {
   if (isDeliverableExpired(deliverable)) {
     await onDeleteExpired(deliverable.id).catch(() => undefined);
-    throw new Error('انتهت مدة صلاحية الملف (48 ساعة) وتم حذفه تلقائياً من قاعدة البيانات.');
+    throw new Error('انتهت مدة صلاحية الملف (48 ساعة) وتم حذفه تلقائياً من السحابة.');
   }
 
   const cached = getCachedPdfBlobUrl(deliverable.id);
@@ -269,6 +248,25 @@ export async function fetchSiteDeliverablePdfUrl(
     return url;
   }
 
+  const resolvedMime =
+    deliverable.mimeType ||
+    (deliverable.fileFormat === 'excel' || isExcelFileName(deliverable.fileName)
+      ? getExcelMimeType(deliverable.fileName)
+      : 'application/pdf');
+
+  // Cloudflare R2 storage path
+  if (deliverable.storageMode === 'r2' && deliverable.r2Key) {
+    const blob = await fetchR2FileBlob(deliverable.r2Key, {
+      fileName: deliverable.fileName,
+      fallbackMimeType: resolvedMime
+    });
+    void putCachedAttachmentBlob(deliverable.id, blob, deliverable.expiresAtMs);
+    const url = URL.createObjectURL(blob);
+    cachePdfBlobUrl(deliverable.id, url);
+    return url;
+  }
+
+  // Legacy Firestore chunks fallback
   let chunkDocs: SiteDeliverableChunk[] = [];
   try {
     const snap = await getDocs(collection(db, 'siteDeliverables', deliverable.id, 'chunks'));
@@ -283,11 +281,6 @@ export async function fetchSiteDeliverablePdfUrl(
 
   chunkDocs.sort((a, b) => a.index - b.index);
   const fullBase64 = chunkDocs.map((c) => c.data).join('');
-  const resolvedMime =
-    deliverable.mimeType ||
-    (deliverable.fileFormat === 'excel' || isExcelFileName(deliverable.fileName)
-      ? getExcelMimeType(deliverable.fileName)
-      : 'application/pdf');
   const blob = base64ToBlob(fullBase64, resolvedMime);
   void putCachedAttachmentBlob(deliverable.id, blob, deliverable.expiresAtMs);
   const url = URL.createObjectURL(blob);
@@ -359,7 +352,11 @@ export async function deleteSiteDeliverable(
 ): Promise<boolean> {
   assertFirestoreWriteAvailable();
   const target = getSiteDeliverables().find((d) => d.id === deliverableId);
-  const deleted = await deleteDeliverableFromFirebase(deliverableId, target?.chunkCount);
+  const deleted = await deleteDeliverableFromFirebase(
+    deliverableId,
+    target?.chunkCount,
+    target?.r2Key
+  );
   if (deleted) {
     removeDeliverablesFromLocalState([deliverableId], notify);
   }

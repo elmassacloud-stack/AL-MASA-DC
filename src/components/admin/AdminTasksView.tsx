@@ -399,7 +399,7 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, users, curren
       setPreviewBlobUrl(blobUrl);
       setPreviewTarget({ taskId, attachment });
     } catch (err) {
-      showFeedback('error', formatFirestoreError(err, 'تعذر فتح معاينة المرفق من Firebase.'));
+      showFeedback('error', formatFirestoreError(err, 'تعذر فتح معاينة المرفق من التخزين السحابي.'));
     } finally {
       setPreviewLoadingKey(null);
     }
@@ -417,7 +417,7 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, users, curren
       a.click();
       document.body.removeChild(a);
     } catch (err) {
-      showFeedback('error', formatFirestoreError(err, 'تعذر تحميل المرفق من Firebase.'));
+      showFeedback('error', formatFirestoreError(err, 'تعذر تحميل المرفق من التخزين السحابي.'));
     } finally {
       setDownloadingKey(null);
     }
@@ -554,7 +554,7 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, users, curren
             <span>إسناد ومتابعة مهام المواقع (Project Tasks)</span>
           </h2>
           <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 font-medium">
-            توزيع المهام وإرفاق الملفات حتى 25 ميجابايت من مدير النظام (مع الحذف التلقائي للمرفقات بعد 48 ساعة من Firebase)
+            توزيع المهام وإرفاق الملفات حتى 25 ميجابايت من مدير النظام (مع الحذف التلقائي للمرفقات بعد 48 ساعة من Cloudflare R2)
           </p>
         </div>
 
@@ -1100,7 +1100,7 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, users, curren
                           اضغط لاختيار ملفات (PDF / Excel / صور / Word / CAD / ZIP) — حتى 25 ميجابايت للملف
                         </span>
                         <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                          المرفقات الحالية: {existingAttachments.length + pendingAttachments.length} من {MAX_TASK_ATTACHMENTS} (تُحفظ مؤقتاً وتُحذف من Firebase بعد 48 ساعة)
+                          المرفقات الحالية: {existingAttachments.length + pendingAttachments.length} من {MAX_TASK_ATTACHMENTS} (تُحفظ سحابياً على Cloudflare R2 وتُحذف تلقائياً بعد 48 ساعة)
                         </span>
                       </>
                     )}
@@ -1260,7 +1260,7 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, users, curren
                   تأكيد حذف المهمة
                 </h3>
                 <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
-                  هل أنت متأكد من حذف المهمة <strong className="text-slate-900 dark:text-white">«{deletingTask.title}»</strong> الخاصة بمشروع <strong>{deletingTask.projectName}</strong>؟ سيتم حذف كافة المرفقات المرتبطة بها من Firebase ولا يمكن التراجع عن هذا الإجراء.
+                  هل أنت متأكد من حذف المهمة <strong className="text-slate-900 dark:text-white">«{deletingTask.title}»</strong> الخاصة بمشروع <strong>{deletingTask.projectName}</strong>؟ سيتم حذف كافة المرفقات المرتبطة بها من Cloudflare R2 ولا يمكن التراجع عن هذا الإجراء.
                 </p>
               </div>
             </div>

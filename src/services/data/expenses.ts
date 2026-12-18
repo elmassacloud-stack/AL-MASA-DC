@@ -27,6 +27,7 @@ import {
   getCachedAttachmentBlob,
   putCachedAttachmentBlob
 } from '../../utils/attachmentBlobCache';
+import { deleteR2Object, fetchR2FileBlob, uploadBlobToR2 } from '../r2Storage';
 
 export function getPersonalExpenses(): PersonalExpense[] {
   try {
@@ -93,14 +94,42 @@ export async function deleteExpenseChunksByIds(
   }
 }
 
+export async function uploadExpenseReceiptToR2(
+  expenseId: string,
+  item: PreparedReportAttachment,
+  onProgress?: (percent: number) => void
+): Promise<{ r2Key: string; contentType: string }> {
+  const blob = item.blob || base64ToBlob(item.base64, item.type || 'image/jpeg');
+  const uploadRes = await uploadBlobToR2({
+    category: 'expenses',
+    scopeId: expenseId,
+    fileId: item.attachmentId,
+    fileName: item.name,
+    contentType: item.type || 'image/jpeg',
+    data: blob,
+    onProgress: (_loaded, _total, pct) => {
+      onProgress?.(Math.min(95, Math.max(15, Math.round(15 + pct * 0.8))));
+    }
+  });
+  void putCachedAttachmentBlob(`exp-${expenseId}-${item.attachmentId}`, blob);
+  return { r2Key: uploadRes.key, contentType: uploadRes.contentType };
+}
+
 export async function deleteExpenseReceiptChunks(
   expenseId: string,
   attachmentId?: string,
-  knownChunkCount?: number
+  knownChunkCount?: number,
+  r2Key?: string
 ): Promise<void> {
   try {
+    if (r2Key) {
+      await deleteR2Object(r2Key).catch(() => false);
+    }
+
     let chunkIds: string[] = [];
-    if (
+    if (knownChunkCount === 0) {
+      chunkIds = [];
+    } else if (
       attachmentId &&
       typeof knownChunkCount === 'number' &&
       Number.isInteger(knownChunkCount) &&
@@ -144,6 +173,34 @@ export async function fetchExpenseReceiptUrl(
   expenseId: string,
   receipt: ReportAttachment
 ): Promise<string> {
+  const resolvedMime =
+    receipt.type ||
+    (receipt.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg');
+
+  // Cloudflare R2 storage path
+  if (receipt.storageMode === 'r2' && receipt.r2Key) {
+    const cacheKey = `exp-${expenseId}-${receipt.id || receipt.r2Key}`;
+    const cached = getCachedPdfBlobUrl(cacheKey);
+    if (cached) return cached;
+
+    const persistedBlob = await getCachedAttachmentBlob(cacheKey);
+    if (persistedBlob) {
+      const url = URL.createObjectURL(persistedBlob);
+      cachePdfBlobUrl(cacheKey, url);
+      return url;
+    }
+
+    const blob = await fetchR2FileBlob(receipt.r2Key, {
+      fileName: receipt.name,
+      fallbackMimeType: resolvedMime
+    });
+    void putCachedAttachmentBlob(cacheKey, blob);
+    const url = URL.createObjectURL(blob);
+    cachePdfBlobUrl(cacheKey, url);
+    return url;
+  }
+
+  // Legacy Firestore chunks fallback
   if (
     receipt.storageMode === 'firestore_chunks' ||
     (receipt.id && receipt.chunkCount && receipt.chunkCount > 0)
@@ -178,12 +235,6 @@ export async function fetchExpenseReceiptUrl(
 
     chunkDocs.sort((a, b) => a.index - b.index);
     const fullBase64 = chunkDocs.map((c) => c.data).join('');
-    const resolvedMime =
-      receipt.type ||
-      (receipt.name.toLowerCase().endsWith('.pdf')
-        ? 'application/pdf'
-        : 'image/jpeg');
-
     const blob = base64ToBlob(fullBase64, resolvedMime);
     void putCachedAttachmentBlob(cacheKey, blob);
     const url = URL.createObjectURL(blob);

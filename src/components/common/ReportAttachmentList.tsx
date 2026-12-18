@@ -135,7 +135,9 @@ export const ReportAttachmentList: React.FC<Props> = ({
           const isPreviewing = loadingPreviewIdx === idx;
           const isDownloading = loadingDownloadIdx === idx;
           const isLegacyLocalBlob =
-            att.storageMode !== 'firestore_chunks' && att.url?.startsWith('blob:');
+            att.storageMode !== 'firestore_chunks' &&
+            att.storageMode !== 'r2' &&
+            att.url?.startsWith('blob:');
 
           return (
             <div

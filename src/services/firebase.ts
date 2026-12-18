@@ -43,6 +43,7 @@ import {
   deleteCachedAttachmentBlob,
   deleteCachedAttachmentBlobsByPrefix
 } from '../utils/attachmentBlobCache';
+import { deleteR2Object } from './r2Storage';
 
 // Primary Firestore & App Authentication configuration (gen-lang-client-0751190379)
 const PRIMARY_FIRESTORE_FALLBACK_CONFIG = {
@@ -692,7 +693,8 @@ export function isDeliverableExpired(
  */
 export async function deleteDeliverableFromFirebase(
   deliverableId: string,
-  knownChunkCount?: number
+  knownChunkCount?: number,
+  r2Key?: string
 ): Promise<boolean> {
   if (!deliverableId || inFlightDeliverableDeletions.has(deliverableId)) {
     return false;
@@ -700,8 +702,15 @@ export async function deleteDeliverableFromFirebase(
 
   inFlightDeliverableDeletions.add(deliverableId);
   try {
+    if (r2Key) {
+      await deleteR2Object(r2Key).catch(() => false);
+    }
+
     let chunkIds: string[] = [];
-    if (
+    if (knownChunkCount === 0) {
+      // R2-backed deliverable has 0 Firestore chunk documents
+      chunkIds = [];
+    } else if (
       typeof knownChunkCount === 'number' &&
       Number.isInteger(knownChunkCount) &&
       knownChunkCount > 0 &&
@@ -814,7 +823,7 @@ export async function purgeExpiredSiteDeliverablesFromFirebase(
       continue;
     }
     try {
-      const deleted = await deleteDeliverableFromFirebase(item.id, item.chunkCount);
+      const deleted = await deleteDeliverableFromFirebase(item.id, item.chunkCount, item.r2Key);
       if (deleted) {
         deletedIds.push(item.id);
       }
@@ -905,12 +914,21 @@ export function isTaskAttachmentExpired(
 export async function deleteTaskAttachmentChunksFromFirebase(
   taskId: string,
   attachmentId: string,
-  knownChunkCount?: number
+  knownChunkCount?: number,
+  r2Key?: string
 ): Promise<void> {
   if (!taskId || !attachmentId) return;
+
+  if (r2Key) {
+    await deleteR2Object(r2Key).catch(() => false);
+  }
+
   let chunkIds: string[] = [];
 
-  if (
+  if (knownChunkCount === 0) {
+    // R2-backed task attachment has 0 Firestore chunk documents
+    chunkIds = [];
+  } else if (
     typeof knownChunkCount === 'number' &&
     Number.isInteger(knownChunkCount) &&
     knownChunkCount > 0 &&
@@ -944,10 +962,17 @@ export async function deleteTaskAttachmentChunksFromFirebase(
 
 export async function deleteAllTaskChunksFromFirebase(
   taskId: string,
-  knownAttachments?: Pick<TaskAttachment, 'id' | 'chunkCount'>[]
+  knownAttachments?: Pick<TaskAttachment, 'id' | 'chunkCount' | 'r2Key'>[]
 ): Promise<void> {
   if (!taskId) return;
   try {
+    const r2Keys = (knownAttachments || [])
+      .map((att) => att.r2Key)
+      .filter((k): k is string => Boolean(k));
+    if (r2Keys.length > 0) {
+      await Promise.allSettled(r2Keys.map((key) => deleteR2Object(key)));
+    }
+
     let chunkIds: string[] = [];
     const hasDeterministicMetadata =
       Array.isArray(knownAttachments) &&
@@ -956,7 +981,7 @@ export async function deleteAllTaskChunksFromFirebase(
           Boolean(att.id) &&
           typeof att.chunkCount === 'number' &&
           Number.isInteger(att.chunkCount) &&
-          att.chunkCount > 0 &&
+          att.chunkCount >= 0 &&
           att.chunkCount <= 200
       );
 
@@ -1033,7 +1058,7 @@ export async function purgeExpiredTaskAttachmentsFromFirebase(
       inFlightTaskAttachmentCleanups.add(lockKey);
       processedAttachments++;
       try {
-        await deleteTaskAttachmentChunksFromFirebase(task.id, att.id, att.chunkCount);
+        await deleteTaskAttachmentChunksFromFirebase(task.id, att.id, att.chunkCount, att.r2Key);
         anyChunkDeleted = true;
       } catch (error) {
         if (getFirestoreErrorCode(error) === 'resource-exhausted') {

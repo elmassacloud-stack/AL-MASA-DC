@@ -8,7 +8,7 @@ import {
   writeBatch
 } from 'firebase/firestore';
 import { SharedExcelLogChunk, SharedExcelLogFile, UserProfile, UserRole } from '../../types';
-import { isSuperAdminEmail, MAX_PDF_FILE_SIZE_BYTES, PDF_CHUNK_SIZE_CHARS } from '../../config';
+import { isSuperAdminEmail, MAX_PDF_FILE_SIZE_BYTES } from '../../config';
 import {
   assertFirestoreWriteAvailable,
   auth,
@@ -21,8 +21,7 @@ import {
 } from '../firebase';
 import {
   base64ToArrayBuffer,
-  splitBase64IntoChunks,
-  uint8ArrayToBase64
+  getExcelMimeType
 } from '../../utils/pdfUtils';
 import { safeStorage, STORAGE_KEYS, stripUndefined } from './shared';
 import {
@@ -30,6 +29,7 @@ import {
   getCachedAttachmentBlob,
   putCachedAttachmentBlob
 } from '../../utils/attachmentBlobCache';
+import { deleteR2Object, fetchR2FileBlob, uploadBlobToR2 } from '../r2Storage';
 
 export interface ExcelLogsDomainContext {
   getCurrentUser: () => UserProfile | null;
@@ -93,12 +93,6 @@ export async function uploadSharedExcelLog(
     throw new Error('حجم ملف Excel يتجاوز الحد الأقصى المسموح للمزامنة السحابية (25 ميجابايت).');
   }
 
-  const base64 = uint8ArrayToBase64(new Uint8Array(payload.buffer));
-  const chunks = splitBase64IntoChunks(base64, PDF_CHUNK_SIZE_CHARS);
-  if (chunks.length === 0 || chunks.length > 60) {
-    throw new Error('تعذر تجهيز ملف Excel للمزامنة السحابية بسبب حجمه.');
-  }
-
   const activeUser = ctx.getCurrentUser();
   const isAdminActor =
     activeUser?.role === 'admin' || isSuperAdminEmail(firebaseUser.email || activeUser?.email);
@@ -116,14 +110,30 @@ export async function uploadSharedExcelLog(
     .trim()
     .replace(/[^a-zA-Z0-9_-]/g, '_')
     .slice(0, 128);
+  const resolvedFileName = (payload.fileName || 'log.xlsx').trim().slice(0, 260) || 'log.xlsx';
+  const excelMime = getExcelMimeType(resolvedFileName);
+
+  const existingLogs = getSharedExcelLogs();
+  const previousRecord = existingLogs.find((item) => item.id === safeId);
+
+  const uploadRes = await uploadBlobToR2({
+    category: 'excel-logs',
+    scopeId: safeProjectId,
+    fileId: `${safeId}-${Date.now().toString(36)}`,
+    fileName: resolvedFileName,
+    contentType: excelMime,
+    data: payload.buffer
+  });
 
   const record: SharedExcelLogFile = stripUndefined({
     id: safeId,
     projectId: safeProjectId,
     projectName: (payload.projectName || 'مشروع').trim().slice(0, 200) || 'مشروع',
-    fileName: (payload.fileName || 'log.xlsx').trim().slice(0, 260) || 'log.xlsx',
+    fileName: resolvedFileName,
     fileSizeBytes: Math.round(totalBytes),
-    chunkCount: chunks.length,
+    chunkCount: 0,
+    storageMode: 'r2',
+    r2Key: uploadRes.key,
     uploadedBy: firebaseUser.uid.slice(0, 128),
     uploaderName:
       (activeUser?.displayName || firebaseUser.displayName || firebaseUser.email || 'مستخدم')
@@ -138,44 +148,21 @@ export async function uploadSharedExcelLog(
   try {
     await setDoc(doc(db, 'excelLogs', safeId), record);
   } catch (error) {
+    await deleteR2Object(uploadRes.key).catch(() => false);
     handleFirestoreError(error, OperationType.CREATE, `excelLogs/${safeId}`);
   }
 
-  try {
-    const BATCH_CONCURRENCY = 5;
-    for (let start = 0; start < chunks.length; start += BATCH_CONCURRENCY) {
-      const end = Math.min(start + BATCH_CONCURRENCY, chunks.length);
-      const batchPromises: Promise<void>[] = [];
-      for (let idx = start; idx < end; idx++) {
-        const chunkDoc: SharedExcelLogChunk = {
-          index: idx,
-          data: chunks[idx]
-        };
-        batchPromises.push(
-          setDoc(doc(db, 'excelLogs', safeId, 'chunks', `chunk-${idx}`), chunkDoc)
-        );
-      }
-      await Promise.all(batchPromises);
-    }
-  } catch (error) {
-    await deleteSharedExcelLog(safeId, ctx).catch(() =>
-      deleteDoc(doc(db, 'excelLogs', safeId)).catch(() => undefined)
-    );
-    handleFirestoreError(error, OperationType.CREATE, `excelLogs/${safeId}/chunks`);
+  // Clean up previous R2 object if overwriting the same log ID with a new key
+  if (previousRecord?.r2Key && previousRecord.r2Key !== uploadRes.key) {
+    void deleteR2Object(previousRecord.r2Key);
   }
 
-  const currentList = getSharedExcelLogs();
-  const nextList = [record, ...currentList.filter((item) => item.id !== record.id)];
+  const nextList = [record, ...existingLogs.filter((item) => item.id !== record.id)];
   safeStorage.setJson(STORAGE_KEYS.EXCEL_LOGS, nextList);
 
   const cacheKey = `excellog-${record.id}-${record.updatedAt || record.createdAt}`;
   void deleteCachedAttachmentBlobsByPrefix(`excellog-${record.id}-`).then(() =>
-    putCachedAttachmentBlob(
-      cacheKey,
-      new Blob([payload.buffer], {
-        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-      })
-    )
+    putCachedAttachmentBlob(cacheKey, new Blob([payload.buffer], { type: excelMime }))
   );
 
   ctx.notify();
@@ -198,6 +185,18 @@ export async function fetchSharedExcelLogBuffer(log: SharedExcelLogFile): Promis
     return persistedBlob.arrayBuffer();
   }
 
+  // Cloudflare R2 storage path
+  if (log.storageMode === 'r2' && log.r2Key) {
+    const excelMime = getExcelMimeType(log.fileName || 'log.xlsx');
+    const blob = await fetchR2FileBlob(log.r2Key, {
+      fileName: log.fileName,
+      fallbackMimeType: excelMime
+    });
+    void putCachedAttachmentBlob(cacheKey, blob);
+    return blob.arrayBuffer();
+  }
+
+  // Legacy Firestore chunks fallback
   let chunkDocs: SharedExcelLogChunk[] = [];
   try {
     const snap = await getDocs(collection(db, 'excelLogs', log.id, 'chunks'));
@@ -295,9 +294,15 @@ export async function deleteSharedExcelLog(
 
   const targetLog = logs.find((item) => item.id === logId);
 
+  if (targetLog?.r2Key) {
+    await deleteR2Object(targetLog.r2Key).catch(() => false);
+  }
+
   try {
     let chunkIds: string[] = [];
-    if (
+    if (targetLog && targetLog.chunkCount === 0) {
+      chunkIds = [];
+    } else if (
       targetLog &&
       typeof targetLog.chunkCount === 'number' &&
       Number.isInteger(targetLog.chunkCount) &&
@@ -352,22 +357,31 @@ export async function deleteAllSharedExcelLogs(
 
   assertFirestoreWriteAvailable();
 
-  let logDocs: Array<{ id: string; chunkCount?: number }> = [];
+  let logDocs: Array<{ id: string; chunkCount?: number; r2Key?: string }> = [];
   try {
     const snap = await getDocs(collection(db, 'excelLogs'));
-    logDocs = snap.docs.map((d) => ({
-      id: d.id,
-      chunkCount: (d.data() as Partial<SharedExcelLogFile>).chunkCount
-    }));
+    logDocs = snap.docs.map((d) => {
+      const data = d.data() as Partial<SharedExcelLogFile>;
+      return {
+        id: d.id,
+        chunkCount: data.chunkCount,
+        r2Key: data.r2Key
+      };
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'excelLogs');
   }
 
   for (const logEntry of logDocs) {
     const logId = logEntry.id;
+    if (logEntry.r2Key) {
+      await deleteR2Object(logEntry.r2Key).catch(() => false);
+    }
     try {
       let chunkIds: string[] = [];
-      if (
+      if (logEntry.chunkCount === 0) {
+        chunkIds = [];
+      } else if (
         typeof logEntry.chunkCount === 'number' &&
         Number.isInteger(logEntry.chunkCount) &&
         logEntry.chunkCount > 0 &&

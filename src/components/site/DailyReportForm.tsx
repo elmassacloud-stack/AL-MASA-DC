@@ -1123,11 +1123,11 @@ export const DailyReportForm: React.FC<Props> = ({
                   <Paperclip className="w-4 h-4" />
                 )}
                 <span>
-                  {isPreparingAttachments ? 'جاري تجهيز الملف...' : 'إرفاق PDF أو صورة أو Excel'}
+                  {isPreparingAttachments ? 'جاري تجهيز الملف...' : 'إرفاق PDF / صورة / Excel / CAD / Word'}
                 </span>
                 <input
                   type="file"
-                  accept="application/pdf,.pdf,image/jpeg,image/png,image/webp,.xlsx,.xls,.xlsm,.xlsb,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"
+                  accept="application/pdf,.pdf,image/jpeg,image/png,image/webp,.xlsx,.xls,.xlsm,.xlsb,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,.doc,.docx,.dwg,.dxf,.zip,.rar"
                   multiple
                   disabled={
                     isPreparingAttachments ||

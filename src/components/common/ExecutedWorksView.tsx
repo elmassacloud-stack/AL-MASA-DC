@@ -1839,7 +1839,7 @@ export const ExecutedWorksView: React.FC<Props> = ({
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 font-bold text-slate-800 dark:text-slate-100">
                     <Paperclip className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                    <span>رفع تقرير يومي (صورة / PDF / Excel)</span>
+                    <span>رفع تقرير يومي (صورة / PDF / Excel / CAD / Word)</span>
                   </div>
                   <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                     {existingAttachments.length + pendingAttachments.length} / {MAX_REPORT_ATTACHMENTS} ملفات
@@ -1850,7 +1850,7 @@ export const ExecutedWorksView: React.FC<Props> = ({
                   ref={fileInputRef}
                   type="file"
                   multiple
-                  accept="image/*,.pdf,.xlsx,.xls,.xlsm,.xlsb,.csv"
+                  accept="image/*,.pdf,.xlsx,.xls,.xlsm,.xlsb,.csv,.doc,.docx,.dwg,.dxf,.zip,.rar"
                   onChange={(e) => {
                     if (e.target.files) {
                       handleFilesSelected(e.target.files);

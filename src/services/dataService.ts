@@ -172,6 +172,7 @@ import {
   getCachedAttachmentBlob,
   putCachedAttachmentBlob
 } from '../utils/attachmentBlobCache';
+import { deleteR2Object, fetchR2FileBlob, uploadBlobToR2 } from './r2Storage';
 
 export type {
   CreateUserPayload,
@@ -2243,84 +2244,91 @@ class DataService {
     return true;
   }
 
-  private async uploadExecutedWorkAttachmentChunks(
+  private async uploadExecutedWorkAttachmentsToR2(
     workId: string,
-    preparedFiles: { item: PreparedReportAttachment; chunks: string[] }[],
+    preparedFiles: PreparedReportAttachment[],
     onProgress?: (progress: ReportUploadProgress) => void
-  ): Promise<string[]> {
-    const writtenChunkIds: string[] = [];
+  ): Promise<{
+    uploaded: Array<{ item: PreparedReportAttachment; r2Key: string; contentType: string }>;
+    uploadedKeys: string[];
+  }> {
+    const uploaded: Array<{ item: PreparedReportAttachment; r2Key: string; contentType: string }> = [];
+    const uploadedKeys: string[] = [];
     const totalFiles = preparedFiles.length;
-    const totalChunks = preparedFiles.reduce((sum, entry) => sum + entry.chunks.length, 0);
     const totalBytes = Math.max(
       1,
-      preparedFiles.reduce((sum, entry) => sum + entry.item.size, 0)
+      preparedFiles.reduce((sum, item) => sum + item.size, 0)
     );
-    let uploadedChunks = 0;
-    const BATCH_CONCURRENCY = 5;
+    let completedBytes = 0;
 
-    for (let fileIdx = 0; fileIdx < preparedFiles.length; fileIdx++) {
-      const { item, chunks } = preparedFiles[fileIdx];
-      for (let start = 0; start < chunks.length; start += BATCH_CONCURRENCY) {
-        const end = Math.min(start + BATCH_CONCURRENCY, chunks.length);
-        const batchPromises: Promise<void>[] = [];
+    try {
+      for (let fileIdx = 0; fileIdx < preparedFiles.length; fileIdx++) {
+        const item = preparedFiles[fileIdx];
+        const blob = item.blob || base64ToBlob(item.base64, item.type || 'application/octet-stream');
 
-        for (let chunkIdx = start; chunkIdx < end; chunkIdx++) {
-          const chunkId = `${item.attachmentId}_${chunkIdx}`;
-          const chunkDoc: ReportAttachmentChunk = {
-            attachmentId: item.attachmentId,
-            index: chunkIdx,
-            data: chunks[chunkIdx]
-          };
+        const uploadRes = await uploadBlobToR2({
+          category: 'executed-works',
+          scopeId: workId,
+          fileId: item.attachmentId,
+          fileName: item.name,
+          contentType: item.type || 'application/octet-stream',
+          data: blob,
+          onProgress: (loadedBytes) => {
+            const aggregateLoaded = Math.min(totalBytes, completedBytes + loadedBytes);
+            const percent = Math.min(
+              95,
+              Math.max(12, Math.round(12 + (aggregateLoaded / totalBytes) * 82))
+            );
+            onProgress?.({
+              percent,
+              currentFileIndex: fileIdx + 1,
+              totalFiles,
+              currentFileName: item.name,
+              uploadedChunks: fileIdx,
+              totalChunks: totalFiles,
+              uploadedBytes: aggregateLoaded,
+              totalBytes,
+              stage: 'uploading'
+            });
+          }
+        });
 
-          batchPromises.push(
-            setDoc(doc(db, 'executedWorks', workId, 'chunks', chunkId), chunkDoc).then(() => {
-              writtenChunkIds.push(chunkId);
-              uploadedChunks += 1;
-              const isAllDone = uploadedChunks === totalChunks;
-              const percent = isAllDone
-                ? 96
-                : Math.min(95, Math.round(12 + (uploadedChunks / Math.max(1, totalChunks)) * 83));
-              const uploadedBytes = Math.min(
-                totalBytes,
-                Math.round((uploadedChunks / Math.max(1, totalChunks)) * totalBytes)
-              );
-              onProgress?.({
-                percent,
-                currentFileIndex: fileIdx + 1,
-                totalFiles,
-                currentFileName: item.name,
-                uploadedChunks,
-                totalChunks,
-                uploadedBytes,
-                totalBytes,
-                stage: isAllDone ? 'finalizing' : 'uploading'
-              });
-            })
-          );
-        }
+        completedBytes += item.size;
+        uploadedKeys.push(uploadRes.key);
+        uploaded.push({
+          item,
+          r2Key: uploadRes.key,
+          contentType: uploadRes.contentType
+        });
 
-        await Promise.all(batchPromises);
+        void putCachedAttachmentBlob(`exec-${workId}-${item.attachmentId}`, blob);
       }
-    }
 
-    return writtenChunkIds;
-  }
-
-  private async deleteExecutedWorkChunksByIds(workId: string, chunkIds: string[]) {
-    for (const chunkId of chunkIds) {
-      await deleteDoc(doc(db, 'executedWorks', workId, 'chunks', chunkId)).catch(() => undefined);
+      return { uploaded, uploadedKeys };
+    } catch (error) {
+      if (uploadedKeys.length > 0) {
+        await Promise.allSettled(uploadedKeys.map((key) => deleteR2Object(key)));
+      }
+      throw error;
     }
   }
 
   private async deleteExecutedWorkAttachmentChunks(
     workId: string,
     attachmentId: string,
-    knownChunkCount?: number
+    knownChunkCount?: number,
+    r2Key?: string
   ) {
-    if (!attachmentId) return;
+    if (!attachmentId && !r2Key) return;
     try {
+      if (r2Key) {
+        await deleteR2Object(r2Key).catch(() => false);
+      }
+
       let chunkIds: string[] = [];
-      if (
+      if (knownChunkCount === 0 || !attachmentId) {
+        chunkIds = [];
+      } else if (
         typeof knownChunkCount === 'number' &&
         Number.isInteger(knownChunkCount) &&
         knownChunkCount > 0 &&
@@ -2349,9 +2357,11 @@ class DataService {
         }
       }
 
-      const cacheKey = `exec-${workId}-${attachmentId}`;
-      revokePdfBlobUrl(cacheKey);
-      void deleteCachedAttachmentBlob(cacheKey);
+      if (attachmentId) {
+        const cacheKey = `exec-${workId}-${attachmentId}`;
+        revokePdfBlobUrl(cacheKey);
+        void deleteCachedAttachmentBlob(cacheKey);
+      }
     } catch {
       // Ignore background cleanup errors
     }
@@ -2364,42 +2374,81 @@ class DataService {
   ): Promise<ExecutedWork> {
     assertFirestoreWriteAvailable();
     const existingStaticAttachments = (work.attachments || []).filter(
-      (att) => att.storageMode !== 'firestore_chunks' && att.url && !att.url.startsWith('blob:')
+      (att) =>
+        att.storageMode !== 'firestore_chunks' &&
+        att.storageMode !== 'r2' &&
+        att.url &&
+        !att.url.startsWith('blob:')
     );
     if (existingStaticAttachments.length + pendingAttachments.length > MAX_REPORT_ATTACHMENTS) {
       throw new Error(`الحد الأقصى للمرفقات هو ${MAX_REPORT_ATTACHMENTS} ملفات.`);
     }
 
-    const preparedChunked = pendingAttachments.map((item) => {
+    for (const item of pendingAttachments) {
       if (item.size <= 0 || item.size > MAX_REPORT_ATTACHMENT_SIZE_BYTES) {
         throw new Error(`حجم المرفق «${item.name}» يتجاوز الحد الأقصى المسموح (5 ميجابايت).`);
       }
-      const chunks = splitBase64IntoChunks(item.base64, REPORT_ATTACHMENT_CHUNK_SIZE_CHARS);
-      if (chunks.length === 0 || chunks.length >= 20) {
-        throw new Error(`تعذر تجهيز المرفق «${item.name}» للرفع.`);
-      }
-      return { item, chunks };
-    });
+    }
 
     const list = this.getExecutedWorks();
     const now = new Date().toISOString();
-    const chunkedMeta: ReportAttachment[] = preparedChunked.map(({ item, chunks }) => ({
-      id: item.attachmentId,
-      name: item.name,
-      url: 'firestore://chunked',
-      size: item.size,
-      type: item.type,
-      chunkCount: chunks.length,
-      storageMode: 'firestore_chunks',
-      uploadedAt: now
-    }));
-    const finalAttachments = [...existingStaticAttachments, ...chunkedMeta].slice(
+    const workId = 'exec-' + Date.now().toString(36) + '-' + Math.random().toString(36).substring(2, 5);
+    const totalBytes = pendingAttachments.reduce((sum, item) => sum + item.size, 0);
+
+    let uploadedMeta: ReportAttachment[] = [];
+    let uploadedR2Keys: string[] = [];
+
+    if (pendingAttachments.length > 0) {
+      onProgress?.({
+        percent: 8,
+        currentFileIndex: 1,
+        totalFiles: pendingAttachments.length,
+        currentFileName: pendingAttachments[0].name,
+        uploadedChunks: 0,
+        totalChunks: pendingAttachments.length,
+        uploadedBytes: 0,
+        totalBytes,
+        stage: 'uploading'
+      });
+
+      const uploadResult = await this.uploadExecutedWorkAttachmentsToR2(
+        workId,
+        pendingAttachments,
+        onProgress
+      );
+      uploadedR2Keys = uploadResult.uploadedKeys;
+      uploadedMeta = uploadResult.uploaded.map(({ item, r2Key, contentType }) => ({
+        id: item.attachmentId,
+        name: item.name,
+        url: 'r2://object',
+        size: item.size,
+        type: contentType || item.type,
+        chunkCount: 0,
+        storageMode: 'r2',
+        r2Key,
+        uploadedAt: now
+      }));
+
+      onProgress?.({
+        percent: 96,
+        currentFileIndex: pendingAttachments.length,
+        totalFiles: pendingAttachments.length,
+        currentFileName: pendingAttachments[pendingAttachments.length - 1].name,
+        uploadedChunks: pendingAttachments.length,
+        totalChunks: pendingAttachments.length,
+        uploadedBytes: totalBytes,
+        totalBytes,
+        stage: 'metadata'
+      });
+    }
+
+    const finalAttachments = [...existingStaticAttachments, ...uploadedMeta].slice(
       0,
       MAX_REPORT_ATTACHMENTS
     );
 
     const newWork: ExecutedWork = stripUndefined({
-      id: 'exec-' + Date.now().toString(36) + '-' + Math.random().toString(36).substring(2, 5),
+      id: workId,
       projectId: work.projectId,
       projectName: work.projectName.trim().slice(0, 200),
       workDate: work.workDate.trim().slice(0, 20),
@@ -2425,49 +2474,23 @@ class DataService {
       updatedAt: now
     });
 
-    const totalBytes = preparedChunked.reduce((sum, entry) => sum + entry.item.size, 0);
-    const totalChunks = preparedChunked.reduce((sum, entry) => sum + entry.chunks.length, 0);
-    if (preparedChunked.length > 0) {
-      onProgress?.({
-        percent: 8,
-        currentFileIndex: 1,
-        totalFiles: preparedChunked.length,
-        currentFileName: preparedChunked[0].item.name,
-        uploadedChunks: 0,
-        totalChunks,
-        uploadedBytes: 0,
-        totalBytes,
-        stage: 'metadata'
-      });
-    }
-
     try {
       await setDoc(doc(db, 'executedWorks', newWork.id), stripUndefined(newWork));
     } catch (error) {
+      if (uploadedR2Keys.length > 0) {
+        await Promise.allSettled(uploadedR2Keys.map((key) => deleteR2Object(key)));
+      }
       handleFirestoreError(error, OperationType.CREATE, `executedWorks/${newWork.id}`);
     }
 
-    if (preparedChunked.length > 0) {
-      let writtenChunkIds: string[] = [];
-      try {
-        writtenChunkIds = await this.uploadExecutedWorkAttachmentChunks(
-          newWork.id,
-          preparedChunked,
-          onProgress
-        );
-      } catch (error) {
-        await this.deleteExecutedWorkChunksByIds(newWork.id, writtenChunkIds);
-        await deleteDoc(doc(db, 'executedWorks', newWork.id)).catch(() => undefined);
-        handleFirestoreError(error, OperationType.CREATE, `executedWorks/${newWork.id}/chunks`);
-      }
-
+    if (pendingAttachments.length > 0) {
       onProgress?.({
         percent: 100,
-        currentFileIndex: preparedChunked.length,
-        totalFiles: preparedChunked.length,
-        currentFileName: preparedChunked[preparedChunked.length - 1].item.name,
-        uploadedChunks: totalChunks,
-        totalChunks,
+        currentFileIndex: pendingAttachments.length,
+        totalFiles: pendingAttachments.length,
+        currentFileName: pendingAttachments[pendingAttachments.length - 1].name,
+        uploadedChunks: pendingAttachments.length,
+        totalChunks: pendingAttachments.length,
         uploadedBytes: totalBytes,
         totalBytes,
         stage: 'finalizing'
@@ -2527,7 +2550,7 @@ class DataService {
       updates.attachments !== undefined || pendingAttachments.length > 0;
 
     let nextAttachments: ReportAttachment[] | undefined = existing.attachments;
-    let writtenChunkIds: string[] = [];
+    let uploadedR2Keys: string[] = [];
 
     if (shouldTouchAttachments) {
       const keptAttachments = (updates.attachments ?? existing.attachments ?? []).filter(
@@ -2537,54 +2560,45 @@ class DataService {
         throw new Error(`الحد الأقصى للمرفقات هو ${MAX_REPORT_ATTACHMENTS} ملفات.`);
       }
 
-      const preparedChunked = pendingAttachments.map((item) => {
+      for (const item of pendingAttachments) {
         if (item.size <= 0 || item.size > MAX_REPORT_ATTACHMENT_SIZE_BYTES) {
           throw new Error(`حجم المرفق «${item.name}» يتجاوز الحد الأقصى المسموح (5 ميجابايت).`);
         }
-        const chunks = splitBase64IntoChunks(item.base64, REPORT_ATTACHMENT_CHUNK_SIZE_CHARS);
-        if (chunks.length === 0 || chunks.length >= 20) {
-          throw new Error(`تعذر تجهيز المرفق «${item.name}» للرفع.`);
-        }
-        return { item, chunks };
-      });
+      }
 
-      if (preparedChunked.length > 0) {
-        const totalBytes = preparedChunked.reduce((sum, entry) => sum + entry.item.size, 0);
-        const totalChunks = preparedChunked.reduce((sum, entry) => sum + entry.chunks.length, 0);
+      let newlyUploadedMeta: ReportAttachment[] = [];
+      if (pendingAttachments.length > 0) {
+        const totalBytes = pendingAttachments.reduce((sum, item) => sum + item.size, 0);
         onProgress?.({
           percent: 10,
           currentFileIndex: 1,
-          totalFiles: preparedChunked.length,
-          currentFileName: preparedChunked[0].item.name,
+          totalFiles: pendingAttachments.length,
+          currentFileName: pendingAttachments[0].name,
           uploadedChunks: 0,
-          totalChunks,
+          totalChunks: pendingAttachments.length,
           uploadedBytes: 0,
           totalBytes,
           stage: 'uploading'
         });
 
-        try {
-          writtenChunkIds = await this.uploadExecutedWorkAttachmentChunks(
-            workId,
-            preparedChunked,
-            onProgress
-          );
-        } catch (error) {
-          await this.deleteExecutedWorkChunksByIds(workId, writtenChunkIds);
-          handleFirestoreError(error, OperationType.CREATE, `executedWorks/${workId}/chunks`);
-        }
+        const uploadResult = await this.uploadExecutedWorkAttachmentsToR2(
+          workId,
+          pendingAttachments,
+          onProgress
+        );
+        uploadedR2Keys = uploadResult.uploadedKeys;
+        newlyUploadedMeta = uploadResult.uploaded.map(({ item, r2Key, contentType }) => ({
+          id: item.attachmentId,
+          name: item.name,
+          url: 'r2://object',
+          size: item.size,
+          type: contentType || item.type,
+          chunkCount: 0,
+          storageMode: 'r2',
+          r2Key,
+          uploadedAt: updatedAt
+        }));
       }
-
-      const newlyUploadedMeta: ReportAttachment[] = preparedChunked.map(({ item, chunks }) => ({
-        id: item.attachmentId,
-        name: item.name,
-        url: 'firestore://chunked',
-        size: item.size,
-        type: item.type,
-        chunkCount: chunks.length,
-        storageMode: 'firestore_chunks',
-        uploadedAt: updatedAt
-      }));
 
       nextAttachments = [...keptAttachments, ...newlyUploadedMeta].slice(0, MAX_REPORT_ATTACHMENTS);
     }
@@ -2653,22 +2667,25 @@ class DataService {
     try {
       await updateDoc(doc(db, 'executedWorks', workId), patch);
     } catch (error) {
-      if (writtenChunkIds.length > 0) {
-        await this.deleteExecutedWorkChunksByIds(workId, writtenChunkIds);
+      if (uploadedR2Keys.length > 0) {
+        await Promise.allSettled(uploadedR2Keys.map((key) => deleteR2Object(key)));
       }
       handleFirestoreError(error, OperationType.UPDATE, `executedWorks/${workId}`);
     }
 
-    // Delete orphaned chunks for any removed attachment
+    // Delete orphaned R2 objects or legacy Firestore chunks for any removed attachment
     if (shouldTouchAttachments) {
       const keptIds = new Set((nextAttachments || []).map((a) => a.id).filter(Boolean));
-      const removedChunkedAtts = (existing.attachments || []).filter(
-        (a) => a.storageMode === 'firestore_chunks' && a.id && !keptIds.has(a.id)
+      const removedAtts = (existing.attachments || []).filter(
+        (a) =>
+          (a.storageMode === 'r2' || a.storageMode === 'firestore_chunks') &&
+          a.id &&
+          !keptIds.has(a.id)
       );
-      if (removedChunkedAtts.length > 0) {
+      if (removedAtts.length > 0) {
         Promise.allSettled(
-          removedChunkedAtts.map((att) =>
-            this.deleteExecutedWorkAttachmentChunks(workId, att.id!, att.chunkCount)
+          removedAtts.map((att) =>
+            this.deleteExecutedWorkAttachmentChunks(workId, att.id!, att.chunkCount, att.r2Key)
           )
         ).catch(() => undefined);
       }
@@ -2681,8 +2698,8 @@ class DataService {
         currentFileIndex: pendingAttachments.length,
         totalFiles: pendingAttachments.length,
         currentFileName: pendingAttachments[pendingAttachments.length - 1].name,
-        uploadedChunks: writtenChunkIds.length,
-        totalChunks: writtenChunkIds.length,
+        uploadedChunks: pendingAttachments.length,
+        totalChunks: pendingAttachments.length,
         uploadedBytes: totalBytes,
         totalBytes,
         stage: 'finalizing'
@@ -2702,15 +2719,23 @@ class DataService {
     const target = list.find((w) => w.id === workId);
     if (!target) return false;
 
-    // Delete chunked attachments first while parent doc still exists for security rule verification
+    // Delete R2 objects and any legacy Firestore chunked attachments first
     try {
-      const chunkedAtts = (target.attachments || []).filter(
+      const r2Keys = (target.attachments || [])
+        .map((att) => att.r2Key)
+        .filter((k): k is string => Boolean(k));
+      if (r2Keys.length > 0) {
+        await Promise.allSettled(r2Keys.map((key) => deleteR2Object(key)));
+      }
+
+      const legacyChunkedAtts = (target.attachments || []).filter(
         (att) =>
-          att.storageMode === 'firestore_chunks' ||
-          (Boolean(att.id) && typeof att.chunkCount === 'number' && att.chunkCount > 0)
+          att.storageMode !== 'r2' &&
+          (att.storageMode === 'firestore_chunks' ||
+            (Boolean(att.id) && typeof att.chunkCount === 'number' && att.chunkCount > 0))
       );
-      if (chunkedAtts.length > 0) {
-        const hasDeterministicMetadata = chunkedAtts.every(
+      if (legacyChunkedAtts.length > 0) {
+        const hasDeterministicMetadata = legacyChunkedAtts.every(
           (att) =>
             Boolean(att.id) &&
             typeof att.chunkCount === 'number' &&
@@ -2720,7 +2745,7 @@ class DataService {
         );
         let chunkIds: string[] = [];
         if (hasDeterministicMetadata) {
-          for (const att of chunkedAtts) {
+          for (const att of legacyChunkedAtts) {
             for (let idx = 0; idx < att.chunkCount!; idx++) {
               chunkIds.push(`${att.id}_${idx}`);
             }
@@ -2766,6 +2791,38 @@ class DataService {
     workId: string,
     attachment: ReportAttachment
   ): Promise<string> {
+    const resolvedMime =
+      attachment.type ||
+      (isExcelFileName(attachment.name)
+        ? getExcelMimeType(attachment.name)
+        : attachment.name.toLowerCase().endsWith('.pdf')
+          ? 'application/pdf'
+          : 'application/octet-stream');
+
+    // Cloudflare R2 storage path
+    if (attachment.storageMode === 'r2' && attachment.r2Key) {
+      const cacheKey = `exec-${workId}-${attachment.id || attachment.r2Key}`;
+      const cached = getCachedPdfBlobUrl(cacheKey);
+      if (cached) return cached;
+
+      const persistedBlob = await getCachedAttachmentBlob(cacheKey);
+      if (persistedBlob) {
+        const url = URL.createObjectURL(persistedBlob);
+        cachePdfBlobUrl(cacheKey, url);
+        return url;
+      }
+
+      const blob = await fetchR2FileBlob(attachment.r2Key, {
+        fileName: attachment.name,
+        fallbackMimeType: resolvedMime
+      });
+      void putCachedAttachmentBlob(cacheKey, blob);
+      const url = URL.createObjectURL(blob);
+      cachePdfBlobUrl(cacheKey, url);
+      return url;
+    }
+
+    // Legacy Firestore chunks fallback
     if (
       attachment.storageMode === 'firestore_chunks' ||
       (attachment.id && attachment.chunkCount && attachment.chunkCount > 0)
@@ -2800,14 +2857,6 @@ class DataService {
 
       chunkDocs.sort((a, b) => a.index - b.index);
       const fullBase64 = chunkDocs.map((c) => c.data).join('');
-      const resolvedMime =
-        attachment.type ||
-        (isExcelFileName(attachment.name)
-          ? getExcelMimeType(attachment.name)
-          : attachment.name.toLowerCase().endsWith('.pdf')
-            ? 'application/pdf'
-            : 'application/octet-stream');
-
       const blob = base64ToBlob(fullBase64, resolvedMime);
       void putCachedAttachmentBlob(cacheKey, blob);
       const url = URL.createObjectURL(blob);
@@ -2917,9 +2966,10 @@ class DataService {
   private async deleteReportAttachmentChunks(
     reportId: string,
     attachmentId: string,
-    knownChunkCount?: number
+    knownChunkCount?: number,
+    r2Key?: string
   ) {
-    return reportsDomain.deleteReportAttachmentChunks(reportId, attachmentId, knownChunkCount);
+    return reportsDomain.deleteReportAttachmentChunks(reportId, attachmentId, knownChunkCount, r2Key);
   }
 
   public async saveReport(
@@ -2931,39 +2981,22 @@ class DataService {
     const reports = this.getReports();
 
     const existingStaticAttachments = (reportData.attachments || []).filter(
-      (att) => att.storageMode !== 'firestore_chunks' && att.url && !att.url.startsWith('blob:')
+      (att) =>
+        att.storageMode !== 'firestore_chunks' &&
+        att.storageMode !== 'r2' &&
+        att.url &&
+        !att.url.startsWith('blob:')
     );
     if (existingStaticAttachments.length + pendingAttachments.length > MAX_REPORT_ATTACHMENTS) {
       throw new Error(`الحد الأقصى للمرفقات في التقرير الواحد هو ${MAX_REPORT_ATTACHMENTS} ملفات.`);
     }
 
     const now = new Date().toISOString();
-    const preparedChunked = pendingAttachments.map((item) => {
+    for (const item of pendingAttachments) {
       if (item.size <= 0 || item.size > MAX_REPORT_ATTACHMENT_SIZE_BYTES) {
         throw new Error(`حجم المرفق «${item.name}» يتجاوز الحد الأقصى المسموح (5 ميجابايت).`);
       }
-      const chunks = splitBase64IntoChunks(item.base64, REPORT_ATTACHMENT_CHUNK_SIZE_CHARS);
-      if (chunks.length === 0 || chunks.length >= 20) {
-        throw new Error(`تعذر تجهيز المرفق «${item.name}» للرفع.`);
-      }
-      return { item, chunks };
-    });
-
-    const chunkedMeta: ReportAttachment[] = preparedChunked.map(({ item, chunks }) => ({
-      id: item.attachmentId,
-      name: item.name,
-      url: 'firestore://chunked',
-      size: item.size,
-      type: item.type,
-      chunkCount: chunks.length,
-      storageMode: 'firestore_chunks',
-      uploadedAt: now
-    }));
-
-    const finalAttachments = [...existingStaticAttachments, ...chunkedMeta].slice(
-      0,
-      MAX_REPORT_ATTACHMENTS
-    );
+    }
 
     const sanitizeRows = (rows: DailyReport['submittedWorks']) =>
       (Array.isArray(rows) ? rows : []).slice(0, 200).map((item, rIdx) =>
@@ -2982,6 +3015,59 @@ class DataService {
       candidateId.length <= 128 && /^[a-zA-Z0-9_\-]+$/.test(candidateId)
         ? candidateId
         : 'rep-' + Date.now().toString(36) + '-' + Math.random().toString(36).substring(2, 6);
+
+    const totalBytes = pendingAttachments.reduce((sum, item) => sum + item.size, 0);
+    let uploadedMeta: ReportAttachment[] = [];
+    let uploadedR2Keys: string[] = [];
+
+    if (pendingAttachments.length > 0) {
+      onProgress?.({
+        percent: 8,
+        currentFileIndex: 1,
+        totalFiles: pendingAttachments.length,
+        currentFileName: pendingAttachments[0].name,
+        uploadedChunks: 0,
+        totalChunks: pendingAttachments.length,
+        uploadedBytes: 0,
+        totalBytes,
+        stage: 'uploading'
+      });
+
+      const uploadResult = await reportsDomain.uploadReportAttachmentsToR2(
+        reportId,
+        pendingAttachments,
+        onProgress
+      );
+      uploadedR2Keys = uploadResult.uploadedKeys;
+      uploadedMeta = uploadResult.uploaded.map(({ item, r2Key, contentType }) => ({
+        id: item.attachmentId,
+        name: item.name,
+        url: 'r2://object',
+        size: item.size,
+        type: contentType || item.type,
+        chunkCount: 0,
+        storageMode: 'r2',
+        r2Key,
+        uploadedAt: now
+      }));
+
+      onProgress?.({
+        percent: 96,
+        currentFileIndex: pendingAttachments.length,
+        totalFiles: pendingAttachments.length,
+        currentFileName: pendingAttachments[pendingAttachments.length - 1].name,
+        uploadedChunks: pendingAttachments.length,
+        totalChunks: pendingAttachments.length,
+        uploadedBytes: totalBytes,
+        totalBytes,
+        stage: 'metadata'
+      });
+    }
+
+    const finalAttachments = [...existingStaticAttachments, ...uploadedMeta].slice(
+      0,
+      MAX_REPORT_ATTACHMENTS
+    );
 
     const sanitizedNotes =
       reportData.notes !== undefined ? String(reportData.notes).trim().slice(0, 4000) : undefined;
@@ -3015,22 +3101,6 @@ class DataService {
       createdAt: now,
       updatedAt: now
     });
-
-    const totalBytes = preparedChunked.reduce((sum, entry) => sum + entry.item.size, 0);
-    const totalChunks = preparedChunked.reduce((sum, entry) => sum + entry.chunks.length, 0);
-    if (preparedChunked.length > 0) {
-      onProgress?.({
-        percent: 8,
-        currentFileIndex: 1,
-        totalFiles: preparedChunked.length,
-        currentFileName: preparedChunked[0].item.name,
-        uploadedChunks: 0,
-        totalChunks,
-        uploadedBytes: 0,
-        totalBytes,
-        stage: 'metadata'
-      });
-    }
 
     const reportDocRef = doc(db, 'reports', newReport.id);
     const OTHER_SENDER_CONFLICT_MSG = 'يوجد تقرير لهذا المشروع في هذا التاريخ من مستخدم آخر';
@@ -3085,6 +3155,9 @@ class DataService {
       savedReport = txResult.report;
       wasUpdate = txResult.wasUpdate;
     } catch (error) {
+      if (uploadedR2Keys.length > 0) {
+        await Promise.allSettled(uploadedR2Keys.map((key) => deleteR2Object(key)));
+      }
       if (error instanceof Error && error.message === OTHER_SENDER_CONFLICT_MSG) {
         throw error;
       }
@@ -3095,26 +3168,14 @@ class DataService {
       );
     }
 
-    if (preparedChunked.length > 0) {
-      try {
-        await this.uploadReportAttachmentChunks(savedReport.id, preparedChunked, onProgress);
-      } catch (error) {
-        for (const entry of preparedChunked) {
-          await this.deleteReportAttachmentChunks(savedReport.id, entry.item.attachmentId);
-        }
-        if (!wasUpdate) {
-          await deleteDoc(doc(db, 'reports', savedReport.id)).catch(() => undefined);
-        }
-        handleFirestoreError(error, OperationType.CREATE, `reports/${savedReport.id}/chunks`);
-      }
-
+    if (pendingAttachments.length > 0) {
       onProgress?.({
         percent: 100,
-        currentFileIndex: preparedChunked.length,
-        totalFiles: preparedChunked.length,
-        currentFileName: preparedChunked[preparedChunked.length - 1].item.name,
-        uploadedChunks: totalChunks,
-        totalChunks,
+        currentFileIndex: pendingAttachments.length,
+        totalFiles: pendingAttachments.length,
+        currentFileName: pendingAttachments[pendingAttachments.length - 1].name,
+        uploadedChunks: pendingAttachments.length,
+        totalChunks: pendingAttachments.length,
         uploadedBytes: totalBytes,
         totalBytes,
         stage: 'finalizing'
@@ -3200,6 +3261,7 @@ class DataService {
         type: att.type,
         chunkCount: att.chunkCount,
         storageMode: att.storageMode,
+        r2Key: att.r2Key,
         uploadedAt: att.uploadedAt
       })
     );
@@ -3208,55 +3270,47 @@ class DataService {
       throw new Error(`الحد الأقصى للمرفقات في التقرير الواحد هو ${MAX_REPORT_ATTACHMENTS} ملفات.`);
     }
 
-    const preparedChunked = pendingNewAttachments.map((item) => {
+    for (const item of pendingNewAttachments) {
       if (item.size <= 0 || item.size > MAX_REPORT_ATTACHMENT_SIZE_BYTES) {
         throw new Error(`حجم المرفق «${item.name}» يتجاوز الحد الأقصى المسموح (5 ميجابايت).`);
       }
-      const chunks = splitBase64IntoChunks(item.base64, REPORT_ATTACHMENT_CHUNK_SIZE_CHARS);
-      if (chunks.length === 0 || chunks.length >= 20) {
-        throw new Error(`تعذر تجهيز المرفق «${item.name}» للرفع.`);
-      }
-      return { item, chunks };
-    });
+    }
 
-    let writtenChunkIds: string[] = [];
-    if (preparedChunked.length > 0) {
-      const totalBytes = preparedChunked.reduce((sum, entry) => sum + entry.item.size, 0);
-      const totalChunks = preparedChunked.reduce((sum, entry) => sum + entry.chunks.length, 0);
+    let uploadedR2Keys: string[] = [];
+    let newlyUploadedMeta: ReportAttachment[] = [];
+
+    if (pendingNewAttachments.length > 0) {
+      const totalBytes = pendingNewAttachments.reduce((sum, item) => sum + item.size, 0);
       onProgress?.({
         percent: 10,
         currentFileIndex: 1,
-        totalFiles: preparedChunked.length,
-        currentFileName: preparedChunked[0].item.name,
+        totalFiles: pendingNewAttachments.length,
+        currentFileName: pendingNewAttachments[0].name,
         uploadedChunks: 0,
-        totalChunks,
+        totalChunks: pendingNewAttachments.length,
         uploadedBytes: 0,
         totalBytes,
         stage: 'uploading'
       });
 
-      try {
-        writtenChunkIds = await this.uploadReportAttachmentChunks(
-          reportId,
-          preparedChunked,
-          onProgress
-        );
-      } catch (error) {
-        await this.deleteChunksByIds(reportId, writtenChunkIds);
-        handleFirestoreError(error, OperationType.CREATE, `reports/${reportId}/chunks`);
-      }
+      const uploadResult = await reportsDomain.uploadReportAttachmentsToR2(
+        reportId,
+        pendingNewAttachments,
+        onProgress
+      );
+      uploadedR2Keys = uploadResult.uploadedKeys;
+      newlyUploadedMeta = uploadResult.uploaded.map(({ item, r2Key, contentType }) => ({
+        id: item.attachmentId,
+        name: item.name,
+        url: 'r2://object',
+        size: item.size,
+        type: contentType || item.type,
+        chunkCount: 0,
+        storageMode: 'r2',
+        r2Key,
+        uploadedAt: updatedAt
+      }));
     }
-
-    const newlyUploadedMeta: ReportAttachment[] = preparedChunked.map(({ item, chunks }) => ({
-      id: item.attachmentId,
-      name: item.name,
-      url: 'firestore://chunked',
-      size: item.size,
-      type: item.type,
-      chunkCount: chunks.length,
-      storageMode: 'firestore_chunks',
-      uploadedAt: updatedAt
-    }));
 
     const sanitizeRows = (rows: DailyReport['submittedWorks']) =>
       (Array.isArray(rows) ? rows : []).slice(0, 200).map((item, rIdx) =>
@@ -3362,42 +3416,44 @@ class DataService {
             })
           );
         } catch (createError) {
-          if (writtenChunkIds.length > 0) {
-            await this.deleteChunksByIds(reportId, writtenChunkIds);
+          if (uploadedR2Keys.length > 0) {
+            await Promise.allSettled(uploadedR2Keys.map((key) => deleteR2Object(key)));
           }
           handleFirestoreError(createError, OperationType.CREATE, `reports/${targetId}`);
         }
       } else {
-        if (writtenChunkIds.length > 0) {
-          await this.deleteChunksByIds(reportId, writtenChunkIds);
+        if (uploadedR2Keys.length > 0) {
+          await Promise.allSettled(uploadedR2Keys.map((key) => deleteR2Object(key)));
         }
         handleFirestoreError(error, OperationType.UPDATE, `reports/${reportId}`);
       }
     }
 
-    // Delete orphaned chunks for any chunked attachment removed by the user
+    // Delete orphaned R2 objects or legacy Firestore chunks for any attachment removed by the user
     const keptIds = new Set(nextAttachments.map((a) => a.id).filter(Boolean));
-    const removedChunkedAtts = (existing.attachments || []).filter(
-      (a) => a.storageMode === 'firestore_chunks' && a.id && !keptIds.has(a.id)
+    const removedAtts = (existing.attachments || []).filter(
+      (a) =>
+        (a.storageMode === 'r2' || a.storageMode === 'firestore_chunks') &&
+        a.id &&
+        !keptIds.has(a.id)
     );
-    if (removedChunkedAtts.length > 0) {
+    if (removedAtts.length > 0) {
       Promise.allSettled(
-        removedChunkedAtts.map((att) =>
-          this.deleteReportAttachmentChunks(reportId, att.id!, att.chunkCount)
+        removedAtts.map((att) =>
+          this.deleteReportAttachmentChunks(reportId, att.id!, att.chunkCount, att.r2Key)
         )
       ).catch(() => undefined);
     }
 
-    if (preparedChunked.length > 0) {
-      const totalBytes = preparedChunked.reduce((sum, entry) => sum + entry.item.size, 0);
-      const totalChunks = preparedChunked.reduce((sum, entry) => sum + entry.chunks.length, 0);
+    if (pendingNewAttachments.length > 0) {
+      const totalBytes = pendingNewAttachments.reduce((sum, item) => sum + item.size, 0);
       onProgress?.({
         percent: 100,
-        currentFileIndex: preparedChunked.length,
-        totalFiles: preparedChunked.length,
-        currentFileName: preparedChunked[preparedChunked.length - 1].item.name,
-        uploadedChunks: totalChunks,
-        totalChunks,
+        currentFileIndex: pendingNewAttachments.length,
+        totalFiles: pendingNewAttachments.length,
+        currentFileName: pendingNewAttachments[pendingNewAttachments.length - 1].name,
+        uploadedChunks: pendingNewAttachments.length,
+        totalChunks: pendingNewAttachments.length,
         uploadedBytes: totalBytes,
         totalBytes,
         stage: 'finalizing'
@@ -3564,13 +3620,20 @@ class DataService {
     const targetReport = reports.find((r) => r.id === reportId);
     if (!targetReport) return false;
 
-    // Clean up any chunked attachment payloads stored under reports/{reportId}/chunks
-    // Uses deterministic chunk IDs when chunkCount is known (0 Firestore reads)
+    // Clean up any R2 objects and legacy Firestore chunks for this report's attachments
+    const r2Keys = (targetReport.attachments || [])
+      .map((att) => att.r2Key)
+      .filter((k): k is string => Boolean(k));
+    if (r2Keys.length > 0) {
+      await Promise.allSettled(r2Keys.map((key) => deleteR2Object(key)));
+    }
+
     try {
       const chunkedAtts = (targetReport.attachments || []).filter(
         (att) =>
-          att.storageMode === 'firestore_chunks' ||
-          (Boolean(att.id) && typeof att.chunkCount === 'number' && att.chunkCount > 0)
+          att.storageMode !== 'r2' &&
+          (att.storageMode === 'firestore_chunks' ||
+            (Boolean(att.id) && typeof att.chunkCount === 'number' && att.chunkCount > 0))
       );
       if (chunkedAtts.length > 0) {
         const hasDeterministicMetadata = chunkedAtts.every(
@@ -3746,33 +3809,67 @@ class DataService {
     const expiresAtMs = nowMs + TASK_ATTACHMENT_RETENTION_MS;
     const expiresAt = new Date(expiresAtMs).toISOString();
     const uploaderId = auth.currentUser?.uid || task.createdBy;
+    const taskId = 'task-' + nowMs.toString(36) + '-' + Math.random().toString(36).substring(2, 5);
 
-    const preparedChunked = pendingAttachments.map((item) => {
+    for (const item of pendingAttachments) {
       if (item.fileSizeBytes <= 0 || item.fileSizeBytes > MAX_TASK_ATTACHMENT_SIZE_BYTES) {
         throw new Error(`حجم الملف «${item.name}» يتجاوز الحد الأقصى المسموح (25 ميجابايت).`);
       }
-      const chunks = splitBase64IntoChunks(item.base64, TASK_ATTACHMENT_CHUNK_SIZE_CHARS);
-      if (chunks.length === 0 || chunks.length >= 60) {
-        throw new Error(`تعذر تجهيز المرفق «${item.name}» للرفع.`);
-      }
-      return { item, chunks, expiresAtMs };
-    });
+    }
 
-    const attachmentsMeta: TaskAttachment[] = preparedChunked.map(({ item, chunks }) =>
-      stripUndefined({
-        id: item.attachmentId,
-        name: item.name,
-        fileFormat: item.fileFormat,
-        mimeType: item.mimeType,
-        fileSizeBytes: item.fileSizeBytes,
-        chunkCount: chunks.length,
-        pageCount: item.pageCount,
-        uploadedBy: uploaderId,
-        createdAt: now,
-        expiresAt,
-        expiresAtMs
-      })
-    );
+    const totalBytes = pendingAttachments.reduce((sum, item) => sum + item.fileSizeBytes, 0);
+    let attachmentsMeta: TaskAttachment[] = [];
+    let uploadedR2Keys: string[] = [];
+
+    if (pendingAttachments.length > 0) {
+      onProgress?.({
+        percent: 8,
+        currentFileIndex: 1,
+        totalFiles: pendingAttachments.length,
+        currentFileName: pendingAttachments[0].name,
+        uploadedChunks: 0,
+        totalChunks: pendingAttachments.length,
+        uploadedBytes: 0,
+        totalBytes,
+        stage: 'uploading'
+      });
+
+      const uploadResult = await tasksDomain.uploadTaskAttachmentsToR2(
+        taskId,
+        pendingAttachments.map((item) => ({ item, expiresAtMs })),
+        onProgress
+      );
+      uploadedR2Keys = uploadResult.uploadedKeys;
+      attachmentsMeta = uploadResult.uploaded.map(({ item, r2Key, contentType }) =>
+        stripUndefined({
+          id: item.attachmentId,
+          name: item.name,
+          fileFormat: item.fileFormat,
+          mimeType: contentType || item.mimeType,
+          fileSizeBytes: item.fileSizeBytes,
+          chunkCount: 0,
+          storageMode: 'r2' as const,
+          r2Key,
+          pageCount: item.pageCount,
+          uploadedBy: uploaderId,
+          createdAt: now,
+          expiresAt,
+          expiresAtMs
+        })
+      );
+
+      onProgress?.({
+        percent: 96,
+        currentFileIndex: pendingAttachments.length,
+        totalFiles: pendingAttachments.length,
+        currentFileName: pendingAttachments[pendingAttachments.length - 1].name,
+        uploadedChunks: pendingAttachments.length,
+        totalChunks: pendingAttachments.length,
+        uploadedBytes: totalBytes,
+        totalBytes,
+        stage: 'metadata'
+      });
+    }
 
     const cleanAssignedUserId =
       typeof task.assignedToUserId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(task.assignedToUserId.trim())
@@ -3788,52 +3885,30 @@ class DataService {
       assignedToUserId: cleanAssignedUserId,
       assignedToUserName: cleanAssignedUserName,
       createdBy: uploaderId,
-      id: 'task-' + nowMs.toString(36) + '-' + Math.random().toString(36).substring(2, 5),
+      id: taskId,
       status: 'pending',
       ...(attachmentsMeta.length > 0 ? { attachments: attachmentsMeta } : {}),
       createdAt: now,
       updatedAt: now
     });
 
-    const totalBytes = preparedChunked.reduce((sum, entry) => sum + entry.item.fileSizeBytes, 0);
-    const totalChunks = preparedChunked.reduce((sum, entry) => sum + entry.chunks.length, 0);
-    if (preparedChunked.length > 0) {
-      onProgress?.({
-        percent: 8,
-        currentFileIndex: 1,
-        totalFiles: preparedChunked.length,
-        currentFileName: preparedChunked[0].item.name,
-        uploadedChunks: 0,
-        totalChunks,
-        uploadedBytes: 0,
-        totalBytes,
-        stage: 'metadata'
-      });
-    }
-
     try {
       await setDoc(doc(db, 'tasks', newTask.id), stripUndefined(newTask));
     } catch (error) {
+      if (uploadedR2Keys.length > 0) {
+        await Promise.allSettled(uploadedR2Keys.map((key) => deleteR2Object(key)));
+      }
       handleFirestoreError(error, OperationType.CREATE, `tasks/${newTask.id}`);
     }
 
-    if (preparedChunked.length > 0) {
-      let writtenIds: string[] = [];
-      try {
-        writtenIds = await this.uploadTaskAttachmentChunks(newTask.id, preparedChunked, onProgress);
-      } catch (error) {
-        await this.deleteTaskChunksByIds(newTask.id, writtenIds);
-        await deleteDoc(doc(db, 'tasks', newTask.id)).catch(() => undefined);
-        handleFirestoreError(error, OperationType.CREATE, `tasks/${newTask.id}/chunks`);
-      }
-
+    if (pendingAttachments.length > 0) {
       onProgress?.({
         percent: 100,
-        currentFileIndex: preparedChunked.length,
-        totalFiles: preparedChunked.length,
-        currentFileName: preparedChunked[preparedChunked.length - 1].item.name,
-        uploadedChunks: totalChunks,
-        totalChunks,
+        currentFileIndex: pendingAttachments.length,
+        totalFiles: pendingAttachments.length,
+        currentFileName: pendingAttachments[pendingAttachments.length - 1].name,
+        uploadedChunks: pendingAttachments.length,
+        totalChunks: pendingAttachments.length,
         uploadedBytes: totalBytes,
         totalBytes,
         stage: 'finalizing'
@@ -3945,57 +4020,54 @@ class DataService {
       throw new Error(`الحد الأقصى للمرفقات في المهمة الواحدة هو ${MAX_TASK_ATTACHMENTS} ملفات.`);
     }
 
-    const preparedChunked = pendingNewAttachments.map((item) => {
+    for (const item of pendingNewAttachments) {
       if (item.fileSizeBytes <= 0 || item.fileSizeBytes > MAX_TASK_ATTACHMENT_SIZE_BYTES) {
         throw new Error(`حجم الملف «${item.name}» يتجاوز الحد الأقصى المسموح (25 ميجابايت).`);
       }
-      const chunks = splitBase64IntoChunks(item.base64, TASK_ATTACHMENT_CHUNK_SIZE_CHARS);
-      if (chunks.length === 0 || chunks.length >= 60) {
-        throw new Error(`تعذر تجهيز المرفق «${item.name}» للرفع.`);
-      }
-      return { item, chunks, expiresAtMs };
-    });
+    }
 
-    let writtenChunkIds: string[] = [];
-    if (preparedChunked.length > 0) {
-      const totalBytes = preparedChunked.reduce((sum, entry) => sum + entry.item.fileSizeBytes, 0);
-      const totalChunks = preparedChunked.reduce((sum, entry) => sum + entry.chunks.length, 0);
+    const uploaderId = auth.currentUser?.uid || existing.createdBy;
+    let uploadedR2Keys: string[] = [];
+    let newlyUploadedMeta: TaskAttachment[] = [];
+
+    if (pendingNewAttachments.length > 0) {
+      const totalBytes = pendingNewAttachments.reduce((sum, item) => sum + item.fileSizeBytes, 0);
       onProgress?.({
         percent: 10,
         currentFileIndex: 1,
-        totalFiles: preparedChunked.length,
-        currentFileName: preparedChunked[0].item.name,
+        totalFiles: pendingNewAttachments.length,
+        currentFileName: pendingNewAttachments[0].name,
         uploadedChunks: 0,
-        totalChunks,
+        totalChunks: pendingNewAttachments.length,
         uploadedBytes: 0,
         totalBytes,
         stage: 'uploading'
       });
 
-      try {
-        writtenChunkIds = await this.uploadTaskAttachmentChunks(taskId, preparedChunked, onProgress);
-      } catch (error) {
-        await this.deleteTaskChunksByIds(taskId, writtenChunkIds);
-        handleFirestoreError(error, OperationType.CREATE, `tasks/${taskId}/chunks`);
-      }
+      const uploadResult = await tasksDomain.uploadTaskAttachmentsToR2(
+        taskId,
+        pendingNewAttachments.map((item) => ({ item, expiresAtMs })),
+        onProgress
+      );
+      uploadedR2Keys = uploadResult.uploadedKeys;
+      newlyUploadedMeta = uploadResult.uploaded.map(({ item, r2Key, contentType }) =>
+        stripUndefined({
+          id: item.attachmentId,
+          name: item.name,
+          fileFormat: item.fileFormat,
+          mimeType: contentType || item.mimeType,
+          fileSizeBytes: item.fileSizeBytes,
+          chunkCount: 0,
+          storageMode: 'r2' as const,
+          r2Key,
+          pageCount: item.pageCount,
+          uploadedBy: uploaderId,
+          createdAt: updatedAt,
+          expiresAt,
+          expiresAtMs
+        })
+      );
     }
-
-    const uploaderId = auth.currentUser?.uid || existing.createdBy;
-    const newlyUploadedMeta: TaskAttachment[] = preparedChunked.map(({ item, chunks }) =>
-      stripUndefined({
-        id: item.attachmentId,
-        name: item.name,
-        fileFormat: item.fileFormat,
-        mimeType: item.mimeType,
-        fileSizeBytes: item.fileSizeBytes,
-        chunkCount: chunks.length,
-        pageCount: item.pageCount,
-        uploadedBy: uploaderId,
-        createdAt: updatedAt,
-        expiresAt,
-        expiresAtMs
-      })
-    );
 
     const nextAttachments = [...keptAttachments, ...newlyUploadedMeta].slice(
       0,
@@ -4042,33 +4114,32 @@ class DataService {
     try {
       await updateDoc(doc(db, 'tasks', taskId), firestoreTaskPatch);
     } catch (error) {
-      if (writtenChunkIds.length > 0) {
-        await this.deleteTaskChunksByIds(taskId, writtenChunkIds);
+      if (uploadedR2Keys.length > 0) {
+        await Promise.allSettled(uploadedR2Keys.map((key) => deleteR2Object(key)));
       }
       handleFirestoreError(error, OperationType.UPDATE, `tasks/${taskId}`);
     }
 
-    // Delete orphaned chunks for any attachment removed by admin
+    // Delete orphaned R2 objects / legacy chunks for any attachment removed by admin
     const keptIds = new Set(nextAttachments.map((a) => a.id));
     const removedAttachments = (existing.attachments || []).filter((a) => !keptIds.has(a.id));
     if (removedAttachments.length > 0) {
       Promise.allSettled(
         removedAttachments.map((att) =>
-          deleteTaskAttachmentChunksFromFirebase(taskId, att.id, att.chunkCount)
+          deleteTaskAttachmentChunksFromFirebase(taskId, att.id, att.chunkCount, att.r2Key)
         )
       ).catch(() => undefined);
     }
 
-    if (preparedChunked.length > 0) {
-      const totalBytes = preparedChunked.reduce((sum, entry) => sum + entry.item.fileSizeBytes, 0);
-      const totalChunks = preparedChunked.reduce((sum, entry) => sum + entry.chunks.length, 0);
+    if (pendingNewAttachments.length > 0) {
+      const totalBytes = pendingNewAttachments.reduce((sum, item) => sum + item.fileSizeBytes, 0);
       onProgress?.({
         percent: 100,
-        currentFileIndex: preparedChunked.length,
-        totalFiles: preparedChunked.length,
-        currentFileName: preparedChunked[preparedChunked.length - 1].item.name,
-        uploadedChunks: totalChunks,
-        totalChunks,
+        currentFileIndex: pendingNewAttachments.length,
+        totalFiles: pendingNewAttachments.length,
+        currentFileName: pendingNewAttachments[pendingNewAttachments.length - 1].name,
+        uploadedChunks: pendingNewAttachments.length,
+        totalChunks: pendingNewAttachments.length,
         uploadedBytes: totalBytes,
         totalBytes,
         stage: 'finalizing'
@@ -5565,23 +5636,31 @@ class DataService {
     const id = `exp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
     let receiptMeta: ReportAttachment | undefined;
-    let receiptChunks: string[] = [];
+    let uploadedReceiptKey: string | undefined;
+
     if (payload.receiptFile) {
-      receiptChunks = splitBase64IntoChunks(
-        payload.receiptFile.base64,
-        REPORT_ATTACHMENT_CHUNK_SIZE_CHARS
-      );
-      if (receiptChunks.length === 0 || receiptChunks.length > 20) {
+      if (
+        payload.receiptFile.size <= 0 ||
+        payload.receiptFile.size > MAX_REPORT_ATTACHMENT_SIZE_BYTES
+      ) {
         throw new Error('حجم ملف الفاتورة يتجاوز الحد المسموح به (5 ميجابايت).');
       }
+      onProgress?.(10);
+      const uploaded = await expensesDomain.uploadExpenseReceiptToR2(
+        id,
+        payload.receiptFile,
+        onProgress
+      );
+      uploadedReceiptKey = uploaded.r2Key;
       receiptMeta = {
         id: payload.receiptFile.attachmentId,
         name: payload.receiptFile.name.slice(0, 260),
         url: '',
         size: payload.receiptFile.size,
-        type: payload.receiptFile.type,
-        chunkCount: receiptChunks.length,
-        storageMode: 'firestore_chunks',
+        type: uploaded.contentType || payload.receiptFile.type,
+        chunkCount: 0,
+        storageMode: 'r2',
+        r2Key: uploaded.r2Key,
         uploadedAt: now
       };
     }
@@ -5600,32 +5679,14 @@ class DataService {
       updatedAt: now
     });
 
-    onProgress?.(10);
-
     try {
       await setDoc(doc(db, 'expenses', id), expense);
     } catch (error) {
+      if (uploadedReceiptKey) {
+        await deleteR2Object(uploadedReceiptKey).catch(() => false);
+      }
       handleFirestoreError(error, OperationType.CREATE, `expenses/${id}`);
       throw error;
-    }
-
-    if (payload.receiptFile && receiptChunks.length > 0) {
-      let writtenChunkIds: string[] = [];
-      try {
-        writtenChunkIds = await expensesDomain.uploadExpenseReceiptChunks(
-          id,
-          payload.receiptFile,
-          receiptChunks,
-          onProgress
-        );
-      } catch (error) {
-        if (writtenChunkIds.length > 0) {
-          await expensesDomain.deleteExpenseChunksByIds(id, writtenChunkIds);
-        }
-        await deleteDoc(doc(db, 'expenses', id)).catch(() => undefined);
-        handleFirestoreError(error, OperationType.CREATE, `expenses/${id}/chunks`);
-        throw error;
-      }
     }
 
     onProgress?.(100);
@@ -5684,40 +5745,32 @@ class DataService {
     const now = new Date().toISOString();
 
     let nextReceipt: ReportAttachment | undefined = existing.receipt;
-    let uploadedChunkIds: string[] = [];
+    let uploadedReceiptKey: string | undefined;
 
     if (updates.newReceiptFile) {
-      const chunks = splitBase64IntoChunks(
-        updates.newReceiptFile.base64,
-        REPORT_ATTACHMENT_CHUNK_SIZE_CHARS
-      );
-      if (chunks.length === 0 || chunks.length > 20) {
+      if (
+        updates.newReceiptFile.size <= 0 ||
+        updates.newReceiptFile.size > MAX_REPORT_ATTACHMENT_SIZE_BYTES
+      ) {
         throw new Error('حجم ملف الفاتورة يتجاوز الحد المسموح به (5 ميجابايت).');
       }
       onProgress?.(10);
-      try {
-        uploadedChunkIds = await expensesDomain.uploadExpenseReceiptChunks(
-          expenseId,
-          updates.newReceiptFile,
-          chunks,
-          onProgress
-        );
-      } catch (error) {
-        if (uploadedChunkIds.length > 0) {
-          await expensesDomain.deleteExpenseChunksByIds(expenseId, uploadedChunkIds);
-        }
-        handleFirestoreError(error, OperationType.CREATE, `expenses/${expenseId}/chunks`);
-        throw error;
-      }
+      const uploaded = await expensesDomain.uploadExpenseReceiptToR2(
+        expenseId,
+        updates.newReceiptFile,
+        onProgress
+      );
+      uploadedReceiptKey = uploaded.r2Key;
 
       nextReceipt = {
         id: updates.newReceiptFile.attachmentId,
         name: updates.newReceiptFile.name.slice(0, 260),
         url: '',
         size: updates.newReceiptFile.size,
-        type: updates.newReceiptFile.type,
-        chunkCount: chunks.length,
-        storageMode: 'firestore_chunks',
+        type: uploaded.contentType || updates.newReceiptFile.type,
+        chunkCount: 0,
+        storageMode: 'r2',
+        r2Key: uploaded.r2Key,
         uploadedAt: now
       };
     } else if (updates.removeReceipt) {
@@ -5739,18 +5792,19 @@ class DataService {
     try {
       await updateDoc(doc(db, 'expenses', expenseId), firestorePatch);
     } catch (error) {
-      if (uploadedChunkIds.length > 0) {
-        await expensesDomain.deleteExpenseChunksByIds(expenseId, uploadedChunkIds);
+      if (uploadedReceiptKey) {
+        await deleteR2Object(uploadedReceiptKey).catch(() => false);
       }
       handleFirestoreError(error, OperationType.UPDATE, `expenses/${expenseId}`);
       throw error;
     }
 
-    if ((updates.newReceiptFile || updates.removeReceipt) && existing.receipt?.id) {
+    if ((updates.newReceiptFile || updates.removeReceipt) && (existing.receipt?.id || existing.receipt?.r2Key)) {
       void expensesDomain.deleteExpenseReceiptChunks(
         expenseId,
         existing.receipt.id,
-        existing.receipt.chunkCount
+        existing.receipt.chunkCount,
+        existing.receipt.r2Key
       );
     }
 
@@ -5851,12 +5905,13 @@ class DataService {
       throw new Error('تمت الموافقة على هذا المصروف ولا يمكن حذفه.');
     }
 
-    // Delete receipt chunks FIRST while parent doc still exists (required by chunk security rules)
-    if (target?.receipt?.id) {
+    // Delete R2 object / legacy receipt chunks FIRST while parent doc still exists
+    if (target?.receipt?.id || target?.receipt?.r2Key) {
       await expensesDomain.deleteExpenseReceiptChunks(
         expenseId,
         target.receipt.id,
-        target.receipt.chunkCount
+        target.receipt.chunkCount,
+        target.receipt.r2Key
       );
     }
 
@@ -6244,11 +6299,12 @@ class DataService {
       .getProjectReviews()
       .filter((item) => item.projectId === projectId);
     for (const item of relatedItems) {
-      if (item.reportAttachment?.id) {
+      if (item.reportAttachment?.id || item.reportAttachment?.r2Key) {
         await projectReviewsDomain.deleteProjectReviewAttachmentChunks(
           item.id,
-          item.reportAttachment.id,
-          item.reportAttachment.chunkCount
+          item.reportAttachment.id || '',
+          item.reportAttachment.chunkCount,
+          item.reportAttachment.r2Key
         );
       }
       await deleteDoc(doc(db, 'projectReviews', item.id)).catch(() => undefined);
@@ -6363,22 +6419,29 @@ class DataService {
     const existing = allExisting.find((item) => item.id === targetId);
     const now = new Date().toISOString();
 
-    let preparedChunks: string[] = [];
     let nextAttachment: ReportAttachment | undefined = existing?.reportAttachment;
+    let uploadedReportKey: string | undefined;
 
     if (newFile) {
-      preparedChunks = splitBase64IntoChunks(newFile.base64, REPORT_ATTACHMENT_CHUNK_SIZE_CHARS);
-      if (preparedChunks.length === 0 || preparedChunks.length > 20) {
+      if (newFile.size <= 0 || newFile.size > MAX_REPORT_ATTACHMENT_SIZE_BYTES) {
         throw new Error('حجم ملف التقرير يتجاوز الحد المسموح به (5 ميجابايت).');
       }
+      onProgress?.(10);
+      const uploaded = await projectReviewsDomain.uploadProjectReviewReportToR2(
+        targetId,
+        newFile,
+        onProgress
+      );
+      uploadedReportKey = uploaded.r2Key;
       nextAttachment = {
         id: newFile.attachmentId,
         name: newFile.name.slice(0, 260),
         url: '',
         size: newFile.size,
-        type: newFile.type,
-        chunkCount: preparedChunks.length,
-        storageMode: 'firestore_chunks',
+        type: uploaded.contentType || newFile.type,
+        chunkCount: 0,
+        storageMode: 'r2',
+        r2Key: uploaded.r2Key,
         uploadedAt: now
       };
     } else if (payload.removeReportAttachment) {
@@ -6430,31 +6493,15 @@ class DataService {
         updatedAt: now
       });
 
-      onProgress?.(10);
+      onProgress?.(95);
       try {
         await setDoc(doc(db, 'projectReviews', targetId), newDoc);
       } catch (error) {
+        if (uploadedReportKey) {
+          await deleteR2Object(uploadedReportKey).catch(() => false);
+        }
         handleFirestoreError(error, OperationType.CREATE, `projectReviews/${targetId}`);
         throw error;
-      }
-
-      if (newFile && preparedChunks.length > 0) {
-        let writtenChunkIds: string[] = [];
-        try {
-          writtenChunkIds = await projectReviewsDomain.uploadProjectReviewReportChunks(
-            targetId,
-            newFile,
-            preparedChunks,
-            onProgress
-          );
-        } catch (error) {
-          if (writtenChunkIds.length > 0) {
-            await projectReviewsDomain.deleteProjectReviewChunksByIds(targetId, writtenChunkIds);
-          }
-          await deleteDoc(doc(db, 'projectReviews', targetId)).catch(() => undefined);
-          handleFirestoreError(error, OperationType.CREATE, `projectReviews/${targetId}/chunks`);
-          throw error;
-        }
       }
 
       onProgress?.(100);
@@ -6467,25 +6514,6 @@ class DataService {
     }
 
     // UPDATE existing Firestore document
-    let uploadedChunkIds: string[] = [];
-    if (newFile && preparedChunks.length > 0) {
-      onProgress?.(10);
-      try {
-        uploadedChunkIds = await projectReviewsDomain.uploadProjectReviewReportChunks(
-          targetId,
-          newFile,
-          preparedChunks,
-          onProgress
-        );
-      } catch (error) {
-        if (uploadedChunkIds.length > 0) {
-          await projectReviewsDomain.deleteProjectReviewChunksByIds(targetId, uploadedChunkIds);
-        }
-        handleFirestoreError(error, OperationType.CREATE, `projectReviews/${targetId}/chunks`);
-        throw error;
-      }
-    }
-
     const firestorePatch: Record<string, unknown> = {
       projectName: cleanProjectName,
       category: cleanCategory,
@@ -6523,18 +6551,22 @@ class DataService {
     try {
       await updateDoc(doc(db, 'projectReviews', targetId), firestorePatch);
     } catch (error) {
-      if (uploadedChunkIds.length > 0) {
-        await projectReviewsDomain.deleteProjectReviewChunksByIds(targetId, uploadedChunkIds);
+      if (uploadedReportKey) {
+        await deleteR2Object(uploadedReportKey).catch(() => false);
       }
       handleFirestoreError(error, OperationType.UPDATE, `projectReviews/${targetId}`);
       throw error;
     }
 
-    if ((newFile || payload.removeReportAttachment) && existing.reportAttachment?.id) {
+    if (
+      (newFile || payload.removeReportAttachment) &&
+      (existing.reportAttachment?.id || existing.reportAttachment?.r2Key)
+    ) {
       void projectReviewsDomain.deleteProjectReviewAttachmentChunks(
         targetId,
-        existing.reportAttachment.id,
-        existing.reportAttachment.chunkCount
+        existing.reportAttachment.id || '',
+        existing.reportAttachment.chunkCount,
+        existing.reportAttachment.r2Key
       );
     }
 
@@ -6576,11 +6608,12 @@ class DataService {
     const list = projectReviewsDomain.getProjectReviews();
     const existing = list.find((item) => item.id === reviewId);
 
-    if (existing?.reportAttachment?.id) {
+    if (existing?.reportAttachment?.id || existing?.reportAttachment?.r2Key) {
       await projectReviewsDomain.deleteProjectReviewAttachmentChunks(
         reviewId,
-        existing.reportAttachment.id,
-        existing.reportAttachment.chunkCount
+        existing.reportAttachment.id || '',
+        existing.reportAttachment.chunkCount,
+        existing.reportAttachment.r2Key
       );
     }
 

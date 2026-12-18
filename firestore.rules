@@ -731,14 +731,40 @@ service cloud.firestore {
     }
 
     // Schema validation blueprints (pure, 0 DB calls)
+    function isValidR2Key(key) {
+      return key is string
+        && key.size() >= 4
+        && key.size() <= 512
+        && key.matches('^dc/[a-zA-Z0-9_\\-\\.\\/]+$')
+        && !key.matches('.*\\.\\..*');
+    }
+
     function isAllowedUploadMimeType(mime) {
       return mime is string && mime in [
         'application/pdf',
         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         'application/vnd.ms-excel',
+        'application/vnd.ms-excel.sheet.macroenabled.12',
+        'text/csv',
+        'text/tab-separated-values',
+        'application/csv',
         'image/jpeg',
         'image/png',
-        'image/webp'
+        'image/webp',
+        'application/msword',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'application/acad',
+        'application/x-acad',
+        'application/autocad_dwg',
+        'image/vnd.dwg',
+        'image/x-dwg',
+        'application/dxf',
+        'image/vnd.dxf',
+        'application/zip',
+        'application/x-zip-compressed',
+        'application/vnd.rar',
+        'application/x-rar-compressed',
+        'application/octet-stream'
       ];
     }
 
@@ -838,6 +864,7 @@ service cloud.firestore {
               data.attachments[0] is map
               && (!('type' in data.attachments[0]) || isAllowedUploadMimeType(data.attachments[0].type))
               && (!('mimeType' in data.attachments[0]) || isAllowedUploadMimeType(data.attachments[0].mimeType))
+              && (!('r2Key' in data.attachments[0]) || isValidR2Key(data.attachments[0].r2Key))
             )
           )
         ))
@@ -896,6 +923,7 @@ service cloud.firestore {
               && 'expiresAtMs' in data.attachments[0]
               && data.attachments[0].expiresAtMs is int
               && (!('mimeType' in data.attachments[0]) || isAllowedUploadMimeType(data.attachments[0].mimeType))
+              && (!('r2Key' in data.attachments[0]) || isValidR2Key(data.attachments[0].r2Key))
             )
           )
         ))
@@ -951,6 +979,7 @@ service cloud.firestore {
               data.attachments[0] is map
               && (!('type' in data.attachments[0]) || isAllowedUploadMimeType(data.attachments[0].type))
               && (!('mimeType' in data.attachments[0]) || isAllowedUploadMimeType(data.attachments[0].mimeType))
+              && (!('r2Key' in data.attachments[0]) || isValidR2Key(data.attachments[0].r2Key))
             )
           )
         ))
@@ -999,7 +1028,7 @@ service cloud.firestore {
 
     function isValidSiteDeliverable(data) {
       return data.keys().hasAll(['id', 'projectId', 'projectName', 'title', 'deliverableType', 'fileName', 'fileSizeBytes', 'chunkCount', 'senderId', 'senderName', 'senderEmail', 'status', 'createdAt', 'updatedAt', 'expiresAt', 'expiresAtMs'])
-        && data.keys().hasOnly(['id', 'projectId', 'projectName', 'title', 'deliverableType', 'submittalNumber', 'rev', 'notes', 'fileName', 'fileFormat', 'mimeType', 'fileSizeBytes', 'chunkCount', 'pageCount', 'senderId', 'senderName', 'senderEmail', 'status', 'adminNote', 'receivedAt', 'createdAt', 'updatedAt', 'expiresAt', 'expiresAtMs'])
+        && data.keys().hasOnly(['id', 'projectId', 'projectName', 'title', 'deliverableType', 'submittalNumber', 'rev', 'notes', 'fileName', 'fileFormat', 'mimeType', 'fileSizeBytes', 'chunkCount', 'storageMode', 'r2Key', 'pageCount', 'senderId', 'senderName', 'senderEmail', 'status', 'adminNote', 'receivedAt', 'createdAt', 'updatedAt', 'expiresAt', 'expiresAtMs'])
         && isValidId(data.id)
         && isValidId(data.projectId)
         && data.projectName is string && data.projectName.size() <= 200
@@ -1009,10 +1038,12 @@ service cloud.firestore {
         && (!('rev' in data) || (data.rev is number && data.rev >= 0 && data.rev <= 999))
         && (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000))
         && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 260
-        && (!('fileFormat' in data) || data.fileFormat in ['pdf', 'excel'])
+        && (!('fileFormat' in data) || data.fileFormat in ['pdf', 'excel', 'image', 'other'])
         && (!('mimeType' in data) || isAllowedUploadMimeType(data.mimeType))
         && data.fileSizeBytes is int && data.fileSizeBytes >= 1 && data.fileSizeBytes <= 26500000
-        && data.chunkCount is int && data.chunkCount >= 1 && data.chunkCount <= 60
+        && data.chunkCount is int && data.chunkCount >= 0 && data.chunkCount <= 60
+        && (!('storageMode' in data) || data.storageMode in ['firestore_chunks', 'r2'])
+        && (!('r2Key' in data) || isValidR2Key(data.r2Key))
         && (!('pageCount' in data) || (data.pageCount is int && data.pageCount >= 1 && data.pageCount <= 2000))
         && data.senderId is string && data.senderId.size() <= 128
         && data.senderName is string && data.senderName.size() <= 150
@@ -1114,13 +1145,15 @@ service cloud.firestore {
 
     function isValidSharedExcelLog(data) {
       return data.keys().hasAll(['id', 'projectId', 'projectName', 'fileName', 'fileSizeBytes', 'chunkCount', 'uploadedBy', 'uploaderName', 'uploaderRole', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'projectId', 'projectName', 'fileName', 'fileSizeBytes', 'chunkCount', 'uploadedBy', 'uploaderName', 'uploaderRole', 'sourceLabel', 'sheetOverridesJson', 'excludedSheetIndices', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'projectId', 'projectName', 'fileName', 'fileSizeBytes', 'chunkCount', 'storageMode', 'r2Key', 'uploadedBy', 'uploaderName', 'uploaderRole', 'sourceLabel', 'sheetOverridesJson', 'excludedSheetIndices', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && isValidId(data.projectId)
         && data.projectName is string && data.projectName.size() >= 1 && data.projectName.size() <= 200
         && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 260
         && data.fileSizeBytes is int && data.fileSizeBytes >= 1 && data.fileSizeBytes <= 26500000
-        && data.chunkCount is int && data.chunkCount >= 1 && data.chunkCount <= 60
+        && data.chunkCount is int && data.chunkCount >= 0 && data.chunkCount <= 60
+        && (!('storageMode' in data) || data.storageMode in ['firestore_chunks', 'r2'])
+        && (!('r2Key' in data) || isValidR2Key(data.r2Key))
         && data.uploadedBy is string && data.uploadedBy.size() >= 1 && data.uploadedBy.size() <= 128
         && data.uploaderName is string && data.uploaderName.size() >= 1 && data.uploaderName.size() <= 150
         && (data.uploaderRole == 'admin' || data.uploaderRole == 'site')
@@ -1505,14 +1538,15 @@ service cloud.firestore {
         && data.amount is number && data.amount > 0 && data.amount <= 10000000
         && (!('receipt' in data) || data.receipt == null || (
           data.receipt is map
-          && data.receipt.keys().hasOnly(['id', 'name', 'url', 'size', 'type', 'chunkCount', 'storageMode', 'uploadedAt'])
+          && data.receipt.keys().hasOnly(['id', 'name', 'url', 'size', 'type', 'chunkCount', 'storageMode', 'r2Key', 'uploadedAt'])
           && data.receipt.name is string && data.receipt.name.size() >= 1 && data.receipt.name.size() <= 260
           && data.receipt.url is string && data.receipt.url.size() <= 1000
           && (!('id' in data.receipt) || isValidId(data.receipt.id))
           && (!('type' in data.receipt) || isAllowedUploadMimeType(data.receipt.type))
           && (!('size' in data.receipt) || (data.receipt.size is number && data.receipt.size >= 0 && data.receipt.size <= 10000000))
-          && (!('chunkCount' in data.receipt) || (data.receipt.chunkCount is int && data.receipt.chunkCount >= 1 && data.receipt.chunkCount <= 20))
-          && (!('storageMode' in data.receipt) || data.receipt.storageMode == 'firestore_chunks')
+          && (!('chunkCount' in data.receipt) || (data.receipt.chunkCount is int && data.receipt.chunkCount >= 0 && data.receipt.chunkCount <= 20))
+          && (!('storageMode' in data.receipt) || data.receipt.storageMode in ['firestore_chunks', 'r2'])
+          && (!('r2Key' in data.receipt) || isValidR2Key(data.receipt.r2Key))
           && (!('uploadedAt' in data.receipt) || (data.receipt.uploadedAt is string && data.receipt.uploadedAt.size() <= 64))
         ))
         && (!('reviewStatus' in data) || data.reviewStatus in ['pending', 'approved', 'rejected'])
@@ -1726,14 +1760,15 @@ service cloud.firestore {
         && data.endDate is string && (data.endDate == '' || (data.endDate.size() == 10 && data.endDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
         && (!('reportAttachment' in data) || data.reportAttachment == null || (
           data.reportAttachment is map
-          && data.reportAttachment.keys().hasOnly(['id', 'name', 'url', 'size', 'type', 'chunkCount', 'storageMode', 'uploadedAt'])
+          && data.reportAttachment.keys().hasOnly(['id', 'name', 'url', 'size', 'type', 'chunkCount', 'storageMode', 'r2Key', 'uploadedAt'])
           && data.reportAttachment.name is string && data.reportAttachment.name.size() >= 1 && data.reportAttachment.name.size() <= 260
           && data.reportAttachment.url is string && data.reportAttachment.url.size() <= 1000
           && (!('id' in data.reportAttachment) || isValidId(data.reportAttachment.id))
           && (!('type' in data.reportAttachment) || isAllowedReviewReportMimeType(data.reportAttachment.type))
           && (!('size' in data.reportAttachment) || (data.reportAttachment.size is number && data.reportAttachment.size >= 0 && data.reportAttachment.size <= 10000000))
-          && (!('chunkCount' in data.reportAttachment) || (data.reportAttachment.chunkCount is int && data.reportAttachment.chunkCount >= 1 && data.reportAttachment.chunkCount <= 20))
-          && (!('storageMode' in data.reportAttachment) || data.reportAttachment.storageMode == 'firestore_chunks')
+          && (!('chunkCount' in data.reportAttachment) || (data.reportAttachment.chunkCount is int && data.reportAttachment.chunkCount >= 0 && data.reportAttachment.chunkCount <= 20))
+          && (!('storageMode' in data.reportAttachment) || data.reportAttachment.storageMode in ['firestore_chunks', 'r2'])
+          && (!('r2Key' in data.reportAttachment) || isValidR2Key(data.reportAttachment.r2Key))
           && (!('uploadedAt' in data.reportAttachment) || (data.reportAttachment.uploadedAt is string && data.reportAttachment.uploadedAt.size() <= 64))
         ))
         && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 && data.updatedBy == request.auth.uid

@@ -27,6 +27,7 @@ import {
   putCachedAttachmentBlob
 } from '../../utils/attachmentBlobCache';
 import { safeStorage, STORAGE_KEYS } from './shared';
+import { deleteR2Object, fetchR2FileBlob, uploadBlobToR2 } from '../r2Storage';
 
 export interface DefaultProjectReviewTemplateRow {
   defaultKey: string;
@@ -157,18 +158,52 @@ export async function deleteProjectReviewChunksByIds(
   }
 }
 
+export async function uploadProjectReviewReportToR2(
+  reviewId: string,
+  file: PreparedReportAttachment,
+  onProgress?: (percent: number) => void
+): Promise<{ r2Key: string; contentType: string }> {
+  const fallbackMime = isExcelFileName(file.name)
+    ? getExcelMimeType(file.name)
+    : 'application/pdf';
+  const resolvedMime = file.type || fallbackMime;
+  const blob = file.blob || base64ToBlob(file.base64, resolvedMime);
+
+  const uploadRes = await uploadBlobToR2({
+    category: 'project-reviews',
+    scopeId: reviewId,
+    fileId: file.attachmentId,
+    fileName: file.name,
+    contentType: resolvedMime,
+    data: blob,
+    onProgress: (_loaded, _total, pct) => {
+      onProgress?.(Math.min(92, Math.max(15, Math.round(15 + pct * 0.77))));
+    }
+  });
+
+  void putCachedAttachmentBlob(`project-review:${reviewId}:${file.attachmentId}`, blob);
+  return { r2Key: uploadRes.key, contentType: uploadRes.contentType };
+}
+
 export async function deleteProjectReviewAttachmentChunks(
   reviewId: string,
   attachmentId: string,
-  chunkCount?: number
+  chunkCount?: number,
+  r2Key?: string
 ): Promise<void> {
   const cacheKey = `project-review:${reviewId}:${attachmentId}`;
   revokePdfBlobUrl(cacheKey);
   void deleteCachedAttachmentBlob(cacheKey);
 
   try {
+    if (r2Key) {
+      await deleteR2Object(r2Key).catch(() => false);
+    }
+
     const chunkIds: string[] = [];
-    if (typeof chunkCount === 'number' && chunkCount > 0) {
+    if (chunkCount === 0) {
+      // R2-backed review attachment has 0 Firestore chunks
+    } else if (typeof chunkCount === 'number' && chunkCount > 0) {
       for (let idx = 0; idx < chunkCount; idx++) {
         chunkIds.push(`${attachmentId}_${String(idx).padStart(4, '0')}`);
       }
@@ -197,10 +232,47 @@ export async function fetchProjectReviewReportUrl(
   reviewId: string,
   attachment: ReportAttachment
 ): Promise<string> {
-  if (attachment.storageMode !== 'firestore_chunks' && attachment.url) {
+  const mimeType =
+    attachment.type ||
+    (isExcelFileName(attachment.name)
+      ? getExcelMimeType(attachment.name)
+      : 'application/pdf');
+
+  // Cloudflare R2 storage path
+  if (attachment.storageMode === 'r2' && attachment.r2Key) {
+    const attId = attachment.id || attachment.r2Key;
+    const cacheKey = `project-review:${reviewId}:${attId}`;
+    const cachedMem = getCachedPdfBlobUrl(cacheKey);
+    if (cachedMem) return cachedMem;
+
+    const cachedBlob = await getCachedAttachmentBlob(cacheKey);
+    if (cachedBlob) {
+      const url = URL.createObjectURL(cachedBlob);
+      cachePdfBlobUrl(cacheKey, url);
+      return url;
+    }
+
+    const blob = await fetchR2FileBlob(attachment.r2Key, {
+      fileName: attachment.name,
+      fallbackMimeType: mimeType
+    });
+    void putCachedAttachmentBlob(cacheKey, blob);
+    const url = URL.createObjectURL(blob);
+    cachePdfBlobUrl(cacheKey, url);
+    return url;
+  }
+
+  if (
+    attachment.storageMode !== 'firestore_chunks' &&
+    attachment.url &&
+    (attachment.url.startsWith('http://') ||
+      attachment.url.startsWith('https://') ||
+      attachment.url.startsWith('data:'))
+  ) {
     return attachment.url;
   }
 
+  // Legacy Firestore chunks fallback
   const attId = attachment.id || attachment.name;
   const cacheKey = `project-review:${reviewId}:${attId}`;
   const cachedMem = getCachedPdfBlobUrl(cacheKey);
@@ -228,11 +300,6 @@ export async function fetchProjectReviewReportUrl(
       .sort((a, b) => a.index - b.index);
 
     const base64 = chunks.map((c) => c.data).join('');
-    const mimeType =
-      attachment.type ||
-      (isExcelFileName(attachment.name)
-        ? getExcelMimeType(attachment.name)
-        : 'application/pdf');
     const blob = base64ToBlob(base64, mimeType);
     void putCachedAttachmentBlob(cacheKey, blob);
     const url = URL.createObjectURL(blob);

@@ -19,6 +19,7 @@ import {
   getCachedAttachmentBlob,
   putCachedAttachmentBlob
 } from '../../utils/attachmentBlobCache';
+import { deleteR2Object, fetchR2FileBlob, uploadBlobToR2 } from '../r2Storage';
 
 export function getTasksRaw(): ProjectTask[] {
   try {
@@ -110,6 +111,72 @@ export async function deleteTaskChunksByIds(taskId: string, chunkIds: string[]):
   }
 }
 
+export async function uploadTaskAttachmentsToR2(
+  taskId: string,
+  preparedFiles: { item: PreparedTaskAttachment; expiresAtMs: number }[],
+  onProgress?: (progress: TaskUploadProgress) => void
+): Promise<{
+  uploaded: Array<{ item: PreparedTaskAttachment; r2Key: string; contentType: string }>;
+  uploadedKeys: string[];
+}> {
+  const uploaded: Array<{ item: PreparedTaskAttachment; r2Key: string; contentType: string }> = [];
+  const uploadedKeys: string[] = [];
+  const totalFiles = preparedFiles.length;
+  const totalBytes = Math.max(
+    1,
+    preparedFiles.reduce((sum, entry) => sum + entry.item.fileSizeBytes, 0)
+  );
+  let completedBytes = 0;
+
+  try {
+    for (let fileIdx = 0; fileIdx < preparedFiles.length; fileIdx++) {
+      const { item, expiresAtMs } = preparedFiles[fileIdx];
+      const blob = item.blob || base64ToBlob(item.base64, item.mimeType || 'application/octet-stream');
+
+      const uploadRes = await uploadBlobToR2({
+        category: 'tasks',
+        scopeId: taskId,
+        fileId: item.attachmentId,
+        fileName: item.name,
+        contentType: item.mimeType || 'application/octet-stream',
+        data: blob,
+        onProgress: (loadedBytes) => {
+          const aggregateLoaded = Math.min(totalBytes, completedBytes + loadedBytes);
+          const percent = Math.min(95, Math.max(12, Math.round(12 + (aggregateLoaded / totalBytes) * 82)));
+          onProgress?.({
+            percent,
+            currentFileIndex: fileIdx + 1,
+            totalFiles,
+            currentFileName: item.name,
+            uploadedChunks: fileIdx,
+            totalChunks: totalFiles,
+            uploadedBytes: aggregateLoaded,
+            totalBytes,
+            stage: 'uploading'
+          });
+        }
+      });
+
+      completedBytes += item.fileSizeBytes;
+      uploadedKeys.push(uploadRes.key);
+      uploaded.push({
+        item,
+        r2Key: uploadRes.key,
+        contentType: uploadRes.contentType
+      });
+
+      void putCachedAttachmentBlob(`task-${taskId}-${item.attachmentId}`, blob, expiresAtMs);
+    }
+
+    return { uploaded, uploadedKeys };
+  } catch (error) {
+    if (uploadedKeys.length > 0) {
+      await Promise.allSettled(uploadedKeys.map((key) => deleteR2Object(key)));
+    }
+    throw error;
+  }
+}
+
 export async function fetchTaskAttachmentUrl(
   taskId: string,
   attachment: TaskAttachment,
@@ -117,7 +184,7 @@ export async function fetchTaskAttachmentUrl(
 ): Promise<string> {
   if (isTaskAttachmentExpired(attachment)) {
     void onTriggerCleanup();
-    throw new Error('انتهت مدة صلاحية هذا المرفق (48 ساعة) وتم حذفه تلقائياً من قاعدة البيانات.');
+    throw new Error('انتهت مدة صلاحية هذا المرفق (48 ساعة) وتم حذفه تلقائياً.');
   }
 
   const cacheKey = `task-${taskId}-${attachment.id}`;
@@ -131,6 +198,27 @@ export async function fetchTaskAttachmentUrl(
     return url;
   }
 
+  const resolvedMime =
+    attachment.mimeType ||
+    (attachment.fileFormat === 'excel' || isExcelFileName(attachment.name)
+      ? getExcelMimeType(attachment.name)
+      : attachment.fileFormat === 'pdf' || attachment.name.toLowerCase().endsWith('.pdf')
+        ? 'application/pdf'
+        : 'application/octet-stream');
+
+  // Cloudflare R2 storage path
+  if (attachment.storageMode === 'r2' && attachment.r2Key) {
+    const blob = await fetchR2FileBlob(attachment.r2Key, {
+      fileName: attachment.name,
+      fallbackMimeType: resolvedMime
+    });
+    void putCachedAttachmentBlob(cacheKey, blob, attachment.expiresAtMs);
+    const url = URL.createObjectURL(blob);
+    cachePdfBlobUrl(cacheKey, url);
+    return url;
+  }
+
+  // Legacy Firestore chunks fallback
   let chunkDocs: TaskAttachmentChunk[] = [];
   try {
     const snap = await getDocs(
@@ -147,14 +235,6 @@ export async function fetchTaskAttachmentUrl(
 
   chunkDocs.sort((a, b) => a.index - b.index);
   const fullBase64 = chunkDocs.map((c) => c.data).join('');
-  const resolvedMime =
-    attachment.mimeType ||
-    (attachment.fileFormat === 'excel' || isExcelFileName(attachment.name)
-      ? getExcelMimeType(attachment.name)
-      : attachment.fileFormat === 'pdf' || attachment.name.toLowerCase().endsWith('.pdf')
-        ? 'application/pdf'
-        : 'application/octet-stream');
-
   const blob = base64ToBlob(fullBase64, resolvedMime);
   void putCachedAttachmentBlob(cacheKey, blob, attachment.expiresAtMs);
   const url = URL.createObjectURL(blob);

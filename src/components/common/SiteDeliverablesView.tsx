@@ -278,7 +278,7 @@ export const SiteDeliverablesView: React.FC<Props> = ({
       setUploadProgress(0);
       setUploadInfo(null);
       if (isAdmin) setShowUploadForm(false);
-      showSuccess('تم إرسال الملف بنجاح، وسيظل متاحاً في Firebase لمدة 48 ساعة ثم يُحذف تلقائياً.');
+      showSuccess('تم رفع الملف إلى Cloudflare R2 بنجاح، وسيظل متاحاً لمدة 48 ساعة ثم يُحذف تلقائياً.');
     } catch (err) {
       setFormError(formatFirestoreError(err));
     } finally {
@@ -884,7 +884,7 @@ export const SiteDeliverablesView: React.FC<Props> = ({
                           ? 'جاري تسجيل بيانات المستند...'
                           : uploadInfo?.stage === 'finalizing'
                             ? 'جاري تأكيد الحفظ وإرسال الإشعار للإدارة...'
-                            : 'جاري رفع الملف إلى Firebase...'}
+                            : 'جاري رفع الملف إلى Cloudflare R2...'}
                       </span>
                     </div>
                     <span className="px-2.5 py-0.5 rounded-lg bg-blue-600 text-white text-xs font-extrabold font-mono shrink-0">
@@ -1229,7 +1229,7 @@ export const SiteDeliverablesView: React.FC<Props> = ({
                   {isConfirmingDel ? (
                     <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs">
                       <span className="font-bold text-rose-800 dark:text-rose-200">
-                        تأكيد حذف الملف من Firebase؟
+                        تأكيد حذف الملف نهائياً؟
                       </span>
                       <div className="flex items-center gap-1.5">
                         <button
@@ -1301,7 +1301,7 @@ export const SiteDeliverablesView: React.FC<Props> = ({
                             type="button"
                             onClick={() => setConfirmDeleteId(item.id)}
                             className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950 cursor-pointer transition-colors"
-                            title="حذف الملف من Firebase"
+                            title="حذف الملف نهائياً"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>

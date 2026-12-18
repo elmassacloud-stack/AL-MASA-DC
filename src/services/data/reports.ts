@@ -29,6 +29,7 @@ import {
   getCachedAttachmentBlob,
   putCachedAttachmentBlob
 } from '../../utils/attachmentBlobCache';
+import { deleteR2Object, fetchR2FileBlob, uploadBlobToR2 } from '../r2Storage';
 
 export function getReports(): DailyReport[] {
   try {
@@ -122,15 +123,88 @@ export async function deleteReportChunksByIds(
   }
 }
 
+export async function uploadReportAttachmentsToR2(
+  reportId: string,
+  preparedFiles: PreparedReportAttachment[],
+  onProgress?: (progress: ReportUploadProgress) => void
+): Promise<{
+  uploaded: Array<{ item: PreparedReportAttachment; r2Key: string; contentType: string }>;
+  uploadedKeys: string[];
+}> {
+  const uploaded: Array<{ item: PreparedReportAttachment; r2Key: string; contentType: string }> = [];
+  const uploadedKeys: string[] = [];
+  const totalFiles = preparedFiles.length;
+  const totalBytes = Math.max(
+    1,
+    preparedFiles.reduce((sum, item) => sum + item.size, 0)
+  );
+  let completedBytes = 0;
+
+  try {
+    for (let fileIdx = 0; fileIdx < preparedFiles.length; fileIdx++) {
+      const item = preparedFiles[fileIdx];
+      const blob = item.blob || base64ToBlob(item.base64, item.type || 'application/octet-stream');
+
+      const uploadRes = await uploadBlobToR2({
+        category: 'reports',
+        scopeId: reportId,
+        fileId: item.attachmentId,
+        fileName: item.name,
+        contentType: item.type || 'application/octet-stream',
+        data: blob,
+        onProgress: (loadedBytes) => {
+          const aggregateLoaded = Math.min(totalBytes, completedBytes + loadedBytes);
+          const percent = Math.min(95, Math.max(12, Math.round(12 + (aggregateLoaded / totalBytes) * 82)));
+          onProgress?.({
+            percent,
+            currentFileIndex: fileIdx + 1,
+            totalFiles,
+            currentFileName: item.name,
+            uploadedChunks: fileIdx,
+            totalChunks: totalFiles,
+            uploadedBytes: aggregateLoaded,
+            totalBytes,
+            stage: 'uploading'
+          });
+        }
+      });
+
+      completedBytes += item.size;
+      uploadedKeys.push(uploadRes.key);
+      uploaded.push({
+        item,
+        r2Key: uploadRes.key,
+        contentType: uploadRes.contentType
+      });
+
+      void putCachedAttachmentBlob(`rep-${reportId}-${item.attachmentId}`, blob);
+    }
+
+    return { uploaded, uploadedKeys };
+  } catch (error) {
+    if (uploadedKeys.length > 0) {
+      await Promise.allSettled(uploadedKeys.map((key) => deleteR2Object(key)));
+    }
+    throw error;
+  }
+}
+
 export async function deleteReportAttachmentChunks(
   reportId: string,
   attachmentId: string,
-  knownChunkCount?: number
+  knownChunkCount?: number,
+  r2Key?: string
 ): Promise<void> {
-  if (!attachmentId) return;
+  if (!attachmentId && !r2Key) return;
   try {
+    if (r2Key) {
+      await deleteR2Object(r2Key).catch(() => false);
+    }
+
     let chunkIds: string[] = [];
-    if (
+    if (knownChunkCount === 0 || !attachmentId) {
+      chunkIds = [];
+    } else if (
       typeof knownChunkCount === 'number' &&
       Number.isInteger(knownChunkCount) &&
       knownChunkCount > 0 &&
@@ -156,9 +230,11 @@ export async function deleteReportAttachmentChunks(
       }
     }
 
-    const cacheKey = `rep-${reportId}-${attachmentId}`;
-    revokePdfBlobUrl(cacheKey);
-    void deleteCachedAttachmentBlob(cacheKey);
+    if (attachmentId) {
+      const cacheKey = `rep-${reportId}-${attachmentId}`;
+      revokePdfBlobUrl(cacheKey);
+      void deleteCachedAttachmentBlob(cacheKey);
+    }
   } catch {
     // Ignore background cleanup errors
   }
@@ -168,6 +244,38 @@ export async function fetchReportAttachmentUrl(
   reportId: string,
   attachment: ReportAttachment
 ): Promise<string> {
+  const resolvedMime =
+    attachment.type ||
+    (isExcelFileName(attachment.name)
+      ? getExcelMimeType(attachment.name)
+      : attachment.name.toLowerCase().endsWith('.pdf')
+        ? 'application/pdf'
+        : 'application/octet-stream');
+
+  // Cloudflare R2 storage path
+  if (attachment.storageMode === 'r2' && attachment.r2Key) {
+    const cacheKey = `rep-${reportId}-${attachment.id || attachment.r2Key}`;
+    const cached = getCachedPdfBlobUrl(cacheKey);
+    if (cached) return cached;
+
+    const persistedBlob = await getCachedAttachmentBlob(cacheKey);
+    if (persistedBlob) {
+      const url = URL.createObjectURL(persistedBlob);
+      cachePdfBlobUrl(cacheKey, url);
+      return url;
+    }
+
+    const blob = await fetchR2FileBlob(attachment.r2Key, {
+      fileName: attachment.name,
+      fallbackMimeType: resolvedMime
+    });
+    void putCachedAttachmentBlob(cacheKey, blob);
+    const url = URL.createObjectURL(blob);
+    cachePdfBlobUrl(cacheKey, url);
+    return url;
+  }
+
+  // Legacy Firestore chunks fallback
   if (
     attachment.storageMode === 'firestore_chunks' ||
     (attachment.id && attachment.chunkCount && attachment.chunkCount > 0)
@@ -202,14 +310,6 @@ export async function fetchReportAttachmentUrl(
 
     chunkDocs.sort((a, b) => a.index - b.index);
     const fullBase64 = chunkDocs.map((c) => c.data).join('');
-    const resolvedMime =
-      attachment.type ||
-      (isExcelFileName(attachment.name)
-        ? getExcelMimeType(attachment.name)
-        : attachment.name.toLowerCase().endsWith('.pdf')
-          ? 'application/pdf'
-          : 'application/octet-stream');
-
     const blob = base64ToBlob(fullBase64, resolvedMime);
     void putCachedAttachmentBlob(cacheKey, blob);
     const url = URL.createObjectURL(blob);

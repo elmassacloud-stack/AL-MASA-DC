@@ -50,7 +50,8 @@ export interface ReportAttachment {
   size?: number;
   type?: string;
   chunkCount?: number;
-  storageMode?: 'firestore_chunks' | 'external' | 'local';
+  storageMode?: 'firestore_chunks' | 'r2' | 'external' | 'local';
+  r2Key?: string;
   uploadedAt?: string;
 }
 
@@ -112,6 +113,8 @@ export interface TaskAttachment {
   mimeType: string;
   fileSizeBytes: number;
   chunkCount: number;
+  storageMode?: 'firestore_chunks' | 'r2';
+  r2Key?: string;
   pageCount?: number;
   uploadedBy: string;
   createdAt: string;
@@ -299,10 +302,12 @@ export interface SiteDeliverable {
   rev?: number;
   notes?: string;
   fileName: string;
-  fileFormat?: 'pdf' | 'excel';
+  fileFormat?: 'pdf' | 'excel' | 'image' | 'other';
   mimeType?: string;
   fileSizeBytes: number;
   chunkCount: number;
+  storageMode?: 'firestore_chunks' | 'r2';
+  r2Key?: string;
   pageCount?: number;
   senderId: string;
   senderName: string;
@@ -432,6 +437,8 @@ export interface SharedExcelLogFile {
   fileName: string;
   fileSizeBytes: number;
   chunkCount: number;
+  storageMode?: 'firestore_chunks' | 'r2';
+  r2Key?: string;
   uploadedBy: string;
   uploaderName: string;
   uploaderRole: UserRole;
