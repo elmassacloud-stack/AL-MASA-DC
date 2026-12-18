@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   // Set "name" to match your Cloudflare Workers project name if deploying via Git integration
-  "name": "dc-control-center",
+  "name": "al-masa-dc",
   "main": "worker/index.ts",
   "compatibility_date": "2026-01-01",
   "assets": {
