@@ -36,7 +36,8 @@ export const PROJECT_SCOPED_TAB_IDS: readonly AppTabId[] = [
   'site-deliverables',
   'submittal-tracker',
   'my-submissions',
-  'excel-logs'
+  'excel-logs',
+  'project-archive'
 ] as const;
 
 export const ADMIN_TAB_OPTIONS: readonly TabPermissionOption[] = [
@@ -108,6 +109,64 @@ export function isDorratAlKarazProject(project?: Pick<Project, 'name' | 'code'> 
     normalizedName.includes('dorrat al-karaz') ||
     normalizedName.includes('dorrat alkaraz')
   );
+}
+
+/**
+ * Matches ONLY the pilot project "تجربة" (by exact normalized Arabic name or dedicated pilot code)
+ * so the Admin-only "أرشيف المشروع" tab is strictly scoped to this project.
+ */
+export function isArchivePilotProject(project?: Pick<Project, 'name' | 'code'> | null): boolean {
+  if (!project) return false;
+  const normalizeArabic = (value: string) =>
+    value
+      .replace(/[أإآ]/g, 'ا')
+      .replace(/ة/g, 'ه')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toLowerCase();
+
+  const normalizedName = normalizeArabic(project.name || '');
+  const normalizedCode = normalizeArabic(project.code || '');
+
+  return (
+    normalizedName === 'تجربه' ||
+    normalizedCode === 'تجربه' ||
+    normalizedCode === 'tajriba' ||
+    normalizedCode === 'trial'
+  );
+}
+
+/**
+ * Resolves a clean, R2-safe project code segment for `dc/projects/{projectCode}/...`.
+ */
+export function resolveArchiveProjectCode(project: Pick<Project, 'id' | 'code'>): string {
+  const rawCode = (project.code || '').trim();
+  if (/^[a-zA-Z0-9._-]{1,64}$/.test(rawCode)) {
+    return rawCode;
+  }
+  const asciiSanitized = rawCode
+    .normalize('NFKD')
+    .replace(/[^a-zA-Z0-9._-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 64);
+  if (asciiSanitized) {
+    return asciiSanitized;
+  }
+  return project.id.replace(/[^a-zA-Z0-9._-]+/g, '_').slice(0, 64) || 'project';
+}
+
+/**
+ * Checks whether the current user can open the "أرشيف المشروع" tab for a given project.
+ * Strictly requires BOTH an active Admin account AND the pilot project "تجربة".
+ */
+export function canAccessProjectArchive(
+  user: UserProfile | null | undefined,
+  project?: Pick<Project, 'name' | 'code'> | null
+): boolean {
+  if (!user || user.status === 'disabled') return false;
+  const isAdminAccount = user.role === 'admin' || isSuperAdminEmail(user.email);
+  if (!isAdminAccount) return false;
+  return isArchivePilotProject(project);
 }
 
 /**
@@ -244,6 +303,9 @@ export function canAccessTab(
 ): boolean {
   if (!user || user.status === 'disabled') return false;
   if (tabId === 'dashboard' && user.role !== 'admin') return false;
+  if (tabId === 'project-archive') {
+    return user.role === 'admin' || isSuperAdminEmail(user.email);
+  }
   if (tabId === 'profile') return true;
   if (isSuperAdminEmail(user.email)) return true;
 

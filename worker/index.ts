@@ -5,6 +5,7 @@ import {
   createR2PresignedPutUrl,
   r2SignedCopyObject,
   r2SignedFetch,
+  r2SignedListObjectsV2,
   validateR2Credentials
 } from './r2SigV4.ts';
 import type { R2Credentials } from './r2SigV4.ts';
@@ -21,6 +22,16 @@ interface R2ObjectBodyBinding {
   };
 }
 
+interface R2ListResultBinding {
+  objects: Array<{
+    key: string;
+    size: number;
+    uploaded?: Date;
+  }>;
+  truncated: boolean;
+  cursor?: string;
+}
+
 interface R2BucketBinding {
   put(
     key: string,
@@ -32,6 +43,11 @@ interface R2BucketBinding {
   ): Promise<unknown>;
   get(key: string): Promise<R2ObjectBodyBinding | null>;
   delete(keys: string | string[]): Promise<void>;
+  list?(options?: {
+    prefix?: string;
+    cursor?: string;
+    limit?: number;
+  }): Promise<R2ListResultBinding>;
 }
 
 export interface WorkerEnv {
@@ -54,9 +70,14 @@ const FIREBASE_JWKS_URL =
 const FORBIDDEN_DELETE_MESSAGE = 'غير مصرح لك بحذف هذا الملف.';
 const FORBIDDEN_PERMANENT_DELETE_MESSAGE =
   'الحذف النهائي من سلة المهملات محصور على حساب الأدمن فقط.';
+const FORBIDDEN_ARCHIVE_ADMIN_MESSAGE =
+  'أرشيف المشروع متاح لحساب الأدمن فقط.';
 
 const R2_KEY_PREFIX = 'dc/';
 const RECYCLE_BIN_PREFIX = 'dc/recycle-bin/';
+const PROJECTS_ARCHIVE_PREFIX = 'dc/projects/';
+const ARCHIVE_PROJECT_CODE_REGEX = /^[a-zA-Z0-9._-]{1,64}$/;
+const IGNORED_SYSTEM_FILENAMES = new Set(['desktop.ini', '.ds_store', 'thumbs.db', 'ehthumbs.db']);
 const MAX_UPLOAD_BYTES = 53_000_000; // ~50.5 MB (covers 50 MiB with margin)
 const MAX_JSON_BODY_BYTES = 65_536; // 64 KB
 const PRESIGN_UPLOAD_TTL_SECONDS = 600; // 10 minutes
@@ -422,6 +443,23 @@ function isSuperAdminUser(auth: VerifiedFirebaseUser, env: WorkerEnv): boolean {
   );
 }
 
+async function authorizeAdminRead(
+  auth: VerifiedFirebaseUser,
+  env: WorkerEnv
+): Promise<boolean> {
+  if (isSuperAdminUser(auth, env)) {
+    return true;
+  }
+
+  const userFields = await fetchFirestoreDocument(env, 'users', auth.uid, auth.idToken);
+  if (!userFields) {
+    return false;
+  }
+
+  const user = parseUserProfile(userFields);
+  return user.status !== 'disabled' && user.role === 'admin';
+}
+
 async function authorizeAdminPermanentDelete(
   auth: VerifiedFirebaseUser,
   env: WorkerEnv
@@ -437,6 +475,31 @@ async function authorizeAdminPermanentDelete(
 
   const user = parseUserProfile(userFields);
   return user.status !== 'disabled' && user.accessMode !== 'view' && user.role === 'admin';
+}
+
+async function authorizeAdminArchiveMutation(
+  auth: VerifiedFirebaseUser,
+  env: WorkerEnv
+): Promise<DeleteAuthResult> {
+  const fallbackName = auth.email || auth.uid;
+  if (isSuperAdminUser(auth, env)) {
+    const userFields = await fetchFirestoreDocument(env, 'users', auth.uid, auth.idToken);
+    const displayName = userFields ? readFsString(userFields, 'displayName') : '';
+    return { allowed: true, isAdmin: true, deletedByName: displayName || fallbackName };
+  }
+
+  const userFields = await fetchFirestoreDocument(env, 'users', auth.uid, auth.idToken);
+  if (!userFields) {
+    return { allowed: false, isAdmin: false, deletedByName: fallbackName };
+  }
+
+  const user = parseUserProfile(userFields);
+  const allowed = user.status !== 'disabled' && user.accessMode !== 'view' && user.role === 'admin';
+  return {
+    allowed,
+    isAdmin: allowed,
+    deletedByName: user.displayName || fallbackName
+  };
 }
 
 async function authorizeR2ObjectDelete(
@@ -682,12 +745,100 @@ function isValidDcR2Key(key: unknown): key is string {
   return STRICT_DC_KEY_REGEX.test(key);
 }
 
+function isIgnoredSystemFileName(fileName: string): boolean {
+  const lower = fileName.trim().toLowerCase();
+  if (!lower) return true;
+  if (IGNORED_SYSTEM_FILENAMES.has(lower)) return true;
+  if (lower.startsWith('~$') || lower.startsWith('._')) return true;
+  return false;
+}
+
+function sanitizeArchiveFolderPath(rawFolderPath: string): string | null {
+  const trimmed = rawFolderPath.trim().replace(/^\/+|\/+$/g, '');
+  if (!trimmed || trimmed.length > 300) return null;
+  if (trimmed.includes('..') || trimmed.includes('\\') || trimmed.includes('\0')) return null;
+
+  const segments = trimmed.split('/');
+  if (segments.length < 1 || segments.length > 10) return null;
+  for (const seg of segments) {
+    const cleanSeg = seg.trim();
+    if (!cleanSeg || cleanSeg === '.' || cleanSeg === '..' || cleanSeg.length > 100) return null;
+    if (/[\x00-\x1F\x7F<>:"|?*]/.test(cleanSeg)) return null;
+  }
+  return segments.map((s) => s.trim()).join('/');
+}
+
+function sanitizeArchiveFileName(originalName: string): string | null {
+  const trimmed = originalName.trim();
+  if (!trimmed || trimmed.length > 220) return null;
+  if (trimmed.includes('/') || trimmed.includes('\\') || trimmed.includes('..') || trimmed.includes('\0')) {
+    return null;
+  }
+  if (isIgnoredSystemFileName(trimmed)) return null;
+
+  const ext = extractExtension(trimmed);
+  if (!ext || !ALLOWED_EXTENSIONS.has(ext)) return null;
+
+  const baseWithoutExt = trimmed.slice(0, Math.max(0, trimmed.length - ext.length - 1));
+  const cleanedBase = baseWithoutExt
+    .replace(/[\x00-\x1F\x7F<>:"|?*]/g, '_')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 160);
+  const safeBase = cleanedBase || 'file';
+  return `${safeBase}.${ext}`.slice(0, 200);
+}
+
+function isValidProjectArchiveR2Key(key: unknown): key is string {
+  if (typeof key !== 'string') return false;
+  if (!key.startsWith(PROJECTS_ARCHIVE_PREFIX) || key.length > 512) return false;
+  if (key.includes('..') || key.includes('\\') || key.includes('\0') || key.includes('//')) {
+    return false;
+  }
+  if (/[\x00-\x1F\x7F]/.test(key)) return false;
+
+  const rest = key.slice(PROJECTS_ARCHIVE_PREFIX.length);
+  const parts = rest.split('/');
+  if (parts.length < 3 || parts.length > 12) return false;
+
+  const projectCode = parts[0];
+  if (!ARCHIVE_PROJECT_CODE_REGEX.test(projectCode)) return false;
+
+  const fileName = parts[parts.length - 1];
+  if (!fileName || fileName.length > 220 || isIgnoredSystemFileName(fileName)) return false;
+
+  for (let i = 1; i < parts.length - 1; i++) {
+    const seg = parts[i];
+    if (!seg || seg === '.' || seg === '..' || seg.length > 100) return false;
+  }
+  return true;
+}
+
+function buildProjectArchiveObjectKey(
+  projectCode: string,
+  folderPath: string,
+  fileName: string
+): { key: string; fileName: string; folderPath: string } | null {
+  const cleanCode = projectCode.trim();
+  if (!ARCHIVE_PROJECT_CODE_REGEX.test(cleanCode)) return null;
+
+  const cleanFolder = sanitizeArchiveFolderPath(folderPath);
+  if (!cleanFolder) return null;
+
+  const cleanFileName = sanitizeArchiveFileName(fileName);
+  if (!cleanFileName) return null;
+
+  const key = `${PROJECTS_ARCHIVE_PREFIX}${cleanCode}/${cleanFolder}/${cleanFileName}`;
+  if (!isValidProjectArchiveR2Key(key)) return null;
+  return { key, fileName: cleanFileName, folderPath: cleanFolder };
+}
+
 function isValidRecycleBinR2Key(key: unknown): key is string {
   if (typeof key !== 'string') return false;
-  if (!key.startsWith(RECYCLE_BIN_PREFIX) || key.length > 540) return false;
+  if (!key.startsWith(RECYCLE_BIN_PREFIX) || key.length > 560) return false;
   if (key.includes('..') || key.includes('\\') || key.includes('\0')) return false;
   const originalKey = key.slice(RECYCLE_BIN_PREFIX.length);
-  return isValidDcR2Key(originalKey);
+  return isValidDcR2Key(originalKey) || isValidProjectArchiveR2Key(originalKey);
 }
 
 function buildRecycleBinKey(originalKey: string): string {
@@ -886,8 +1037,15 @@ async function handleStorageRequest(request: Request, env: WorkerEnv, url: URL):
     }
 
     const key = body.key;
-    if (!isValidDcR2Key(key)) {
+    const isArchiveKey = isValidProjectArchiveR2Key(key);
+    if (!isValidDcR2Key(key) && !isArchiveKey) {
       return jsonResponse({ error: 'مسار الملف غير صالح.' }, 400);
+    }
+    if (isArchiveKey) {
+      const canReadArchive = await authorizeAdminRead(authResult, env);
+      if (!canReadArchive) {
+        return jsonResponse({ error: FORBIDDEN_ARCHIVE_ADMIN_MESSAGE }, 403);
+      }
     }
 
     const fileName = typeof body.fileName === 'string' ? body.fileName.trim().slice(0, 260) : undefined;
@@ -919,8 +1077,15 @@ async function handleStorageRequest(request: Request, env: WorkerEnv, url: URL):
     }
 
     const key = url.searchParams.get('key') || '';
-    if (!isValidDcR2Key(key)) {
+    const isArchiveKey = isValidProjectArchiveR2Key(key);
+    if (!isValidDcR2Key(key) && !isArchiveKey) {
       return jsonResponse({ error: 'مسار الملف غير صالح.' }, 400);
+    }
+    if (isArchiveKey) {
+      const canReadArchive = await authorizeAdminRead(authResult, env);
+      if (!canReadArchive) {
+        return jsonResponse({ error: FORBIDDEN_ARCHIVE_ADMIN_MESSAGE }, 403);
+      }
     }
 
     const fileName = url.searchParams.get('fileName')?.slice(0, 260) || undefined;
@@ -983,6 +1148,247 @@ async function handleStorageRequest(request: Request, env: WorkerEnv, url: URL):
     }
   }
 
+  // 5b. GET /api/storage/archive/list (Admin Only — lists files under dc/projects/{projectCode}/)
+  if (pathname === '/api/storage/archive/list' && method === 'GET') {
+    const canReadArchive = await authorizeAdminRead(authResult, env);
+    if (!canReadArchive) {
+      return jsonResponse({ error: FORBIDDEN_ARCHIVE_ADMIN_MESSAGE }, 403);
+    }
+
+    const creds = getR2Credentials(env);
+    if (!creds && !env.R2_BUCKET?.list) {
+      return jsonResponse({ error: 'إعدادات Cloudflare R2 غير مكتملة على الخادم.' }, 503);
+    }
+
+    const projectCode = (url.searchParams.get('projectCode') || '').trim();
+    if (!ARCHIVE_PROJECT_CODE_REGEX.test(projectCode)) {
+      return jsonResponse({ error: 'كود المشروع غير صالح.' }, 400);
+    }
+
+    const prefix = `${PROJECTS_ARCHIVE_PREFIX}${projectCode}/`;
+    const collected: Array<{ key: string; size: number; lastModified: string }> = [];
+
+    try {
+      if (env.R2_BUCKET?.list) {
+        let cursor: string | undefined;
+        let pages = 0;
+        do {
+          const page = await env.R2_BUCKET.list({ prefix, cursor, limit: 1000 });
+          for (const obj of page.objects) {
+            collected.push({
+              key: obj.key,
+              size: obj.size,
+              lastModified: obj.uploaded ? obj.uploaded.toISOString() : ''
+            });
+          }
+          cursor = page.truncated ? page.cursor : undefined;
+          pages += 1;
+        } while (cursor && pages < 5 && collected.length < 5000);
+      } else if (creds) {
+        let token: string | undefined;
+        let pages = 0;
+        do {
+          const listRes = await r2SignedListObjectsV2({
+            creds,
+            prefix,
+            continuationToken: token,
+            maxKeys: 1000
+          });
+          if (!listRes.ok || !listRes.result) {
+            return jsonResponse({ error: 'تعذر قراءة ملفات الأرشيف من Cloudflare R2.' }, 502);
+          }
+          for (const obj of listRes.result.objects) {
+            collected.push(obj);
+          }
+          token = listRes.result.isTruncated ? listRes.result.nextContinuationToken : undefined;
+          pages += 1;
+        } while (token && pages < 5 && collected.length < 5000);
+      }
+
+      const files = collected
+        .filter((obj) => {
+          if (!obj.key.startsWith(prefix) || obj.key.endsWith('/')) return false;
+          const rel = obj.key.slice(prefix.length);
+          const segments = rel.split('/');
+          const name = segments[segments.length - 1] || '';
+          if (!name || isIgnoredSystemFileName(name)) return false;
+          return isValidProjectArchiveR2Key(obj.key);
+        })
+        .map((obj) => {
+          const relativePath = obj.key.slice(prefix.length);
+          const lastSlash = relativePath.lastIndexOf('/');
+          const folderPath = lastSlash > 0 ? relativePath.slice(0, lastSlash) : '';
+          const fileName = lastSlash >= 0 ? relativePath.slice(lastSlash + 1) : relativePath;
+          return {
+            key: obj.key,
+            relativePath,
+            folderPath,
+            fileName,
+            size: obj.size,
+            lastModified: obj.lastModified
+          };
+        });
+
+      return jsonResponse({
+        projectCode,
+        prefix,
+        files
+      });
+    } catch {
+      return jsonResponse({ error: 'تعذر قراءة ملفات الأرشيف من Cloudflare R2.' }, 500);
+    }
+  }
+
+  // 5c. POST /api/storage/archive/presign-upload (Admin Editor Only — dc/projects/{projectCode}/{folderPath}/{fileName})
+  if (pathname === '/api/storage/archive/presign-upload' && method === 'POST') {
+    const adminAuth = await authorizeAdminArchiveMutation(authResult, env);
+    if (!adminAuth.allowed) {
+      return jsonResponse({ error: FORBIDDEN_ARCHIVE_ADMIN_MESSAGE }, 403);
+    }
+
+    const creds = getR2Credentials(env);
+    if (!creds) {
+      return jsonResponse({ error: 'إعدادات Cloudflare R2 غير مكتملة على الخادم.' }, 503);
+    }
+
+    const body = await parseJsonBody(request);
+    if (!body) {
+      return jsonResponse({ error: 'بيانات الطلب غير صالحة.' }, 400);
+    }
+
+    const projectCode = typeof body.projectCode === 'string' ? body.projectCode.trim() : '';
+    const folderPath = typeof body.folderPath === 'string' ? body.folderPath.trim() : '';
+    const rawFileName = typeof body.fileName === 'string' ? body.fileName.trim().slice(0, 260) : '';
+    const fileSizeBytes = Number(body.fileSizeBytes);
+
+    if (isIgnoredSystemFileName(rawFileName)) {
+      return jsonResponse({ error: 'ملفات النظام مثل desktop.ini غير مسموح برفعها.' }, 400);
+    }
+
+    if (!Number.isFinite(fileSizeBytes) || fileSizeBytes < 1 || fileSizeBytes > MAX_UPLOAD_BYTES) {
+      return jsonResponse(
+        { error: 'حجم الملف غير صالح أو يتجاوز الحد المسموح (50 ميجابايت).' },
+        400
+      );
+    }
+
+    const contentType = normalizeAndValidateMime(body.contentType, rawFileName);
+    if (!contentType) {
+      return jsonResponse({ error: 'صيغة أو نوع الملف غير مسموح به.' }, 400);
+    }
+
+    const built = buildProjectArchiveObjectKey(projectCode, folderPath, rawFileName);
+    if (!built) {
+      return jsonResponse({ error: 'مسار الفولدر أو اسم الملف غير صالح.' }, 400);
+    }
+
+    try {
+      const uploadUrl = await createR2PresignedPutUrl({
+        creds,
+        key: built.key,
+        contentType,
+        expiresInSeconds: PRESIGN_UPLOAD_TTL_SECONDS
+      });
+
+      return jsonResponse({
+        uploadUrl,
+        key: built.key,
+        fileName: built.fileName,
+        folderPath: built.folderPath,
+        contentType,
+        expiresInSeconds: PRESIGN_UPLOAD_TTL_SECONDS
+      });
+    } catch {
+      return jsonResponse({ error: 'تعذر تجهيز رابط الرفع الآمن إلى أرشيف المشروع.' }, 500);
+    }
+  }
+
+  // 5d. POST /api/storage/archive/upload (Admin Editor Only relay fallback)
+  if (pathname === '/api/storage/archive/upload' && method === 'POST') {
+    const adminAuth = await authorizeAdminArchiveMutation(authResult, env);
+    if (!adminAuth.allowed) {
+      return jsonResponse({ error: FORBIDDEN_ARCHIVE_ADMIN_MESSAGE }, 403);
+    }
+
+    const creds = getR2Credentials(env);
+    if (!creds && !env.R2_BUCKET) {
+      return jsonResponse({ error: 'إعدادات Cloudflare R2 غير مكتملة على الخادم.' }, 503);
+    }
+
+    const declaredLength = Number(request.headers.get('content-length') || '0');
+    if (Number.isFinite(declaredLength) && declaredLength > MAX_UPLOAD_BYTES) {
+      return jsonResponse(
+        { error: 'حجم الملف غير صالح أو يتجاوز الحد المسموح (50 ميجابايت).' },
+        400
+      );
+    }
+
+    const projectCode = (request.headers.get('x-r2-project-code') || '').trim();
+    let folderPath = '';
+    let rawFileName = '';
+    try {
+      folderPath = decodeURIComponent(request.headers.get('x-r2-folder-path') || '').trim();
+    } catch {
+      folderPath = (request.headers.get('x-r2-folder-path') || '').trim();
+    }
+    try {
+      rawFileName = decodeURIComponent(request.headers.get('x-r2-file-name') || '').trim().slice(0, 260);
+    } catch {
+      rawFileName = (request.headers.get('x-r2-file-name') || '').trim().slice(0, 260);
+    }
+
+    if (isIgnoredSystemFileName(rawFileName)) {
+      return jsonResponse({ error: 'ملفات النظام مثل desktop.ini غير مسموح برفعها.' }, 400);
+    }
+
+    const contentType = normalizeAndValidateMime(request.headers.get('content-type'), rawFileName);
+    if (!contentType) {
+      return jsonResponse({ error: 'صيغة أو نوع الملف غير مسموح به.' }, 400);
+    }
+
+    const built = buildProjectArchiveObjectKey(projectCode, folderPath, rawFileName);
+    if (!built) {
+      return jsonResponse({ error: 'مسار الفولدر أو اسم الملف غير صالح.' }, 400);
+    }
+
+    const bodyBuffer = await request.arrayBuffer();
+    if (bodyBuffer.byteLength < 1 || bodyBuffer.byteLength > MAX_UPLOAD_BYTES) {
+      return jsonResponse(
+        { error: 'حجم الملف غير صالح أو يتجاوز الحد المسموح (50 ميجابايت).' },
+        400
+      );
+    }
+
+    try {
+      if (env.R2_BUCKET) {
+        await env.R2_BUCKET.put(built.key, bodyBuffer, {
+          httpMetadata: { contentType }
+        });
+      } else if (creds) {
+        const putRes = await r2SignedFetch({
+          creds,
+          method: 'PUT',
+          key: built.key,
+          body: bodyBuffer,
+          contentType
+        });
+        if (!putRes.ok) {
+          return jsonResponse({ error: 'فشل رفع الملف إلى أرشيف المشروع.' }, 502);
+        }
+      }
+
+      return jsonResponse({
+        key: built.key,
+        fileName: built.fileName,
+        folderPath: built.folderPath,
+        contentType,
+        size: bodyBuffer.byteLength
+      });
+    } catch {
+      return jsonResponse({ error: 'فشل رفع الملف إلى أرشيف المشروع.' }, 500);
+    }
+  }
+
   // 6. DELETE /api/storage/object (Soft-delete to dc/recycle-bin/{originalKey}; Admin-only explicit permanent delete)
   if (pathname === '/api/storage/object' && method === 'DELETE') {
     const creds = getR2Credentials(env);
@@ -1042,13 +1448,19 @@ async function handleStorageRequest(request: Request, env: WorkerEnv, url: URL):
       );
     }
 
-    if (!isValidDcR2Key(key)) {
+    const isArchiveKey = isValidProjectArchiveR2Key(key);
+    if (!isValidDcR2Key(key) && !isArchiveKey) {
       return jsonResponse({ error: 'مسار الملف غير صالح للحذف.' }, 400);
     }
 
-    const deleteAuth = await authorizeR2ObjectDelete(authResult, key, env);
+    const deleteAuth = isArchiveKey
+      ? await authorizeAdminArchiveMutation(authResult, env)
+      : await authorizeR2ObjectDelete(authResult, key, env);
     if (!deleteAuth.allowed) {
-      return jsonResponse({ error: FORBIDDEN_DELETE_MESSAGE }, 403);
+      return jsonResponse(
+        { error: isArchiveKey ? FORBIDDEN_ARCHIVE_ADMIN_MESSAGE : FORBIDDEN_DELETE_MESSAGE },
+        403
+      );
     }
 
     const recycleKey = buildRecycleBinKey(key);

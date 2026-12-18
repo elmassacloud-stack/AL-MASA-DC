@@ -26,7 +26,7 @@ import {
   Wallet
 } from 'lucide-react';
 import { Project, UserProfile, UserRole } from '../../types';
-import { canAccessTab } from '../../utils/accessControl';
+import { canAccessTab, isArchivePilotProject } from '../../utils/accessControl';
 
 export type ProjectScopedTabId =
   | 'reports'
@@ -35,19 +35,28 @@ export type ProjectScopedTabId =
   | 'executed-works'
   | 'submittal-tracker'
   | 'my-submissions'
-  | 'excel-logs';
+  | 'excel-logs'
+  | 'project-archive';
 
 export const PROJECT_SUB_TABS: Array<{
   id: ProjectScopedTabId;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
   adminOnly?: boolean;
+  pilotArchiveOnly?: boolean;
 }> = [
   { id: 'reports', label: 'التقارير', icon: FileText, adminOnly: true },
   { id: 'site-deliverables', label: 'استلامات الموقع', icon: FileUp },
   { id: 'executed-works', label: 'الأعمال المنفذة', icon: Hammer },
   { id: 'submittal-tracker', label: 'تتبع التقديمات', icon: Search, adminOnly: true },
-  { id: 'excel-logs', label: 'شيت اللوج', icon: FileSpreadsheet, adminOnly: true }
+  { id: 'excel-logs', label: 'شيت اللوج', icon: FileSpreadsheet, adminOnly: true },
+  {
+    id: 'project-archive',
+    label: 'أرشيف المشروع',
+    icon: FolderArchive,
+    adminOnly: true,
+    pilotArchiveOnly: true
+  }
 ];
 
 export const SITE_PROJECT_SUB_TABS: Array<{
@@ -439,7 +448,14 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                           {/* LEVEL 3: SUB-TABS FOR THIS PROJECT */}
                           {isProjectExpanded && (
                             <div className="mr-2.5 pr-2.5 border-r border-slate-200 dark:border-slate-700/80 space-y-0.5 py-0.5">
-                              {visibleSubTabs.map((sub) => {
+                              {visibleSubTabs
+                                .filter((sub) => {
+                                  if (sub.id === 'project-archive') {
+                                    return role === 'admin' && isArchivePilotProject(project);
+                                  }
+                                  return true;
+                                })
+                                .map((sub) => {
                                 const SubIcon = sub.icon;
                                 const isSubActive =
                                   selectedProjectId === project.id &&

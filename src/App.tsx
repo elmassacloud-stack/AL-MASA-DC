@@ -67,6 +67,9 @@ const AdminExcelLogsView = lazy(() =>
 const ProjectReviewsView = lazy(() =>
   import('./components/common/ProjectReviewsView').then((m) => ({ default: m.ProjectReviewsView }))
 );
+const ProjectArchiveView = lazy(() =>
+  import('./components/admin/ProjectArchiveView').then((m) => ({ default: m.ProjectArchiveView }))
+);
 
 import { dataService } from './services/dataService';
 import {
@@ -77,10 +80,12 @@ import {
 } from './services/firebase';
 import {
   canAccessProject,
+  canAccessProjectArchive,
   canAccessExecutedWorksTab,
   canAccessSiteDeliverablesTab,
   canAccessTab,
   getDefaultLandingTab,
+  isArchivePilotProject,
   isProjectScopedTab,
   isViewOnlyUser
 } from './utils/accessControl';
@@ -380,7 +385,14 @@ export default function App() {
       (activeTab === 'dashboard' || urlRequestsDashboard) &&
       (currentUser.role !== 'admin' || !canAccessTab(currentUser, 'dashboard'));
 
-    if (blockedFromDashboard || !canAccessTab(currentUser, activeTab)) {
+    const selectedProjectForGuard = selectedProjectId
+      ? projects.find((p) => p.id === selectedProjectId) || null
+      : null;
+    const blockedFromProjectArchive =
+      activeTab === 'project-archive' &&
+      !canAccessProjectArchive(currentUser, selectedProjectForGuard);
+
+    if (blockedFromDashboard || blockedFromProjectArchive || !canAccessTab(currentUser, activeTab)) {
       const nextTab = getDefaultLandingTab(currentUser);
       setActiveTab(nextTab);
       if (urlRequestsDashboard && blockedFromDashboard) {
@@ -490,6 +502,10 @@ export default function App() {
 
   const handleSelectProjectTab = (projectId: string, tabId: ProjectScopedTabId) => {
     if (currentUser && !canAccessTab(currentUser, tabId)) return;
+    if (tabId === 'project-archive') {
+      const targetProject = projects.find((p) => p.id === projectId) || null;
+      if (!canAccessProjectArchive(currentUser, targetProject)) return;
+    }
     setSelectedProjectId(projectId);
     setProjectSelectionTick((prev) => prev + 1);
     setActiveTab(tabId);
@@ -629,6 +645,7 @@ export default function App() {
     'executed-works': 'الأعمال المنفذة',
     'submittal-tracker': 'تتبع التقديمات',
     'excel-logs': 'شيت اللوج',
+    'project-archive': 'أرشيف المشروع',
     'project-reviews': 'المراجعة والتقارير',
     issues: 'المشكلات',
     tasks: 'المهام',
@@ -991,6 +1008,16 @@ export default function App() {
                   projectSelectionTick={projectSelectionTick}
                 />
               )}
+
+              {activeTab === 'project-archive' &&
+                activeSelectedProject &&
+                isArchivePilotProject(activeSelectedProject) &&
+                canAccessProjectArchive(currentUser, activeSelectedProject) && (
+                  <ProjectArchiveView
+                    currentUser={currentUser}
+                    project={activeSelectedProject}
+                  />
+                )}
 
               {activeTab === 'issues' && canAccessTab(currentUser, 'issues') && (
                 <AdminIssuesView

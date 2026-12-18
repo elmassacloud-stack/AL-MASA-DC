@@ -449,3 +449,140 @@ export async function r2SignedCopyObject(params: {
     headers: fetchHeaders
   });
 }
+
+export interface R2ListedObject {
+  key: string;
+  size: number;
+  lastModified: string;
+}
+
+export interface R2ListObjectsResult {
+  objects: R2ListedObject[];
+  isTruncated: boolean;
+  nextContinuationToken?: string;
+}
+
+function decodeXmlEntities(text: string): string {
+  return text
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'");
+}
+
+function extractXmlTag(block: string, tagName: string): string {
+  const match = block.match(new RegExp(`<${tagName}>([\\s\\S]*?)</${tagName}>`, 'i'));
+  return match ? decodeXmlEntities(match[1].trim()) : '';
+}
+
+function parseListObjectsV2Xml(xmlText: string): R2ListObjectsResult {
+  const objects: R2ListedObject[] = [];
+  const contentsRegex = /<Contents>([\s\S]*?)<\/Contents>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = contentsRegex.exec(xmlText)) !== null) {
+    const block = match[1];
+    const key = extractXmlTag(block, 'Key');
+    if (!key) continue;
+    const sizeRaw = extractXmlTag(block, 'Size');
+    const size = Number(sizeRaw);
+    const lastModified = extractXmlTag(block, 'LastModified');
+    objects.push({
+      key,
+      size: Number.isFinite(size) && size >= 0 ? size : 0,
+      lastModified
+    });
+  }
+
+  const isTruncated = extractXmlTag(xmlText, 'IsTruncated').toLowerCase() === 'true';
+  const nextToken = extractXmlTag(xmlText, 'NextContinuationToken');
+
+  return {
+    objects,
+    isTruncated,
+    nextContinuationToken: nextToken || undefined
+  };
+}
+
+/**
+ * Executes a SigV4-authenticated S3 ListObjectsV2 request against Cloudflare R2.
+ */
+export async function r2SignedListObjectsV2(params: {
+  creds: R2Credentials;
+  prefix: string;
+  continuationToken?: string;
+  maxKeys?: number;
+  now?: Date;
+}): Promise<{ ok: boolean; status: number; result?: R2ListObjectsResult }> {
+  const { creds, prefix, continuationToken } = params;
+  const maxKeys = Math.max(1, Math.min(1000, Math.round(params.maxKeys ?? 1000)));
+  const host = getR2Host(creds.accountId);
+  const canonicalUri = `/${awsUriEncode(creds.bucketName)}`;
+  const { amzDate, dateStamp } = formatAmzDate(params.now ?? new Date());
+  const credentialScope = `${dateStamp}/${R2_REGION}/${R2_SERVICE}/aws4_request`;
+
+  const queryEntries: Array<[string, string]> = [
+    ['list-type', '2'],
+    ['max-keys', String(maxKeys)],
+    ['prefix', prefix]
+  ];
+  if (continuationToken) {
+    queryEntries.push(['continuation-token', continuationToken]);
+  }
+  const canonicalQueryString = buildCanonicalQueryString(queryEntries);
+
+  const headersToSign: Record<string, string> = {
+    host,
+    'x-amz-content-sha256': EMPTY_PAYLOAD_SHA256,
+    'x-amz-date': amzDate
+  };
+  const { canonicalHeaders, signedHeaders } = buildCanonicalHeaders(headersToSign);
+  const canonicalRequest = [
+    'GET',
+    canonicalUri,
+    canonicalQueryString,
+    canonicalHeaders,
+    signedHeaders,
+    EMPTY_PAYLOAD_SHA256
+  ].join('\n');
+
+  const stringToSign = [
+    'AWS4-HMAC-SHA256',
+    amzDate,
+    credentialScope,
+    await sha256Hex(canonicalRequest)
+  ].join('\n');
+
+  const signingKey = await deriveSigningKey(
+    creds.secretAccessKey,
+    dateStamp,
+    R2_REGION,
+    R2_SERVICE
+  );
+  const signature = toHex(await hmacSha256(signingKey, stringToSign));
+
+  const authorization =
+    `AWS4-HMAC-SHA256 Credential=${creds.accessKeyId}/${credentialScope}, ` +
+    `SignedHeaders=${signedHeaders}, Signature=${signature}`;
+
+  const fetchHeaders = new Headers();
+  fetchHeaders.set('Authorization', authorization);
+  fetchHeaders.set('x-amz-date', amzDate);
+  fetchHeaders.set('x-amz-content-sha256', EMPTY_PAYLOAD_SHA256);
+
+  const res = await fetch(`https://${host}${canonicalUri}?${canonicalQueryString}`, {
+    method: 'GET',
+    headers: fetchHeaders
+  });
+
+  if (!res.ok) {
+    return { ok: false, status: res.status };
+  }
+
+  const xmlText = await res.text();
+  return {
+    ok: true,
+    status: res.status,
+    result: parseListObjectsV2Xml(xmlText)
+  };
+}

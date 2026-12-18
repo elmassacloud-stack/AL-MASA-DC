@@ -505,3 +505,227 @@ export async function deleteR2Object(
     return false;
   }
 }
+
+export interface ProjectArchiveFileItem {
+  key: string;
+  relativePath: string;
+  folderPath: string;
+  fileName: string;
+  size: number;
+  lastModified: string;
+}
+
+export interface ProjectArchiveListResponse {
+  projectCode: string;
+  prefix: string;
+  files: ProjectArchiveFileItem[];
+}
+
+/**
+ * Lists all non-system files stored in Cloudflare R2 under `dc/projects/{projectCode}/` (Admin Only).
+ */
+export async function listProjectArchiveFiles(
+  projectCode: string
+): Promise<ProjectArchiveListResponse> {
+  const token = await getFirebaseBearerToken();
+  const qs = new URLSearchParams({ projectCode: projectCode.trim() });
+  const res = await fetch(`/api/storage/archive/list?${qs.toString()}`, {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/json'
+    }
+  });
+
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res, 'تعذر تحميل ملفات أرشيف المشروع من السحابة.'));
+  }
+
+  const data = (await res.json()) as ProjectArchiveListResponse;
+  return {
+    projectCode: data.projectCode || projectCode,
+    prefix: data.prefix || `dc/projects/${projectCode}/`,
+    files: Array.isArray(data.files) ? data.files : []
+  };
+}
+
+export interface ProjectArchiveUploadParams {
+  projectCode: string;
+  folderPath: string;
+  file: File;
+  signal?: AbortSignal;
+  onProgress?: (
+    loadedBytes: number,
+    totalBytes: number,
+    percent: number,
+    meta?: R2UploadProgressMeta
+  ) => void;
+}
+
+/**
+ * Uploads a file directly into `dc/projects/{projectCode}/{folderPath}/{fileName}` (Admin Only)
+ * with live progress, speed, ETA, cancellation, and automatic CORS relay fallback.
+ */
+export async function uploadProjectArchiveFile(
+  params: ProjectArchiveUploadParams
+): Promise<ProjectArchiveFileItem> {
+  if (params.signal?.aborted) {
+    throw new R2UploadAbortedError();
+  }
+
+  const token = await getFirebaseBearerToken();
+  if (params.signal?.aborted) {
+    throw new R2UploadAbortedError();
+  }
+
+  const contentType = params.file.type || 'application/octet-stream';
+  const fileSizeBytes = params.file.size;
+
+  let presignRes: Response;
+  try {
+    presignRes = await fetch('/api/storage/archive/presign-upload', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({
+        projectCode: params.projectCode,
+        folderPath: params.folderPath,
+        fileName: params.file.name,
+        contentType,
+        fileSizeBytes
+      }),
+      signal: params.signal
+    });
+  } catch (err) {
+    if (isR2UploadAbortedError(err)) {
+      throw new R2UploadAbortedError();
+    }
+    throw err;
+  }
+
+  if (!presignRes.ok) {
+    throw new Error(await parseErrorMessage(presignRes, 'تعذر تجهيز رابط الرفع لأرشيف المشروع.'));
+  }
+
+  const presignData = (await presignRes.json()) as {
+    uploadUrl: string;
+    key: string;
+    fileName: string;
+    folderPath: string;
+    contentType: string;
+  };
+
+  let shouldFallbackToRelay = false;
+  try {
+    const putResult = await xhrUpload(
+      'PUT',
+      presignData.uploadUrl,
+      params.file,
+      { 'Content-Type': presignData.contentType },
+      params.onProgress,
+      params.signal
+    );
+
+    if (putResult.status >= 200 && putResult.status < 300) {
+      params.onProgress?.(fileSizeBytes, fileSizeBytes, 100, {
+        loadedBytes: fileSizeBytes,
+        totalBytes: fileSizeBytes,
+        percent: 100,
+        etaSeconds: 0
+      });
+      const prefix = `dc/projects/${params.projectCode}/`;
+      return {
+        key: presignData.key,
+        relativePath: presignData.key.startsWith(prefix)
+          ? presignData.key.slice(prefix.length)
+          : `${presignData.folderPath}/${presignData.fileName}`,
+        folderPath: presignData.folderPath,
+        fileName: presignData.fileName,
+        size: fileSizeBytes,
+        lastModified: new Date().toISOString()
+      };
+    }
+
+    if (putResult.status === 0 || putResult.status === 403) {
+      shouldFallbackToRelay = true;
+    } else {
+      throw new Error(`فشل رفع الملف إلى Cloudflare R2 (رمز ${putResult.status}).`);
+    }
+  } catch (err) {
+    if (isR2UploadAbortedError(err)) {
+      throw new R2UploadAbortedError();
+    }
+    const isNetErr =
+      typeof err === 'object' &&
+      err !== null &&
+      'isNetworkError' in err &&
+      Boolean((err as { isNetworkError?: boolean }).isNetworkError);
+    if (isNetErr) {
+      shouldFallbackToRelay = true;
+    } else {
+      throw err;
+    }
+  }
+
+  if (shouldFallbackToRelay) {
+    if (params.signal?.aborted) {
+      throw new R2UploadAbortedError();
+    }
+    const relayResult = await xhrUpload(
+      'POST',
+      '/api/storage/archive/upload',
+      params.file,
+      {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': presignData.contentType,
+        'X-R2-Project-Code': params.projectCode,
+        'X-R2-Folder-Path': encodeURIComponent(params.folderPath),
+        'X-R2-File-Name': encodeURIComponent(params.file.name)
+      },
+      params.onProgress,
+      params.signal
+    );
+
+    if (relayResult.status >= 200 && relayResult.status < 300) {
+      const parsed = JSON.parse(relayResult.responseText || '{}') as {
+        key?: string;
+        fileName?: string;
+        folderPath?: string;
+        size?: number;
+      };
+      params.onProgress?.(fileSizeBytes, fileSizeBytes, 100, {
+        loadedBytes: fileSizeBytes,
+        totalBytes: fileSizeBytes,
+        percent: 100,
+        etaSeconds: 0
+      });
+      const resolvedKey = parsed.key || presignData.key;
+      const resolvedFolder = parsed.folderPath || presignData.folderPath;
+      const resolvedName = parsed.fileName || presignData.fileName;
+      const prefix = `dc/projects/${params.projectCode}/`;
+      return {
+        key: resolvedKey,
+        relativePath: resolvedKey.startsWith(prefix)
+          ? resolvedKey.slice(prefix.length)
+          : `${resolvedFolder}/${resolvedName}`,
+        folderPath: resolvedFolder,
+        fileName: resolvedName,
+        size: parsed.size || fileSizeBytes,
+        lastModified: new Date().toISOString()
+      };
+    }
+
+    let relayErrMsg = `فشل رفع الملف إلى أرشيف المشروع (رمز ${relayResult.status}).`;
+    try {
+      const errJson = JSON.parse(relayResult.responseText) as { error?: string };
+      if (errJson?.error) relayErrMsg = errJson.error;
+    } catch {
+      // keep default
+    }
+    throw new Error(relayErrMsg);
+  }
+
+  throw new Error('تعذر إكمال رفع الملف إلى أرشيف المشروع.');
+}
