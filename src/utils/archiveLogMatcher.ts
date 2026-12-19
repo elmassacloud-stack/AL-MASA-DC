@@ -1,0 +1,389 @@
+import { ProjectArchiveFileItem } from '../services/r2Storage';
+import { SubmittalStatusCode } from '../types';
+import { ExtractedLogRow } from './driveLogParser';
+
+export type ArchiveDirection = 'IN' | 'OUT';
+
+export type IncomingExpectation = 'expected' | 'waiting' | 'other';
+
+export interface RowR2MatchResult {
+  code: string;
+  normalizedCode: string;
+  inFile: ProjectArchiveFileItem | null;
+  outFile: ProjectArchiveFileItem | null;
+  inTargetFolder: string;
+  outTargetFolder: string;
+}
+
+const IGNORED_SYSTEM_FILE_NAMES = new Set([
+  'desktop.ini',
+  '.ds_store',
+  'thumbs.db',
+  'ehthumbs.db',
+  'icon\r',
+  '.localized'
+]);
+
+/**
+ * Returns true for OS-generated junk/system files such as `desktop.ini`, `.DS_Store`, `Thumbs.db`.
+ */
+export function isIgnoredSystemFileName(fileName: string): boolean {
+  const base = (fileName || '').trim().split('/').pop()?.toLowerCase() || '';
+  if (!base) return true;
+  if (IGNORED_SYSTEM_FILE_NAMES.has(base)) return true;
+  if (base.startsWith('~$') || base.startsWith('._')) return true;
+  return false;
+}
+
+/**
+ * Returns true ONLY when the file resides inside a `1_LOG/.../INCOMING` folder path on Cloudflare R2.
+ */
+export function isIncomingLogFolder(folderPath?: string): boolean {
+  const cleaned = (folderPath || '')
+    .trim()
+    .replace(/\\/g, '/')
+    .replace(/^\/+|\/+$/g, '')
+    .toUpperCase();
+  if (!cleaned) return false;
+  const segments = cleaned.split('/').filter(Boolean);
+  return segments[0] === '1_LOG' && segments.includes('INCOMING');
+}
+
+/**
+ * Determines whether a log row is expected to have a PDF inside `INCOMING` based on its status code:
+ * - `'expected'` for A / B / C / D (and R&R / revise / resubmit aliases)
+ * - `'waiting'` for W (and empty/pending statuses not yet replied to)
+ * - `'other'` for Hold (H) or unclassified statuses
+ */
+export function getRowIncomingExpectation(
+  statusCode: SubmittalStatusCode | 'OTHER',
+  statusRaw: string
+): IncomingExpectation {
+  const rawTrim = (statusRaw || '').trim();
+  const rawUpper = rawTrim.toUpperCase();
+
+  if (
+    statusCode === 'A' ||
+    statusCode === 'B' ||
+    statusCode === 'C' ||
+    statusCode === 'D'
+  ) {
+    return 'expected';
+  }
+
+  if (statusCode === 'OTHER' && /R\s*&?\s*R|REVISE|RESUBMIT/i.test(rawUpper)) {
+    return 'expected';
+  }
+
+  if (
+    statusCode === 'W' ||
+    (statusCode === 'OTHER' && (!rawTrim || /PEND|OPEN|WAIT|UNDER/i.test(rawUpper)))
+  ) {
+    return 'waiting';
+  }
+
+  return 'other';
+}
+
+/**
+ * Strips file extension and lower/upper-normalizes separators so
+ * `IR_ARCH_0001-00.pdf`, `IR-ARCH-0001.pdf`, and `IR ARCH 0001` all compare reliably.
+ */
+function stripExtension(name: string): string {
+  const idx = name.lastIndexOf('.');
+  return idx > 0 ? name.slice(0, idx) : name;
+}
+
+function getExtension(name: string): string {
+  const idx = name.lastIndexOf('.');
+  return idx > 0 && idx < name.length - 1 ? name.slice(idx + 1).toLowerCase() : '';
+}
+
+/**
+ * Normalizes a document code into an uppercase alphanumeric-only key for strict core comparison,
+ * and also produces a dashed token representation (e.g. `SD-STR-0009`).
+ */
+export function normalizeCodeForMatching(rawCode: string): {
+  compact: string;
+  dashed: string;
+  baseCompact: string;
+  baseDashed: string;
+  revDigits: string | null;
+} {
+  const trimmed = (rawCode || '').trim().toUpperCase();
+  if (!trimmed) {
+    return { compact: '', dashed: '', baseCompact: '', baseDashed: '', revDigits: null };
+  }
+
+  const dashed = trimmed
+    .replace(/[^A-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+
+  // Detect optional trailing revision like -00, -R01, -REV02
+  let baseDashed = dashed;
+  let revDigits: string | null = null;
+  const revMatch = dashed.match(/^(.*?)-(?:REV|R)?(\d{1,2})$/);
+  if (revMatch && revMatch[1] && /\d/.test(revMatch[1])) {
+    baseDashed = revMatch[1];
+    revDigits = revMatch[2];
+  }
+
+  return {
+    compact: dashed.replace(/-/g, ''),
+    dashed,
+    baseCompact: baseDashed.replace(/-/g, ''),
+    baseDashed,
+    revDigits
+  };
+}
+
+/**
+ * Extracts a zero-padded/unpadded numeric-tolerant signature from a code like `IR_ARCH_0001` -> `IR|ARCH|1`.
+ * Helps match `IR_ARCH_0001` even if someone named a file `IR_ARCH_001-00.pdf` or `IR-ARCH-0001-00.pdf`.
+ */
+function buildNumericTolerantKey(dashedCode: string): string {
+  if (!dashedCode) return '';
+  return dashedCode
+    .split('-')
+    .filter(Boolean)
+    .map((part) => (/^\d+$/.test(part) ? String(parseInt(part, 10)) : part))
+    .join('|');
+}
+
+export interface IndexedArchivePdf {
+  file: ProjectArchiveFileItem;
+  isPdf: boolean;
+  direction: ArchiveDirection;
+  stemDashed: string;
+  stemCompact: string;
+  baseDashed: string;
+  baseCompact: string;
+  tolerantBaseKey: string;
+  revNum: number | null;
+  lastModifiedMs: number;
+}
+
+/**
+ * Pre-indexes ONLY non-system R2 archive files inside `1_LOG/.../INCOMING`
+ * for fast matching against hundreds of log rows.
+ */
+export function indexArchiveFilesForLogMatching(
+  files: ProjectArchiveFileItem[]
+): IndexedArchivePdf[] {
+  return files
+    .filter(
+      (f) =>
+        Boolean(f && f.fileName) &&
+        !isIgnoredSystemFileName(f.fileName) &&
+        isIncomingLogFolder(f.folderPath)
+    )
+    .map((file) => {
+      const ext = getExtension(file.fileName);
+      const isPdf = ext === 'pdf';
+      const stem = stripExtension(file.fileName);
+      const norm = normalizeCodeForMatching(stem);
+      const revNum = norm.revDigits !== null ? parseInt(norm.revDigits, 10) : null;
+
+      return {
+        file,
+        isPdf,
+        direction: 'IN' as ArchiveDirection,
+        stemDashed: norm.dashed,
+        stemCompact: norm.compact,
+        baseDashed: norm.baseDashed,
+        baseCompact: norm.baseCompact,
+        tolerantBaseKey: buildNumericTolerantKey(norm.baseDashed),
+        revNum: Number.isFinite(revNum) ? revNum : null,
+        lastModifiedMs: Date.parse(file.lastModified || '') || 0
+      };
+    });
+}
+
+/**
+ * Scores how closely an indexed R2 file matches a given log row code & revision.
+ * Higher score wins; 0 means no match.
+ */
+function scoreFileMatch(
+  candidate: IndexedArchivePdf,
+  rowNorm: ReturnType<typeof normalizeCodeForMatching>,
+  rowTolerantBase: string,
+  rowRevNumber: number
+): number {
+  if (!rowNorm.compact) return 0;
+
+  let baseScore = 0;
+
+  // 1. Exact full code match (including revision if present in both)
+  if (candidate.stemCompact === rowNorm.compact) {
+    baseScore = 100;
+  } else if (
+    rowNorm.baseCompact &&
+    (candidate.baseCompact === rowNorm.baseCompact || candidate.stemCompact === rowNorm.baseCompact)
+  ) {
+    // 2. Exact base code match (e.g. row `IR_ARCH_0001` vs file `IR_ARCH_0001-00.pdf`)
+    baseScore = 92;
+  } else if (
+    rowTolerantBase &&
+    rowTolerantBase.includes('|') &&
+    candidate.tolerantBaseKey === rowTolerantBase
+  ) {
+    // 3. Same tokens with slightly different zero-padding (e.g. 001 vs 0001)
+    baseScore = 84;
+  } else if (
+    rowNorm.baseDashed.length >= 6 &&
+    (candidate.stemDashed.startsWith(`${rowNorm.baseDashed}-`) ||
+      candidate.stemDashed.includes(`-${rowNorm.baseDashed}-`) ||
+      candidate.stemDashed.endsWith(`-${rowNorm.baseDashed}`))
+  ) {
+    // 4. Contained clean token boundary match (e.g. `PROJ-SD-STR-0009-00.pdf` vs `SD_STR_0009`)
+    baseScore = 76;
+  } else if (
+    rowNorm.compact.length >= 6 &&
+    candidate.stemCompact.includes(rowNorm.baseCompact || rowNorm.compact)
+  ) {
+    // 5. Substring compact match for prefixes/suffixes like `_SIGNED` or `_REV00`
+    baseScore = 68;
+  }
+
+  if (baseScore === 0) return 0;
+
+  // Prefer PDF files strongly (as requested: PDF matching the same code)
+  if (candidate.isPdf) {
+    baseScore += 25;
+  }
+
+  // Prefer files inside `1_LOG/`
+  if ((candidate.file.folderPath || '').toUpperCase().startsWith('1_LOG')) {
+    baseScore += 8;
+  }
+
+  // Bonus if revision matches row's revNumber
+  if (candidate.revNum !== null && candidate.revNum === rowRevNumber) {
+    baseScore += 10;
+  }
+
+  return baseScore;
+}
+
+/**
+ * Resolves the recommended R2 archive folder inside `1_LOG/...` for a log row and direction.
+ */
+export function resolveTargetArchiveFolder(
+  row: ExtractedLogRow,
+  sheetName: string,
+  direction: ArchiveDirection
+): string {
+  const codeUpper = (row.submittalNumber || row.lastCode || row.baseCode || '').toUpperCase();
+  const sheetUpper = (sheetName || '').toUpperCase();
+  const discUpper = (row.discipline || '').toUpperCase();
+  const docTypeUpper = (row.docType || '').toUpperCase();
+  const combined = `${codeUpper} ${sheetUpper} ${discUpper} ${docTypeUpper}`;
+
+  // Category folder: 02-IR vs 03-Submittals
+  const isIr =
+    docTypeUpper === 'IR' ||
+    /(?:^|[^A-Z])(W?IR|02-IR)(?:[^A-Z]|$)/.test(codeUpper) ||
+    /(?:^|[^A-Z])(W?IR|INSPECTION)(?:[^A-Z]|$)/.test(sheetUpper);
+  const categoryFolder = isIr ? '02-IR' : '03-Submittals';
+
+  // Discipline folder: ARCH vs CIVIL
+  const isArch =
+    /(?:^|[^A-Z])(ARCH|ARC|ARCHITECTURAL)(?:[^A-Z]|$)/.test(combined) ||
+    combined.includes('معمار');
+  const disciplineFolder = isArch ? 'ARCH' : 'CIVIL';
+
+  const dirFolder = direction === 'OUT' ? 'OUTGOING' : 'INCOMING';
+  return `1_LOG/${categoryFolder}/${disciplineFolder}/${dirFolder}`;
+}
+
+/**
+ * Matches a single ExtractedLogRow strictly to its best `INCOMING` PDF under `1_LOG/.../INCOMING`.
+ * (`OUTGOING` matching is disabled in the current phase.)
+ */
+export function matchLogRowToR2Files(
+  row: ExtractedLogRow,
+  sheetName: string,
+  indexedFiles: IndexedArchivePdf[]
+): RowR2MatchResult {
+  const rawCode = (row.submittalNumber || row.lastCode || row.baseCode || '').trim();
+  const rowNorm = normalizeCodeForMatching(rawCode);
+  const rowTolerantBase = buildNumericTolerantKey(rowNorm.baseDashed);
+
+  let bestIn: { item: IndexedArchivePdf; score: number } | null = null;
+
+  if (rowNorm.compact) {
+    for (const candidate of indexedFiles) {
+      if (
+        !candidate.file?.fileName ||
+        isIgnoredSystemFileName(candidate.file.fileName) ||
+        !isIncomingLogFolder(candidate.file.folderPath)
+      ) {
+        continue;
+      }
+
+      const score = scoreFileMatch(candidate, rowNorm, rowTolerantBase, row.revNumber || 0);
+      if (score <= 0) continue;
+
+      if (
+        !bestIn ||
+        score > bestIn.score ||
+        (score === bestIn.score &&
+          ((candidate.revNum ?? -1) > (bestIn.item.revNum ?? -1) ||
+            candidate.lastModifiedMs > bestIn.item.lastModifiedMs))
+      ) {
+        bestIn = { item: candidate, score };
+      }
+    }
+  }
+
+  return {
+    code: rawCode,
+    normalizedCode: rowNorm.baseDashed || rowNorm.dashed,
+    inFile: bestIn ? bestIn.item.file : null,
+    outFile: null,
+    inTargetFolder: resolveTargetArchiveFolder(row, sheetName, 'IN'),
+    outTargetFolder: resolveTargetArchiveFolder(row, sheetName, 'OUT')
+  };
+}
+
+/**
+ * Builds a clean PDF filename automatically linked to the row's code when uploading from the Smart Log Table.
+ * If the selected filename already contains the row's normalized code, keeps its cleaned name;
+ * otherwise prefixes/names it as `{CODE}-{REV}.pdf` (e.g. `IR_ARCH_0001-00.pdf` or `SD_STR_0009-00.pdf`).
+ */
+export function buildLinkedPdfFileName(
+  originalFileName: string,
+  row: ExtractedLogRow
+): string {
+  const rawCode = (row.submittalNumber || row.lastCode || row.baseCode || '').trim();
+  const ext = getExtension(originalFileName) || 'pdf';
+  if (!rawCode) {
+    return originalFileName;
+  }
+
+  const rowNorm = normalizeCodeForMatching(rawCode);
+  const fileNorm = normalizeCodeForMatching(stripExtension(originalFileName));
+
+  // If the user's file already contains the code, keep their original name as-is
+  if (
+    rowNorm.baseCompact &&
+    (fileNorm.compact.includes(rowNorm.baseCompact) ||
+      fileNorm.baseCompact === rowNorm.baseCompact)
+  ) {
+    return originalFileName;
+  }
+
+  const safeCode = rawCode
+    .replace(/[/\\:*?"<>|]+/g, '_')
+    .replace(/\s+/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_+|_+$/g, '');
+
+  const hasRevAlready = /[-_](?:REV|R)?\d{1,2}$/i.test(safeCode);
+  const revDigits =
+    row.rev && /\d/.test(row.rev)
+      ? String(parseInt(row.rev.replace(/[^\d]/g, ''), 10) || 0).padStart(2, '0')
+      : String(row.revNumber || 0).padStart(2, '0');
+
+  return hasRevAlready ? `${safeCode}.${ext}` : `${safeCode}-${revDigits}.${ext}`;
+}

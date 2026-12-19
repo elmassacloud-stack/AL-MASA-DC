@@ -1,7 +1,6 @@
 import type * as XLSXTypes from 'xlsx';
 import {
   MAX_PDF_FILE_SIZE_BYTES,
-  PDF_CHUNK_SIZE_CHARS,
   MAX_REPORT_ATTACHMENT_SIZE_BYTES,
   MAX_TASK_ATTACHMENT_SIZE_BYTES
 } from '../config';
@@ -419,14 +418,6 @@ export function base64ToBlob(base64: string, mimeType = 'application/pdf'): Blob
     bytes[i] = binary.charCodeAt(i);
   }
   return new Blob([bytes], { type: mimeType });
-}
-
-export function splitBase64IntoChunks(base64: string, chunkSize = PDF_CHUNK_SIZE_CHARS): string[] {
-  const chunks: string[] = [];
-  for (let i = 0; i < base64.length; i += chunkSize) {
-    chunks.push(base64.slice(i, i + chunkSize));
-  }
-  return chunks;
 }
 
 async function imageFileToJpegBytes(file: File): Promise<{ bytes: Uint8Array; width: number; height: number }> {

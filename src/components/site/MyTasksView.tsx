@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   CheckSquare,
   Clock,
@@ -34,10 +34,35 @@ import {
 interface Props {
   currentUser: UserProfile;
   tasks: ProjectTask[];
+  initialHighlightTaskId?: string;
+  highlightTick?: number;
 }
 
-export const MyTasksView: React.FC<Props> = ({ currentUser, tasks }) => {
+export const MyTasksView: React.FC<Props> = ({
+  currentUser,
+  tasks,
+  initialHighlightTaskId,
+  highlightTick
+}) => {
   const canEdit = canUserEdit(currentUser);
+  const [highlightedTaskId, setHighlightedTaskId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!highlightTick || !initialHighlightTaskId) return;
+    setHighlightedTaskId(initialHighlightTaskId);
+    const scrollTimer = setTimeout(() => {
+      document
+        .getElementById(`my-task-${initialHighlightTaskId}`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 80);
+    const clearTimer = setTimeout(() => {
+      setHighlightedTaskId((prev) => (prev === initialHighlightTaskId ? null : prev));
+    }, 3200);
+    return () => {
+      clearTimeout(scrollTimer);
+      clearTimeout(clearTimer);
+    };
+  }, [initialHighlightTaskId, highlightTick]);
   const [completingTask, setCompletingTask] = useState<ProjectTask | null>(null);
   const [proofNote, setProofNote] = useState<string>('');
   const [proofAttachment, setProofAttachment] = useState<string>('');
@@ -396,10 +421,13 @@ export const MyTasksView: React.FC<Props> = ({ currentUser, tasks }) => {
             return (
               <div
                 key={task.id}
+                id={`my-task-${task.id}`}
                 className={`bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border transition-all shadow-xs ${
-                  isOverdue
-                    ? 'border-red-300 dark:border-red-900/80 bg-red-50/20 dark:bg-red-950/10'
-                    : 'border-slate-200 dark:border-slate-800'
+                  highlightedTaskId === task.id
+                    ? 'border-blue-500 ring-2 ring-blue-500/35 bg-blue-50/30 dark:bg-blue-950/25'
+                    : isOverdue
+                      ? 'border-red-300 dark:border-red-900/80 bg-red-50/20 dark:bg-red-950/10'
+                      : 'border-slate-200 dark:border-slate-800'
                 }`}
               >
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 mb-2">
@@ -475,7 +503,12 @@ export const MyTasksView: React.FC<Props> = ({ currentUser, tasks }) => {
           {doneTasks.map((task) => (
             <div
               key={task.id}
-              className="bg-white/70 dark:bg-slate-900/60 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 opacity-90 space-y-2 text-xs"
+              id={`my-task-${task.id}`}
+              className={`bg-white/70 dark:bg-slate-900/60 rounded-2xl p-4 border opacity-90 space-y-2 text-xs transition-all ${
+                highlightedTaskId === task.id
+                  ? 'border-blue-500 ring-2 ring-blue-500/35 opacity-100'
+                  : 'border-slate-200 dark:border-slate-800'
+              }`}
             >
               <div className="flex items-center justify-between">
                 <span className="font-bold text-slate-800 dark:text-slate-200">

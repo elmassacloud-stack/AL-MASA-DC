@@ -68,11 +68,9 @@ import {
   DEFAULT_DAILY_REPORT_CUTOFF_HOUR,
   MAX_REPORT_ATTACHMENT_SIZE_BYTES,
   MAX_REPORT_ATTACHMENTS,
-  REPORT_ATTACHMENT_CHUNK_SIZE_CHARS,
   TASK_ATTACHMENT_RETENTION_MS,
   MAX_TASK_ATTACHMENT_SIZE_BYTES,
   MAX_TASK_ATTACHMENTS,
-  TASK_ATTACHMENT_CHUNK_SIZE_CHARS,
   isSuperAdminEmail,
   SUPER_ADMIN_EMAIL
 } from '../config';
@@ -115,7 +113,6 @@ import {
 } from '../utils/accessControl';
 import {
   base64ToBlob,
-  splitBase64IntoChunks,
   isExcelFileName,
   getExcelMimeType,
   PreparedReportAttachment,
@@ -2945,18 +2942,6 @@ class DataService {
     return reportsDomain.getReportForProjectDate(projectId, reportDate);
   }
 
-  private async uploadReportAttachmentChunks(
-    reportId: string,
-    preparedFiles: { item: PreparedReportAttachment; chunks: string[] }[],
-    onProgress?: (progress: ReportUploadProgress) => void
-  ): Promise<string[]> {
-    return reportsDomain.uploadReportAttachmentChunks(reportId, preparedFiles, onProgress);
-  }
-
-  private async deleteChunksByIds(reportId: string, chunkIds: string[]) {
-    return reportsDomain.deleteReportChunksByIds(reportId, chunkIds);
-  }
-
   private async deleteReportAttachmentChunks(
     reportId: string,
     attachmentId: string,
@@ -3741,18 +3726,6 @@ class DataService {
 
   public getTasks(): ProjectTask[] {
     return tasksDomain.getTasks();
-  }
-
-  private async uploadTaskAttachmentChunks(
-    taskId: string,
-    preparedFiles: { item: PreparedTaskAttachment; chunks: string[]; expiresAtMs: number }[],
-    onProgress?: (progress: TaskUploadProgress) => void
-  ): Promise<string[]> {
-    return tasksDomain.uploadTaskAttachmentChunks(taskId, preparedFiles, onProgress);
-  }
-
-  private async deleteTaskChunksByIds(taskId: string, chunkIds: string[]) {
-    return tasksDomain.deleteTaskChunksByIds(taskId, chunkIds);
   }
 
   public async addTask(
@@ -6094,7 +6067,7 @@ class DataService {
 
   public async updateSharedExcelLogMeta(
     logId: string,
-    sheetOverrides: Record<number, unknown>,
+    sheetOverrides: Record<string | number, unknown>,
     excludedSheetIndices: number[],
     analysisSummaryJson?: string
   ): Promise<boolean> {

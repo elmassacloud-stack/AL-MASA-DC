@@ -13,6 +13,10 @@ import {
 } from 'lucide-react';
 import { Header } from './components/common/Header';
 import {
+  GlobalSearchBar,
+  GlobalSearchResultTarget
+} from './components/common/GlobalSearchBar';
+import {
   AppSidebar,
   PROJECT_SUB_TABS,
   SITE_PROJECT_SUB_TABS,
@@ -140,6 +144,14 @@ export default function App() {
     reportId: string;
     projectId: string;
     submittalNumber?: string;
+    tick: number;
+  } | null>(null);
+  const [pendingSearchTarget, setPendingSearchTarget] = useState<{
+    tabId: string;
+    projectId?: string;
+    taskId?: string;
+    queryHint?: string;
+    section?: 'boq' | 'daily';
     tick: number;
   } | null>(null);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
@@ -511,6 +523,43 @@ export default function App() {
     setActiveTab(tabId);
   };
 
+  const handleSelectGlobalSearchResult = (target: GlobalSearchResultTarget) => {
+    if (!currentUser || !canAccessTab(currentUser, target.tabId)) return;
+
+    const tick = Date.now();
+    if (target.projectId && isProjectScopedTab(target.tabId)) {
+      if (!canAccessProject(currentUser, target.projectId)) return;
+      setSelectedProjectId(target.projectId);
+      setProjectSelectionTick((prev) => prev + 1);
+    } else if (!isProjectScopedTab(target.tabId)) {
+      setSelectedProjectId(null);
+      setProjectSelectionTick((prev) => prev + 1);
+    }
+
+    if (target.reportId && target.projectId && target.tabId === 'reports') {
+      setPendingOpenReport({
+        reportId: target.reportId,
+        projectId: target.projectId,
+        submittalNumber: target.submittalNumber,
+        tick
+      });
+    } else {
+      setPendingOpenReport(null);
+    }
+
+    setPendingSearchTarget({
+      tabId: target.tabId,
+      projectId: target.projectId,
+      taskId: target.taskId,
+      queryHint: target.queryHint,
+      section: target.section,
+      tick
+    });
+
+    setActiveTab(target.tabId);
+    setIsMobileSidebarOpen(false);
+  };
+
   const handleToggleDarkMode = () => {
     setDarkMode((prev) => !prev);
   };
@@ -715,6 +764,20 @@ export default function App() {
           onLogout={handleLogout}
           onOpenShare={() => setIsShareOpen(true)}
           notifications={notifications}
+          searchSlot={
+            <GlobalSearchBar
+              currentUser={currentUser}
+              projects={projects}
+              reports={reports}
+              tasks={tasks}
+              users={users}
+              siteDeliverables={siteDeliverables}
+              executedWorks={executedWorks}
+              personalExpenses={personalExpenses}
+              projectReviews={projectReviews}
+              onSelectResult={handleSelectGlobalSearchResult}
+            />
+          }
         />
 
         {/* Compact Breadcrumb & Mobile Sidebar Trigger Bar */}
@@ -838,6 +901,16 @@ export default function App() {
                   deliverables={siteDeliverables}
                   selectedProjectId={effectiveProjectId || undefined}
                   projectSelectionTick={projectSelectionTick}
+                  initialSearchQuery={
+                    pendingSearchTarget?.tabId === 'site-deliverables'
+                      ? pendingSearchTarget.queryHint
+                      : undefined
+                  }
+                  searchQueryTick={
+                    pendingSearchTarget?.tabId === 'site-deliverables'
+                      ? pendingSearchTarget.tick
+                      : undefined
+                  }
                 />
               )}
 
@@ -849,6 +922,21 @@ export default function App() {
                   boqItems={boqItems}
                   selectedProjectId={effectiveProjectId || undefined}
                   projectSelectionTick={projectSelectionTick}
+                  initialSearchQuery={
+                    pendingSearchTarget?.tabId === 'executed-works'
+                      ? pendingSearchTarget.queryHint
+                      : undefined
+                  }
+                  initialSection={
+                    pendingSearchTarget?.tabId === 'executed-works'
+                      ? pendingSearchTarget.section
+                      : undefined
+                  }
+                  searchQueryTick={
+                    pendingSearchTarget?.tabId === 'executed-works'
+                      ? pendingSearchTarget.tick
+                      : undefined
+                  }
                 />
               )}
 
@@ -914,7 +1002,20 @@ export default function App() {
               )}
 
               {activeTab === 'my-tasks' && canAccessTab(currentUser, 'my-tasks') && (
-                <MyTasksView currentUser={currentUser} tasks={tasks} />
+                <MyTasksView
+                  currentUser={currentUser}
+                  tasks={tasks}
+                  initialHighlightTaskId={
+                    pendingSearchTarget?.tabId === 'my-tasks'
+                      ? pendingSearchTarget.taskId
+                      : undefined
+                  }
+                  highlightTick={
+                    pendingSearchTarget?.tabId === 'my-tasks'
+                      ? pendingSearchTarget.tick
+                      : undefined
+                  }
+                />
               )}
             </>
           )}
@@ -955,6 +1056,16 @@ export default function App() {
                   users={users}
                   selectedProjectId={effectiveProjectId || undefined}
                   projectSelectionTick={projectSelectionTick}
+                  initialSearchQuery={
+                    pendingSearchTarget?.tabId === 'site-deliverables'
+                      ? pendingSearchTarget.queryHint
+                      : undefined
+                  }
+                  searchQueryTick={
+                    pendingSearchTarget?.tabId === 'site-deliverables'
+                      ? pendingSearchTarget.tick
+                      : undefined
+                  }
                 />
               )}
 
@@ -967,6 +1078,21 @@ export default function App() {
                   users={users}
                   selectedProjectId={effectiveProjectId || undefined}
                   projectSelectionTick={projectSelectionTick}
+                  initialSearchQuery={
+                    pendingSearchTarget?.tabId === 'executed-works'
+                      ? pendingSearchTarget.queryHint
+                      : undefined
+                  }
+                  initialSection={
+                    pendingSearchTarget?.tabId === 'executed-works'
+                      ? pendingSearchTarget.section
+                      : undefined
+                  }
+                  searchQueryTick={
+                    pendingSearchTarget?.tabId === 'executed-works'
+                      ? pendingSearchTarget.tick
+                      : undefined
+                  }
                 />
               )}
 
@@ -1034,6 +1160,21 @@ export default function App() {
                   projects={projects}
                   users={users}
                   currentUser={currentUser}
+                  initialProjectFilter={
+                    pendingSearchTarget?.tabId === 'tasks'
+                      ? pendingSearchTarget.projectId
+                      : undefined
+                  }
+                  initialHighlightTaskId={
+                    pendingSearchTarget?.tabId === 'tasks'
+                      ? pendingSearchTarget.taskId
+                      : undefined
+                  }
+                  highlightTick={
+                    pendingSearchTarget?.tabId === 'tasks'
+                      ? pendingSearchTarget.tick
+                      : undefined
+                  }
                 />
               )}
 
@@ -1057,6 +1198,16 @@ export default function App() {
                   projects={projects}
                   reviewProjects={reviewProjects}
                   currentUser={currentUser}
+                  initialSearchQuery={
+                    pendingSearchTarget?.tabId === 'users'
+                      ? pendingSearchTarget.queryHint
+                      : undefined
+                  }
+                  searchQueryTick={
+                    pendingSearchTarget?.tabId === 'users'
+                      ? pendingSearchTarget.tick
+                      : undefined
+                  }
                 />
               )}
 

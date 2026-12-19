@@ -70,6 +70,9 @@ interface Props {
   users?: UserProfile[];
   selectedProjectId?: string;
   projectSelectionTick?: number;
+  initialSearchQuery?: string;
+  initialSection?: 'boq' | 'daily';
+  searchQueryTick?: number;
 }
 
 export const ExecutedWorksView: React.FC<Props> = ({
@@ -79,7 +82,10 @@ export const ExecutedWorksView: React.FC<Props> = ({
   boqItems = [],
   users = [],
   selectedProjectId,
-  projectSelectionTick
+  projectSelectionTick,
+  initialSearchQuery,
+  initialSection,
+  searchQueryTick
 }) => {
   const isAdmin = currentUser.role === 'admin';
   const canEdit = canUserEdit(currentUser);
@@ -89,11 +95,17 @@ export const ExecutedWorksView: React.FC<Props> = ({
   );
 
   // Active internal section: BOQ Progress Table vs Daily Execution Log
-  const [activeSection, setActiveSection] = useState<'boq' | 'daily'>('boq');
+  const [activeSection, setActiveSection] = useState<'boq' | 'daily'>(initialSection || 'boq');
   const [filterBoqItemId, setFilterBoqItemId] = useState<string>('all');
 
   // Filters & Daily Progress Date
-  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [searchQuery, setSearchQuery] = useState<string>(initialSearchQuery || '');
+
+  useEffect(() => {
+    if (!searchQueryTick) return;
+    if (initialSection) setActiveSection(initialSection);
+    if (initialSearchQuery !== undefined) setSearchQuery(initialSearchQuery);
+  }, [initialSearchQuery, initialSection, searchQueryTick]);
   const [filterProjectId, setFilterProjectId] = useState<string>(selectedProjectId || 'all');
 
   const [filterDiscipline, setFilterDiscipline] = useState<string>('all');

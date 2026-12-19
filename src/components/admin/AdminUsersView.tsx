@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Users,
   UserPlus,
@@ -271,15 +271,25 @@ interface Props {
   projects: Project[];
   reviewProjects: ReviewOnlyProject[];
   currentUser: UserProfile;
+  initialSearchQuery?: string;
+  searchQueryTick?: number;
 }
 
 export const AdminUsersView: React.FC<Props> = ({
   users,
   projects,
   reviewProjects,
-  currentUser
+  currentUser,
+  initialSearchQuery,
+  searchQueryTick
 }) => {
-  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [searchQuery, setSearchQuery] = useState<string>(initialSearchQuery || '');
+
+  useEffect(() => {
+    if (searchQueryTick && initialSearchQuery !== undefined) {
+      setSearchQuery(initialSearchQuery);
+    }
+  }, [initialSearchQuery, searchQueryTick]);
   const [isCreating, setIsCreating] = useState<boolean>(false);
   const [editingUser, setEditingUser] = useState<UserProfile | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);

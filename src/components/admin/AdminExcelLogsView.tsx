@@ -28,7 +28,8 @@ import {
   FileDown,
   Share2,
   Printer,
-  RefreshCw
+  RefreshCw,
+  FileText
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -54,7 +55,13 @@ import {
 } from '../../types';
 import { SUBMITTAL_STATUS_CONFIG, MAX_PDF_FILE_SIZE_BYTES } from '../../config';
 import { dataService, formatFirestoreError } from '../../services/dataService';
-import { R2UploadProgressMeta, isR2UploadAbortedError } from '../../services/r2Storage';
+import {
+  R2UploadProgressMeta,
+  isR2UploadAbortedError,
+  uploadBlobToR2,
+  fetchR2FileBlob,
+  deleteR2Object
+} from '../../services/r2Storage';
 import { UploadProgressCard } from '../common/UploadProgressCard';
 import { GlassKpiStage, GlassKpiCard } from '../common/GlassKpiCards';
 import {
@@ -86,6 +93,7 @@ import {
   validateUploadedFile
 } from '../../utils/pdfUtils';
 import {
+  SheetScanFileMeta,
   StoredProjectExcelFile,
   loadAllStoredExcelFiles,
   saveStoredExcelFile,
@@ -131,6 +139,7 @@ interface UploadedExcelWorkbook {
   cloudRecord?: SharedExcelLogFile;
   workbook: ParsedWorkbookData;
   sheetOverrides: Record<number, SheetOverrideConfig>;
+  sheetScanFiles?: Record<string, SheetScanFileMeta>;
   excludedSheetIndices: number[];
 }
 
@@ -151,6 +160,8 @@ function formatCloudUpdatedAtArabic(iso?: string): string {
   }
 }
 
+const SCAN_FILES_META_KEY = '__scanFiles__';
+
 function parseSheetOverridesJson(raw?: string): Record<number, SheetOverrideConfig> {
   if (!raw) return {};
   try {
@@ -158,6 +169,7 @@ function parseSheetOverridesJson(raw?: string): Record<number, SheetOverrideConf
     if (!parsed || typeof parsed !== 'object') return {};
     const result: Record<number, SheetOverrideConfig> = {};
     for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (key === SCAN_FILES_META_KEY) continue;
       const idx = Number(key);
       if (Number.isInteger(idx) && idx >= 0 && value && typeof value === 'object') {
         result[idx] = value as SheetOverrideConfig;
@@ -167,6 +179,44 @@ function parseSheetOverridesJson(raw?: string): Record<number, SheetOverrideConf
   } catch {
     return {};
   }
+}
+
+function parseSheetScanFilesJson(raw?: string): Record<string, SheetScanFileMeta> {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return {};
+    const scans = (parsed as Record<string, unknown>)[SCAN_FILES_META_KEY];
+    if (!scans || typeof scans !== 'object') return {};
+    const result: Record<string, SheetScanFileMeta> = {};
+    for (const [key, value] of Object.entries(scans as Record<string, unknown>)) {
+      if (!value || typeof value !== 'object') continue;
+      const item = value as Partial<SheetScanFileMeta>;
+      if (typeof item.fileName === 'string' && typeof item.r2Key === 'string' && item.r2Key) {
+        result[key] = {
+          fileName: item.fileName,
+          r2Key: item.r2Key,
+          ...(typeof item.fileSize === 'number' ? { fileSize: item.fileSize } : {}),
+          ...(typeof item.uploadedAt === 'string' ? { uploadedAt: item.uploadedAt } : {}),
+          ...(typeof item.uploadedByName === 'string' ? { uploadedByName: item.uploadedByName } : {})
+        };
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+function buildOverridesPayloadWithScans(
+  overrides: Record<number, SheetOverrideConfig>,
+  scanFiles?: Record<string, SheetScanFileMeta>
+): Record<string | number, unknown> {
+  const payload: Record<string | number, unknown> = { ...overrides };
+  if (scanFiles && Object.keys(scanFiles).length > 0) {
+    payload[SCAN_FILES_META_KEY] = scanFiles;
+  }
+  return payload;
 }
 
 function parseAnalysisSummaryJson(raw?: string): ExcelLogAnalysisSummary | null {
@@ -456,6 +506,26 @@ export const AdminExcelLogsView: React.FC<Props> = ({
   const [confirmClearAllLogs, setConfirmClearAllLogs] = useState<boolean>(false);
   const [isClearingAllLogs, setIsClearingAllLogs] = useState<boolean>(false);
 
+  // Per-sheet SCAN PDF upload & preview state
+  const scanFileInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingScanSheetRef = useRef<{ sheetIndex: number; sheetName: string } | null>(null);
+  const [uploadingScanSheetIndex, setUploadingScanSheetIndex] = useState<number | null>(null);
+  const [loadingScanSheetIndex, setLoadingScanSheetIndex] = useState<number | null>(null);
+  const [scanPreviewTarget, setScanPreviewTarget] = useState<{
+    sheetIndex: number;
+    sheetName: string;
+    meta: SheetScanFileMeta;
+  } | null>(null);
+  const [scanPreviewBlobUrl, setScanPreviewBlobUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (scanPreviewBlobUrl) {
+        URL.revokeObjectURL(scanPreviewBlobUrl);
+      }
+    };
+  }, [scanPreviewBlobUrl]);
+
   useEffect(() => {
     uploadedFilesRef.current = uploadedFiles;
   }, [uploadedFiles]);
@@ -566,6 +636,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
         savedAtMs: entry.savedAtMs,
         buffer: entry.buffer,
         sheetOverrides: entry.sheetOverrides,
+        sheetScanFiles: entry.sheetScanFiles,
         excludedSheetIndices: entry.excludedSheetIndices,
         sourceLabel: entry.sourceLabel,
         uploadedBy: entry.uploadedBy,
@@ -627,6 +698,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
               }
               if (cloud) {
                 const parsedOverrides = parseSheetOverridesJson(cloud.sheetOverridesJson);
+                const parsedScanFiles = parseSheetScanFilesJson(cloud.sheetOverridesJson);
                 const parsedExcluded = Array.isArray(cloud.excludedSheetIndices)
                   ? cloud.excludedSheetIndices
                   : [];
@@ -645,6 +717,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                     updatedAtIso: cloud.updatedAt || cloud.createdAt,
                     uploadedAt: formatCloudUpdatedAtArabic(cloud.updatedAt || cloud.createdAt),
                     sheetOverrides: parsedOverrides,
+                    sheetScanFiles: parsedScanFiles,
                     excludedSheetIndices: parsedExcluded,
                     cloudRecord: cloud
                   };
@@ -724,6 +797,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
               cloudRecord: log,
               workbook: parsed,
               sheetOverrides: parseSheetOverridesJson(log.sheetOverridesJson),
+              sheetScanFiles: parseSheetScanFilesJson(log.sheetOverridesJson),
               excludedSheetIndices: Array.isArray(log.excludedSheetIndices)
                 ? log.excludedSheetIndices
                 : []
@@ -1698,11 +1772,189 @@ export const AdminExcelLogsView: React.FC<Props> = ({
       );
       void dataService.updateSharedExcelLogMeta(
         updated.id,
-        updated.sheetOverrides,
+        buildOverridesPayloadWithScans(updated.sheetOverrides, updated.sheetScanFiles),
         updated.excludedSheetIndices,
         summaryJson
       );
     }
+  };
+
+  const triggerScanPdfUpload = (sheetIndex: number, sheetName: string) => {
+    if (!canEdit || !activeEntry) return;
+    pendingScanSheetRef.current = { sheetIndex, sheetName };
+    if (scanFileInputRef.current) {
+      scanFileInputRef.current.value = '';
+      scanFileInputRef.current.click();
+    }
+  };
+
+  const handleScanPdfFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    const targetSheet = pendingScanSheetRef.current;
+    pendingScanSheetRef.current = null;
+    if (!file || !targetSheet || !activeEntry || !canEdit) return;
+
+    const isPdf =
+      file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    if (!isPdf) {
+      setUploadError('يرجى اختيار ملف PDF صالح لملف الـ SCAN.');
+      return;
+    }
+    if (file.size > MAX_PDF_FILE_SIZE_BYTES) {
+      setUploadError(
+        `حجم ملف الـ SCAN يتجاوز الحد المسموح (${Math.round(MAX_PDF_FILE_SIZE_BYTES / (1024 * 1024))} ميجابايت).`
+      );
+      return;
+    }
+
+    const entryId = activeEntry.id;
+    const projectId = activeEntry.projectId;
+    const sheetKey = String(targetSheet.sheetIndex);
+    const previousScanKey = activeEntry.sheetScanFiles?.[sheetKey]?.r2Key;
+
+    setUploadError(null);
+    setUploadingScanSheetIndex(targetSheet.sheetIndex);
+    try {
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_') || `scan_${sheetKey}.pdf`;
+      const uploadRes = await uploadBlobToR2({
+        category: 'excel-logs',
+        scopeId: projectId,
+        fileId: `scan_${Date.now()}_${sheetKey}`,
+        fileName: safeName,
+        contentType: 'application/pdf',
+        data: file
+      });
+
+      const scanMeta: SheetScanFileMeta = {
+        fileName: file.name,
+        r2Key: uploadRes.key,
+        fileSize: uploadRes.size || file.size,
+        uploadedAt: new Date().toISOString(),
+        uploadedByName: currentUser.displayName
+      };
+
+      setUploadedFiles((prev) =>
+        prev.map((entry) => {
+          if (entry.id !== entryId) return entry;
+          const updated: UploadedExcelWorkbook = {
+            ...entry,
+            sheetScanFiles: {
+              ...(entry.sheetScanFiles || {}),
+              [sheetKey]: scanMeta
+            }
+          };
+          syncEntryMetaToCloud(updated);
+          return updated;
+        })
+      );
+
+      if (previousScanKey && previousScanKey !== uploadRes.key) {
+        void deleteR2Object(previousScanKey).catch(() => undefined);
+      }
+
+      if (
+        scanPreviewTarget &&
+        scanPreviewTarget.sheetIndex === targetSheet.sheetIndex
+      ) {
+        const blobUrl = URL.createObjectURL(file);
+        setScanPreviewBlobUrl((prev) => {
+          if (prev) URL.revokeObjectURL(prev);
+          return blobUrl;
+        });
+        setScanPreviewTarget({
+          sheetIndex: targetSheet.sheetIndex,
+          sheetName: targetSheet.sheetName,
+          meta: scanMeta
+        });
+      }
+
+      showToast(`تم رفع ملف SCAN للورقة «${targetSheet.sheetName}» بنجاح.`);
+    } catch (err) {
+      setUploadError(
+        formatFirestoreError(err, 'تعذر رفع ملف الـ SCAN إلى التخزين السحابي.')
+      );
+    } finally {
+      setUploadingScanSheetIndex(null);
+    }
+  };
+
+  const handleOpenScanPdfPreview = async (
+    sheetIndex: number,
+    sheetName: string,
+    meta: SheetScanFileMeta
+  ) => {
+    setUploadError(null);
+    setLoadingScanSheetIndex(sheetIndex);
+    try {
+      const blob = await fetchR2FileBlob(meta.r2Key, {
+        fileName: meta.fileName,
+        fallbackMimeType: 'application/pdf'
+      });
+      const pdfBlob =
+        blob.type === 'application/pdf'
+          ? blob
+          : new Blob([blob], { type: 'application/pdf' });
+      const blobUrl = URL.createObjectURL(pdfBlob);
+      setScanPreviewBlobUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return blobUrl;
+      });
+      setScanPreviewTarget({ sheetIndex, sheetName, meta });
+    } catch (err) {
+      setUploadError(
+        formatFirestoreError(err, 'تعذر فتح معاينة ملف الـ SCAN من السحابة.')
+      );
+    } finally {
+      setLoadingScanSheetIndex(null);
+    }
+  };
+
+  const handleCloseScanPreview = () => {
+    setScanPreviewTarget(null);
+    setScanPreviewBlobUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+  };
+
+  const handleDownloadScanPdf = () => {
+    if (!scanPreviewTarget || !scanPreviewBlobUrl) return;
+    const a = document.createElement('a');
+    a.href = scanPreviewBlobUrl;
+    a.download = scanPreviewTarget.meta.fileName || 'scan.pdf';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  };
+
+  const handleRemoveScanPdf = (sheetIndex: number, sheetName: string) => {
+    if (!canEdit || !activeEntry) return;
+    const sheetKey = String(sheetIndex);
+    const oldKey = activeEntry.sheetScanFiles?.[sheetKey]?.r2Key;
+    const entryId = activeEntry.id;
+
+    setUploadedFiles((prev) =>
+      prev.map((entry) => {
+        if (entry.id !== entryId) return entry;
+        const nextScans = { ...(entry.sheetScanFiles || {}) };
+        delete nextScans[sheetKey];
+        const updated: UploadedExcelWorkbook = {
+          ...entry,
+          sheetScanFiles: nextScans
+        };
+        syncEntryMetaToCloud(updated);
+        return updated;
+      })
+    );
+
+    if (oldKey) {
+      void deleteR2Object(oldKey).catch(() => undefined);
+    }
+    if (scanPreviewTarget?.sheetIndex === sheetIndex) {
+      handleCloseScanPreview();
+    }
+    showToast(`تمت إزالة ملف SCAN من الورقة «${sheetName}».`);
   };
 
   const handleDeleteInternalSheet = (sheetIndex: number, sheetName: string) => {
@@ -5150,6 +5402,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                         <th className="px-3 py-2.5 whitespace-nowrap text-center">H</th>
                         <th className="px-3 py-2.5 whitespace-nowrap text-center">الاعتماد</th>
                         <th className="px-3 py-2.5 whitespace-nowrap">آخر تاريخ</th>
+                        <th className="px-3 py-2.5 whitespace-nowrap text-center">SCAN</th>
                         <th className="px-3 py-2.5 whitespace-nowrap text-center">عرض</th>
                       </tr>
                     </thead>
@@ -5261,6 +5514,55 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                           </td>
                           <td className="px-3 py-2.5 font-mono tabular-nums text-slate-600 dark:text-slate-400 whitespace-nowrap">
                             {s.latestSubmissionDate || '—'}
+                          </td>
+                          <td className="px-3 py-2.5 text-center whitespace-nowrap">
+                            {(() => {
+                              const scanMeta = activeEntry.sheetScanFiles?.[String(s.sheetIndex)];
+                              const isUploadingThis = uploadingScanSheetIndex === s.sheetIndex;
+                              const isLoadingThis = loadingScanSheetIndex === s.sheetIndex;
+                              if (isUploadingThis) {
+                                return (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold">
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    <span>جاري الرفع...</span>
+                                  </span>
+                                );
+                              }
+                              if (scanMeta) {
+                                return (
+                                  <button
+                                    type="button"
+                                    disabled={isLoadingThis}
+                                    onClick={() =>
+                                      void handleOpenScanPdfPreview(s.sheetIndex, s.sheetName, scanMeta)
+                                    }
+                                    title={`فتح ملف SCAN: ${scanMeta.fileName}`}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200/80 dark:border-rose-800/70 font-bold cursor-pointer transition-colors disabled:opacity-60"
+                                  >
+                                    {isLoadingThis ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                      <FileText className="w-3.5 h-3.5 shrink-0" />
+                                    )}
+                                    <span>SCAN</span>
+                                  </button>
+                                );
+                              }
+                              if (canEdit) {
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() => triggerScanPdfUpload(s.sheetIndex, s.sheetName)}
+                                    title={`إضافة ملف SCAN PDF للورقة «${s.sheetName}»`}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-blue-50 dark:bg-slate-800 dark:hover:bg-blue-950/60 text-slate-600 hover:text-blue-700 dark:text-slate-300 dark:hover:text-blue-300 border border-dashed border-slate-300 dark:border-slate-600 font-bold cursor-pointer transition-colors"
+                                  >
+                                    <Upload className="w-3 h-3 shrink-0" />
+                                    <span>إضافة SCAN</span>
+                                  </button>
+                                );
+                              }
+                              return <span className="text-slate-400">—</span>;
+                            })()}
                           </td>
                           <td className="px-3 py-2.5 text-center whitespace-nowrap">
                             <div className="inline-flex items-center gap-1.5">
@@ -6655,6 +6957,101 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   </>
                 )}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Hidden PDF File Input for per-sheet SCAN upload */}
+      <input
+        ref={scanFileInputRef}
+        type="file"
+        accept="application/pdf,.pdf"
+        onChange={(e) => void handleScanPdfFileSelected(e)}
+        className="hidden"
+      />
+
+      {/* SCAN PDF Preview Modal */}
+      {scanPreviewTarget && scanPreviewBlobUrl && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
+          onClick={handleCloseScanPreview}
+        >
+          <div
+            className="w-full max-w-5xl h-[90vh] flex flex-col rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0 flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                  <FileText className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                    SCAN — {scanPreviewTarget.sheetName}
+                  </h3>
+                  <p dir="ltr" className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate text-right">
+                    {scanPreviewTarget.meta.fileName}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {canEdit && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={uploadingScanSheetIndex === scanPreviewTarget.sheetIndex}
+                      onClick={() =>
+                        triggerScanPdfUpload(
+                          scanPreviewTarget.sheetIndex,
+                          scanPreviewTarget.sheetName
+                        )
+                      }
+                      className="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>استبدال</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleRemoveScanPdf(
+                          scanPreviewTarget.sheetIndex,
+                          scanPreviewTarget.sheetName
+                        )
+                      }
+                      className="px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>حذف</span>
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={handleDownloadScanPdf}
+                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>تحميل PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCloseScanPreview}
+                  aria-label="إغلاق معاينة الـ SCAN"
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-800 hover:bg-slate-100 dark:hover:text-white dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 bg-slate-100 dark:bg-slate-950 min-h-0">
+              <iframe
+                src={scanPreviewBlobUrl}
+                title={`SCAN ${scanPreviewTarget.sheetName}`}
+                className="w-full h-full border-0"
+              />
             </div>
           </div>
         </div>

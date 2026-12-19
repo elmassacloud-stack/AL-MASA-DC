@@ -52,13 +52,47 @@ interface Props {
   projects: Project[];
   users: UserProfile[];
   currentUser: UserProfile;
+  initialProjectFilter?: string;
+  initialHighlightTaskId?: string;
+  highlightTick?: number;
 }
 
-export const AdminTasksView: React.FC<Props> = ({ tasks, projects, users, currentUser }) => {
+export const AdminTasksView: React.FC<Props> = ({
+  tasks,
+  projects,
+  users,
+  currentUser,
+  initialProjectFilter,
+  initialHighlightTaskId,
+  highlightTick
+}) => {
   const isAdmin = currentUser.role === 'admin' && canUserEdit(currentUser);
-  const [filterProject, setFilterProject] = useState<string>('all');
+  const [filterProject, setFilterProject] = useState<string>(initialProjectFilter || 'all');
   const [filterAssignee, setFilterAssignee] = useState<string>('all');
   const [filterStatus, setFilterStatus] = useState<string>('all');
+  const [highlightedTaskId, setHighlightedTaskId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!highlightTick) return;
+    if (initialProjectFilter) setFilterProject(initialProjectFilter);
+    setFilterAssignee('all');
+    setFilterStatus('all');
+    if (initialHighlightTaskId) {
+      setHighlightedTaskId(initialHighlightTaskId);
+      const scrollTimer = setTimeout(() => {
+        document
+          .getElementById(`admin-task-${initialHighlightTaskId}`)
+          ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 80);
+      const clearTimer = setTimeout(() => {
+        setHighlightedTaskId((prev) => (prev === initialHighlightTaskId ? null : prev));
+      }, 3200);
+      return () => {
+        clearTimeout(scrollTimer);
+        clearTimeout(clearTimer);
+      };
+    }
+  }, [initialProjectFilter, initialHighlightTaskId, highlightTick]);
 
   // Create / Edit modal state
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
@@ -669,10 +703,13 @@ export const AdminTasksView: React.FC<Props> = ({ tasks, projects, users, curren
             return (
               <div
                 key={task.id}
+                id={`admin-task-${task.id}`}
                 className={`bg-white dark:bg-slate-900 rounded-2xl p-5 border transition-all shadow-xs flex flex-col justify-between gap-4 ${
-                  isOverdue
-                    ? 'border-rose-300 dark:border-rose-900/80 bg-rose-50/15 dark:bg-rose-950/10'
-                    : 'border-slate-200 dark:border-slate-800'
+                  highlightedTaskId === task.id
+                    ? 'border-blue-500 ring-2 ring-blue-500/35 bg-blue-50/30 dark:bg-blue-950/25'
+                    : isOverdue
+                      ? 'border-rose-300 dark:border-rose-900/80 bg-rose-50/15 dark:bg-rose-950/10'
+                      : 'border-slate-200 dark:border-slate-800'
                 }`}
               >
                 <div className="space-y-3">

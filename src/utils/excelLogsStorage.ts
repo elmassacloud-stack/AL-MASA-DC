@@ -1,5 +1,13 @@
 import { SheetOverrideConfig } from './driveLogParser';
 
+export interface SheetScanFileMeta {
+  fileName: string;
+  r2Key: string;
+  fileSize?: number;
+  uploadedAt?: string;
+  uploadedByName?: string;
+}
+
 export interface StoredProjectExcelFile {
   id: string;
   projectId: string;
@@ -9,6 +17,7 @@ export interface StoredProjectExcelFile {
   savedAtMs: number;
   buffer: ArrayBuffer;
   sheetOverrides: Record<number, SheetOverrideConfig>;
+  sheetScanFiles?: Record<string, SheetScanFileMeta>;
   excludedSheetIndices: number[];
   sourceLabel?: string;
   uploadedBy?: string;

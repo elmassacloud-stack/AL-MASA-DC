@@ -410,7 +410,7 @@ export async function downloadSharedExcelLogFile(log: SharedExcelLogFile): Promi
 
 export async function updateSharedExcelLogMeta(
   logId: string,
-  sheetOverrides: Record<number, unknown>,
+  sheetOverrides: Record<string | number, unknown>,
   excludedSheetIndices: number[],
   ctx: ExcelLogsDomainContext,
   analysisSummaryJson?: string

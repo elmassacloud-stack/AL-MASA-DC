@@ -1,10 +1,8 @@
 import {
   collection,
-  deleteDoc,
   doc,
   getDocs,
   query,
-  setDoc,
   where,
   writeBatch
 } from 'firebase/firestore';
@@ -43,54 +41,6 @@ export function getPersonalExpenses(): PersonalExpense[] {
     });
   } catch {
     return [];
-  }
-}
-
-export async function uploadExpenseReceiptChunks(
-  expenseId: string,
-  item: PreparedReportAttachment,
-  chunks: string[],
-  onProgress?: (percent: number) => void
-): Promise<string[]> {
-  const writtenChunkIds: string[] = [];
-  const totalChunks = Math.max(1, chunks.length);
-  let uploadedChunks = 0;
-  const BATCH_CONCURRENCY = 5;
-
-  for (let start = 0; start < chunks.length; start += BATCH_CONCURRENCY) {
-    const end = Math.min(start + BATCH_CONCURRENCY, chunks.length);
-    const batchPromises: Promise<void>[] = [];
-
-    for (let chunkIdx = start; chunkIdx < end; chunkIdx++) {
-      const chunkId = `${item.attachmentId}_${chunkIdx}`;
-      const chunkDoc: ReportAttachmentChunk = {
-        attachmentId: item.attachmentId,
-        index: chunkIdx,
-        data: chunks[chunkIdx]
-      };
-
-      batchPromises.push(
-        setDoc(doc(db, 'expenses', expenseId, 'chunks', chunkId), chunkDoc).then(() => {
-          writtenChunkIds.push(chunkId);
-          uploadedChunks += 1;
-          const percent = Math.min(95, Math.round(15 + (uploadedChunks / totalChunks) * 80));
-          onProgress?.(percent);
-        })
-      );
-    }
-
-    await Promise.all(batchPromises);
-  }
-
-  return writtenChunkIds;
-}
-
-export async function deleteExpenseChunksByIds(
-  expenseId: string,
-  chunkIds: string[]
-): Promise<void> {
-  for (const chunkId of chunkIds) {
-    await deleteDoc(doc(db, 'expenses', expenseId, 'chunks', chunkId)).catch(() => undefined);
   }
 }
 

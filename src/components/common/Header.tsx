@@ -31,6 +31,7 @@ interface Props {
   onLogout: () => void;
   onOpenShare?: () => void;
   notifications: AppNotification[];
+  searchSlot?: React.ReactNode;
 }
 
 export const Header: React.FC<Props> = ({
@@ -45,7 +46,8 @@ export const Header: React.FC<Props> = ({
   onOpenSettings,
   onLogout,
   onOpenShare,
-  notifications
+  notifications,
+  searchSlot
 }) => {
   const normalizedBrand = normalizeHexColor(brandColor);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -74,22 +76,22 @@ export const Header: React.FC<Props> = ({
     <header className="sticky top-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 transition-colors">
       <div className="w-full px-3 sm:px-5 lg:px-6 h-15 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
         {/* Logo and Department Brand */}
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
-          <div className="h-9 sm:h-11 px-1.5 sm:px-2 py-1 rounded-xl bg-white border border-slate-200/80 dark:border-slate-700/80 shadow-xs flex items-center justify-center shrink-0">
+        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1 md:flex-none md:shrink-0 overflow-hidden">
+          <div className="h-9 sm:h-10 px-1.5 sm:px-2 py-1 rounded-xl bg-white border border-slate-200/80 dark:border-slate-700/80 shadow-xs flex items-center justify-center shrink-0">
             <img
               src="/assets/aistudio/WhatsApp_Image_2026-10-28_at_10.05.14_AM_da55daa3.jpeg"
               alt="شعار شركة الماسة للمقاولات"
-              className="h-full w-auto max-w-[76px] sm:max-w-[140px] object-contain"
+              className="h-full w-auto max-w-[72px] sm:max-w-[96px] 2xl:max-w-[120px] object-contain"
             />
           </div>
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 overflow-hidden">
             <div className="flex items-center gap-2 min-w-0">
-              <h1 className="text-sm sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white leading-tight truncate">
+              <h1 className="text-sm sm:text-base font-bold tracking-tight text-slate-900 dark:text-white leading-tight truncate whitespace-nowrap">
                 متابعة المواقع
               </h1>
               <span
                 dir="ltr"
-                className="hidden sm:inline-flex text-xs px-2 py-0.5 rounded-full font-semibold bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300 border border-blue-200 dark:border-blue-800 shrink-0 whitespace-nowrap"
+                className="hidden 2xl:inline-flex text-xs px-2 py-0.5 rounded-full font-semibold bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300 border border-blue-200 dark:border-blue-800 shrink-0 whitespace-nowrap"
               >
                 DC DEPARTMENT
               </span>
@@ -100,35 +102,21 @@ export const Header: React.FC<Props> = ({
             >
               DC DEPARTMENT
             </span>
-            <p className="text-xs text-slate-600 dark:text-slate-400 hidden sm:block mt-0.5 font-medium truncate">
+            <p className="text-xs text-slate-600 dark:text-slate-400 hidden 2xl:block mt-0.5 font-medium truncate">
               إدارة مراقبة الوثائق والمشاريع
             </p>
           </div>
         </div>
 
+        {/* Global Search Slot (single mounted instance for desktop input + mobile trigger) */}
+        {searchSlot}
+
         {/* Action Controls, Admin User Management Tab & User Session */}
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-          {/* Admin-only top header navigation tab (Wide Desktop; compact & mobile use sidebar/menu) */}
-          {isAdmin && (
-            <button
-              type="button"
-              onClick={() => onNavigateTab('users')}
-              className={`hidden xl:flex px-2.5 py-2 rounded-xl text-xs font-bold items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer touch-manipulation ${
-                activeTab === 'users'
-                  ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/20'
-                  : 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 hover:bg-blue-100 dark:hover:bg-blue-900/60'
-              }`}
-              title="إدارة حسابات المستخدمين والصلاحيات"
-            >
-              <Users className="w-4 h-4 shrink-0" />
-              <span>إدارة المستخدمين</span>
-            </button>
-          )}
-
           {/* Quick Theme Color / Style Switcher */}
           {onSelectBrandColor && (
             <div
-              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-slate-100/90 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/80 shrink-0"
+              className="hidden 2xl:flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-slate-100/90 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/80 shrink-0"
               role="group"
               aria-label="تبديل لون وستايل الواجهة"
               title="تبديل لون وستايل الواجهة"
@@ -198,14 +186,11 @@ export const Header: React.FC<Props> = ({
             <button
               type="button"
               onClick={onOpenShare}
-              className="hidden sm:flex px-2 h-9 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors touch-manipulation items-center gap-1.5 cursor-pointer shrink-0"
+              className="hidden sm:flex w-9 h-9 items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors touch-manipulation cursor-pointer shrink-0"
               aria-label="رابط التطبيق والمشاركة"
               title="مشاركة رابط التطبيق مع مهندسي المواقع"
             >
               <Share2 className="w-4 h-4" />
-              <span className="hidden 2xl:inline text-xs font-bold whitespace-nowrap">
-                رابط التطبيق
-              </span>
             </button>
           )}
 
@@ -233,11 +218,11 @@ export const Header: React.FC<Props> = ({
                 <UserCheck className="w-4 h-4" />
               )}
             </div>
-            <div className="text-right leading-tight">
-              <div className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate max-w-[145px] 2xl:max-w-[200px]">
+            <div className="hidden xl:block text-right leading-tight">
+              <div className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate max-w-[130px] 2xl:max-w-[180px]">
                 {formattedDisplayName}
               </div>
-              <div className="text-[11px] text-slate-600 dark:text-slate-400 font-medium truncate max-w-[165px] 2xl:max-w-[220px] flex items-center gap-1.5">
+              <div className="text-[11px] text-slate-600 dark:text-slate-400 font-medium truncate max-w-[140px] 2xl:max-w-[200px] flex items-center gap-1.5">
                 <span className="truncate">
                   {currentUser.jobTitle || (isAdmin ? 'مسؤول النظام (Admin)' : 'مهندس موقع')}
                 </span>
@@ -254,12 +239,11 @@ export const Header: React.FC<Props> = ({
           <button
             type="button"
             onClick={onLogout}
-            className="hidden sm:flex items-center gap-1.5 py-2 px-2.5 2xl:px-3 rounded-xl border border-rose-200 dark:border-rose-900/70 bg-rose-50/70 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/60 transition-colors text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
+            className="hidden sm:flex w-9 h-9 items-center justify-center rounded-xl border border-rose-200 dark:border-rose-900/70 bg-rose-50/70 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/60 transition-colors shrink-0 cursor-pointer"
             title="تسجيل الخروج من الحساب"
             aria-label="تسجيل الخروج"
           >
             <LogOut className="w-4 h-4 shrink-0" />
-            <span className="hidden 2xl:inline">تسجيل الخروج</span>
           </button>
 
           {/* Mobile / Android Overflow Menu (Zero header crowding on 360px screens) */}

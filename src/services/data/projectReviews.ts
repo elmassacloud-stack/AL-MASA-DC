@@ -111,53 +111,6 @@ export function getProjectReviews(): ProjectReviewItem[] {
   }
 }
 
-export async function uploadProjectReviewReportChunks(
-  reviewId: string,
-  file: PreparedReportAttachment,
-  chunks: string[],
-  onProgress?: (percent: number) => void
-): Promise<string[]> {
-  const writtenChunkIds: string[] = [];
-  const BATCH_SIZE = 10;
-  for (let start = 0; start < chunks.length; start += BATCH_SIZE) {
-    const slice = chunks.slice(start, start + BATCH_SIZE);
-    const batch = writeBatch(db);
-    const batchIds: string[] = [];
-    for (let offset = 0; offset < slice.length; offset++) {
-      const idx = start + offset;
-      const chunkId = `${file.attachmentId}_${String(idx).padStart(4, '0')}`;
-      const chunkDoc: ReportAttachmentChunk = {
-        attachmentId: file.attachmentId,
-        index: idx,
-        data: slice[offset]
-      };
-      batch.set(doc(db, 'projectReviews', reviewId, 'chunks', chunkId), chunkDoc);
-      batchIds.push(chunkId);
-    }
-    await batch.commit();
-    writtenChunkIds.push(...batchIds);
-    const done = Math.min(start + slice.length, chunks.length);
-    onProgress?.(Math.min(92, Math.round(15 + (done / chunks.length) * 77)));
-  }
-  return writtenChunkIds;
-}
-
-export async function deleteProjectReviewChunksByIds(
-  reviewId: string,
-  chunkIds: string[]
-): Promise<void> {
-  if (!chunkIds.length) return;
-  try {
-    const batch = writeBatch(db);
-    chunkIds.forEach((cid) => {
-      batch.delete(doc(db, 'projectReviews', reviewId, 'chunks', cid));
-    });
-    await batch.commit();
-  } catch {
-    // best-effort rollback
-  }
-}
-
 export async function uploadProjectReviewReportToR2(
   reviewId: string,
   file: PreparedReportAttachment,

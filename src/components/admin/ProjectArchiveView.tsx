@@ -19,6 +19,7 @@ import {
   Loader2,
   RefreshCw,
   Search,
+  Table2,
   Trash2,
   Upload,
   X
@@ -41,6 +42,7 @@ import {
 } from '../../utils/accessControl';
 import { formatFileSize } from '../../utils/pdfUtils';
 import { UploadProgressCard } from '../common/UploadProgressCard';
+import { ProjectArchiveSmartLogTable } from './ProjectArchiveSmartLogTable';
 
 interface ProjectArchiveViewProps {
   currentUser: UserProfile;
@@ -311,6 +313,7 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
   const canEdit = canUserEdit(currentUser);
   const projectCode = useMemo(() => resolveArchiveProjectCode(project), [project]);
 
+  const [activeMode, setActiveMode] = useState<'smart-log' | 'files'>('smart-log');
   const [files, setFiles] = useState<ProjectArchiveFileItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
@@ -322,6 +325,13 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
     () => new Set(DEFAULT_EXPANDED_FOLDERS)
   );
   const [mobileTreeOpen, setMobileTreeOpen] = useState<boolean>(false);
+
+  const handleArchiveFileUploaded = useCallback((uploadedItem: ProjectArchiveFileItem) => {
+    setFiles((prev) => {
+      const withoutSameKey = prev.filter((item) => item.key !== uploadedItem.key);
+      return [uploadedItem, ...withoutSameKey];
+    });
+  }, []);
 
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [typeFilter, setTypeFilter] = useState<'ALL' | 'IR' | 'SUB'>('ALL');
@@ -977,48 +987,90 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setMobileTreeOpen((v) => !v)}
-              className="lg:hidden px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors"
-            >
-              <FolderTree className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-              <span>شجرة الفولدرات</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void fetchArchiveFiles('refresh')}
-              disabled={refreshing || loading}
-              className="px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-50 transition-colors"
-              title="تحديث قائمة الملفات من Cloudflare R2"
-            >
-              <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
-              <span>تحديث</span>
-            </button>
-
-            {canEdit && (
+            {activeMode === 'files' && (
               <>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  multiple
-                  onChange={handleFileSelection}
-                  accept=".pdf,.xlsx,.xls,.xlsm,.csv,.jpg,.jpeg,.png,.webp,.doc,.docx,.dwg,.dxf,.zip,.rar"
-                  className="hidden"
-                />
                 <button
                   type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={Boolean(activeUpload)}
-                  className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white text-xs sm:text-sm font-bold flex items-center gap-2 shadow-xs cursor-pointer disabled:opacity-50 transition-colors"
+                  onClick={() => setMobileTreeOpen((v) => !v)}
+                  className="lg:hidden px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors"
                 >
-                  <Upload className="w-4 h-4 shrink-0" />
-                  <span>رفع ملف هنا</span>
+                  <FolderTree className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                  <span>شجرة الفولدرات</span>
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => void fetchArchiveFiles('refresh')}
+                  disabled={refreshing || loading}
+                  className="px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-50 transition-colors"
+                  title="تحديث قائمة الملفات من Cloudflare R2"
+                >
+                  <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
+                  <span>تحديث</span>
+                </button>
+
+                {canEdit && (
+                  <>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      multiple
+                      onChange={handleFileSelection}
+                      accept=".pdf,.xlsx,.xls,.xlsm,.csv,.jpg,.jpeg,.png,.webp,.doc,.docx,.dwg,.dxf,.zip,.rar"
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={Boolean(activeUpload)}
+                      className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white text-xs sm:text-sm font-bold flex items-center gap-2 shadow-xs cursor-pointer disabled:opacity-50 transition-colors"
+                    >
+                      <Upload className="w-4 h-4 shrink-0" />
+                      <span>رفع ملف هنا</span>
+                    </button>
+                  </>
+                )}
               </>
             )}
           </div>
+        </div>
+
+        {/* Workspace Mode Switcher: Smart Log Table vs Folder Tree & Files */}
+        <div className="mt-4 pt-3.5 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveMode('smart-log')}
+            className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-colors cursor-pointer ${
+              activeMode === 'smart-log'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200/80 dark:hover:bg-slate-700'
+            }`}
+          >
+            <Table2 className="w-4 h-4 shrink-0" />
+            <span>جدول اللوج الذكي</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveMode('files')}
+            className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-colors cursor-pointer ${
+              activeMode === 'files'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200/80 dark:hover:bg-slate-700'
+            }`}
+          >
+            <FolderTree className="w-4 h-4 shrink-0" />
+            <span>ملفات وفولدرات الأرشيف</span>
+            <span
+              className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono tabular-nums ${
+                activeMode === 'files'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              {files.length}
+            </span>
+          </button>
         </div>
 
         {/* Active Upload Progress */}
@@ -1072,7 +1124,22 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
         )}
       </div>
 
+      {/* Smart Log Table View (Synced live with Excel Logs + R2 IN/OUT PDFs) */}
+      {activeMode === 'smart-log' && (
+        <ProjectArchiveSmartLogTable
+          currentUser={currentUser}
+          project={project}
+          projectCode={projectCode}
+          canEdit={canEdit}
+          archiveFiles={files}
+          onPreviewFile={(file) => void handleOpenPreview(file)}
+          onArchiveFileUploaded={handleArchiveFileUploaded}
+          onRefreshArchiveFiles={() => void fetchArchiveFiles('refresh')}
+        />
+      )}
+
       {/* Main Split Workspace: Interactive Folder Tree + Files Area */}
+      {activeMode === 'files' && (
       <div className="grid grid-cols-1 lg:grid-cols-[285px_minmax(0,1fr)] gap-4 items-start">
         {/* Folder Tree Sidebar (Always visible on desktop, collapsible on mobile) */}
         <aside
@@ -1660,6 +1727,7 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
           )}
         </section>
       </div>
+      )}
 
       {/* Quick Preview Modal */}
       {previewState && (

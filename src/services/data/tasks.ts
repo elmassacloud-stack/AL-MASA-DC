@@ -1,4 +1,4 @@
-import { collection, deleteDoc, doc, getDocs, query, setDoc, where } from 'firebase/firestore';
+import { collection, getDocs, query, where } from 'firebase/firestore';
 import { ProjectTask, TaskAttachment, TaskAttachmentChunk } from '../../types';
 import {
   cachePdfBlobUrl,
@@ -31,76 +31,6 @@ export function getTasksRaw(): ProjectTask[] {
 
 export function getTasks(): ProjectTask[] {
   return getTasksRaw();
-}
-
-export async function uploadTaskAttachmentChunks(
-  taskId: string,
-  preparedFiles: { item: PreparedTaskAttachment; chunks: string[]; expiresAtMs: number }[],
-  onProgress?: (progress: TaskUploadProgress) => void
-): Promise<string[]> {
-  const writtenChunkIds: string[] = [];
-  const totalFiles = preparedFiles.length;
-  const totalChunks = preparedFiles.reduce((sum, entry) => sum + entry.chunks.length, 0);
-  const totalBytes = Math.max(
-    1,
-    preparedFiles.reduce((sum, entry) => sum + entry.item.fileSizeBytes, 0)
-  );
-  let uploadedChunks = 0;
-  const BATCH_CONCURRENCY = 5;
-
-  for (let fileIdx = 0; fileIdx < preparedFiles.length; fileIdx++) {
-    const { item, chunks, expiresAtMs } = preparedFiles[fileIdx];
-    for (let start = 0; start < chunks.length; start += BATCH_CONCURRENCY) {
-      const end = Math.min(start + BATCH_CONCURRENCY, chunks.length);
-      const batchPromises: Promise<void>[] = [];
-
-      for (let chunkIdx = start; chunkIdx < end; chunkIdx++) {
-        const chunkId = `${item.attachmentId}_${chunkIdx}`;
-        const chunkDoc: TaskAttachmentChunk = {
-          attachmentId: item.attachmentId,
-          index: chunkIdx,
-          data: chunks[chunkIdx],
-          expiresAtMs
-        };
-
-        batchPromises.push(
-          setDoc(doc(db, 'tasks', taskId, 'chunks', chunkId), chunkDoc).then(() => {
-            writtenChunkIds.push(chunkId);
-            uploadedChunks += 1;
-            const isAllDone = uploadedChunks === totalChunks;
-            const percent = isAllDone
-              ? 96
-              : Math.min(95, Math.round(12 + (uploadedChunks / Math.max(1, totalChunks)) * 83));
-            const uploadedBytes = Math.min(
-              totalBytes,
-              Math.round((uploadedChunks / Math.max(1, totalChunks)) * totalBytes)
-            );
-            onProgress?.({
-              percent,
-              currentFileIndex: fileIdx + 1,
-              totalFiles,
-              currentFileName: item.name,
-              uploadedChunks,
-              totalChunks,
-              uploadedBytes,
-              totalBytes,
-              stage: isAllDone ? 'finalizing' : 'uploading'
-            });
-          })
-        );
-      }
-
-      await Promise.all(batchPromises);
-    }
-  }
-
-  return writtenChunkIds;
-}
-
-export async function deleteTaskChunksByIds(taskId: string, chunkIds: string[]): Promise<void> {
-  for (const chunkId of chunkIds) {
-    await deleteDoc(doc(db, 'tasks', taskId, 'chunks', chunkId)).catch(() => undefined);
-  }
 }
 
 export async function uploadTaskAttachmentsToR2(

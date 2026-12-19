@@ -62,6 +62,8 @@ interface Props {
   users?: UserProfile[];
   selectedProjectId?: string;
   projectSelectionTick?: number;
+  initialSearchQuery?: string;
+  searchQueryTick?: number;
 }
 
 export const SiteDeliverablesView: React.FC<Props> = ({
@@ -70,7 +72,9 @@ export const SiteDeliverablesView: React.FC<Props> = ({
   deliverables,
   users = [],
   selectedProjectId,
-  projectSelectionTick
+  projectSelectionTick,
+  initialSearchQuery,
+  searchQueryTick
 }) => {
   const isAdmin = currentUser.role === 'admin';
   const canEdit = canUserEdit(currentUser);
@@ -130,7 +134,13 @@ export const SiteDeliverablesView: React.FC<Props> = ({
   const [filterSenderId, setFilterSenderId] = useState<string>('all');
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [filterType, setFilterType] = useState<string>('all');
-  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [searchQuery, setSearchQuery] = useState<string>(initialSearchQuery || '');
+
+  useEffect(() => {
+    if (searchQueryTick && initialSearchQuery !== undefined) {
+      setSearchQuery(initialSearchQuery);
+    }
+  }, [initialSearchQuery, searchQueryTick]);
 
   // Preview / Loading / Review / Delete modals
   const [previewTarget, setPreviewTarget] = useState<SiteDeliverable | null>(null);
