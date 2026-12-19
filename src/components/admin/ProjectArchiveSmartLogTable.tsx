@@ -790,11 +790,25 @@ export const ProjectArchiveSmartLogTable: React.FC<ProjectArchiveSmartLogTablePr
         className="hidden"
       />
 
-      {/* Sync Source Bar + Compact KPI Strip */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-xs space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      {/* Sync Source Bar + Compact KPI Strip (Frosted Glass Effect) */}
+      <div className="relative overflow-hidden rounded-2xl border border-white/75 dark:border-white/12 bg-gradient-to-br from-white/55 via-white/35 to-sky-50/45 dark:from-slate-900/55 dark:via-slate-900/40 dark:to-slate-800/35 backdrop-blur-xl backdrop-saturate-150 p-4 shadow-[0_8px_32px_rgba(15,23,42,0.07),inset_0_1px_0_rgba(255,255,255,0.85),inset_0_-1px_0_rgba(255,255,255,0.35)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.42),inset_0_1px_0_rgba(255,255,255,0.12)] space-y-4">
+        {/* Subtle Ambient Refraction Glows Behind Glass */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-14 -right-12 w-52 h-52 rounded-full bg-blue-400/20 dark:bg-blue-500/20 blur-3xl"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-16 -left-12 w-56 h-56 rounded-full bg-emerald-400/20 dark:bg-emerald-500/15 blur-3xl"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-64 h-24 rounded-full bg-cyan-300/12 dark:bg-cyan-400/8 blur-3xl"
+        />
+
+        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex items-start gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-emerald-500/15 dark:bg-emerald-500/20 border border-emerald-300/60 dark:border-emerald-400/25 backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.7)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
               <FileSpreadsheet className="w-5 h-5" />
             </div>
             <div className="min-w-0">
@@ -803,21 +817,21 @@ export const ProjectArchiveSmartLogTable: React.FC<ProjectArchiveSmartLogTablePr
                   جدول اللوج الذكي (متزامن تلقائياً مع «شيت اللوج»)
                 </h3>
                 {activeLog && (
-                  <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                  <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/12 dark:bg-emerald-500/18 text-emerald-700 dark:text-emerald-300 border border-emerald-400/40 dark:border-emerald-400/25 backdrop-blur-md">
                     متصل بـ Firestore + R2
                   </span>
                 )}
               </div>
               {activeLog ? (
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                  <span className="font-mono font-semibold text-slate-700 dark:text-slate-200" dir="ltr">
+                <p className="text-xs text-slate-600 dark:text-slate-300/85 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <span className="font-mono font-semibold text-slate-800 dark:text-slate-100" dir="ltr">
                     {activeLog.fileName}
                   </span>
                   <span>•</span>
                   <span>آخر تحديث: {formatArabicUpdatedAt(activeLog.updatedAt || activeLog.createdAt)}</span>
                 </p>
               ) : (
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                <p className="text-xs text-slate-600 dark:text-slate-300/85 mt-0.5">
                   لا يوجد ملف إكسيل محفوظ لمشروع «{project.name}» في تبويب «شيت اللوج» حتى الآن.
                 </p>
               )}
@@ -830,7 +844,7 @@ export const ProjectArchiveSmartLogTable: React.FC<ProjectArchiveSmartLogTablePr
                 value={activeLog?.id || ''}
                 onChange={(e) => setSelectedLogId(e.target.value)}
                 aria-label="اختيار ملف شيت اللوج"
-                className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 max-w-[220px] truncate"
+                className="px-3 py-2 rounded-xl border border-white/75 dark:border-white/15 bg-white/50 dark:bg-slate-800/45 backdrop-blur-md text-xs font-bold text-slate-700 dark:text-slate-200 max-w-[220px] truncate shadow-[inset_0_1px_0_rgba(255,255,255,0.75)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
               >
                 {projectLogs.map((log) => (
                   <option key={log.id} value={log.id}>
@@ -846,7 +860,7 @@ export const ProjectArchiveSmartLogTable: React.FC<ProjectArchiveSmartLogTablePr
                 onRefreshArchiveFiles();
                 void dataService.fetchSharedExcelLogsFromFirestore().then((list) => setCloudLogs(list));
               }}
-              className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              className="px-3 py-2 rounded-xl border border-white/80 dark:border-white/15 bg-white/55 dark:bg-slate-800/45 hover:bg-white/80 dark:hover:bg-slate-800/70 backdrop-blur-md text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all shadow-[0_2px_10px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.3),inset_0_1px_0_rgba(255,255,255,0.1)]"
               title="مزامنة شيت اللوج وملفات Cloudflare R2"
             >
               <RefreshCw className="w-3.5 h-3.5" />
@@ -858,7 +872,7 @@ export const ProjectArchiveSmartLogTable: React.FC<ProjectArchiveSmartLogTablePr
                 type="button"
                 onClick={() => excelInputRef.current?.click()}
                 disabled={Boolean(activeUpload)}
-                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50 transition-colors"
+                className="px-3.5 py-2 rounded-xl bg-emerald-600/90 hover:bg-emerald-600 border border-emerald-300/40 backdrop-blur-md text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-[0_4px_16px_rgba(5,150,105,0.28),inset_0_1px_0_rgba(255,255,255,0.3)] cursor-pointer disabled:opacity-50 transition-all"
               >
                 <Upload className="w-3.5 h-3.5" />
                 <span>{activeLog ? 'تحديث شيت Excel' : 'استيراد شيت Excel'}</span>
@@ -869,27 +883,29 @@ export const ProjectArchiveSmartLogTable: React.FC<ProjectArchiveSmartLogTablePr
 
         {/* Upload Progress Card */}
         {activeUpload && (
-          <UploadProgressCard
-            label={activeUpload.label}
-            percent={activeUpload.percent}
-            uploadedBytes={activeUpload.loadedBytes}
-            totalBytes={activeUpload.totalBytes}
-            bytesPerSecond={activeUpload.bytesPerSecond}
-            etaSeconds={activeUpload.etaSeconds}
-            canCancel
-            onCancel={() => uploadAbortRef.current?.abort()}
-          />
+          <div className="relative z-10">
+            <UploadProgressCard
+              label={activeUpload.label}
+              percent={activeUpload.percent}
+              uploadedBytes={activeUpload.loadedBytes}
+              totalBytes={activeUpload.totalBytes}
+              bytesPerSecond={activeUpload.bytesPerSecond}
+              etaSeconds={activeUpload.etaSeconds}
+              canCancel
+              onCancel={() => uploadAbortRef.current?.abort()}
+            />
+          </div>
         )}
 
         {/* Inline Notice */}
         {notice && (
           <div
-            className={`px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-semibold flex items-center justify-between gap-3 ${
+            className={`relative z-10 px-3.5 py-2.5 rounded-xl border backdrop-blur-md text-xs sm:text-sm font-semibold flex items-center justify-between gap-3 ${
               notice.type === 'success'
-                ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                ? 'bg-emerald-500/12 dark:bg-emerald-950/45 border-emerald-300/60 dark:border-emerald-700/60 text-emerald-800 dark:text-emerald-200'
                 : notice.type === 'error'
-                  ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
-                  : 'bg-blue-50 dark:bg-blue-950/40 border-blue-200 dark:border-blue-800 text-blue-800 dark:text-blue-200'
+                  ? 'bg-rose-500/12 dark:bg-rose-950/45 border-rose-300/60 dark:border-rose-700/60 text-rose-800 dark:text-rose-200'
+                  : 'bg-blue-500/12 dark:bg-blue-950/45 border-blue-300/60 dark:border-blue-700/60 text-blue-800 dark:text-blue-200'
             }`}
           >
             <div className="flex items-center gap-2 min-w-0">
@@ -911,19 +927,19 @@ export const ProjectArchiveSmartLogTable: React.FC<ProjectArchiveSmartLogTablePr
           </div>
         )}
 
-        {/* Compact Metric Strip (INCOMING-only Phase) */}
+        {/* Compact Metric Strip (Frosted Glass Tiles) */}
         {activeLog && parsedWorkbook && !hydratingLog && (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+          <div className="relative z-10 grid grid-cols-2 lg:grid-cols-4 gap-2.5">
             <button
               type="button"
               onClick={() => setAttachmentFilter('ALL')}
-              className={`p-3 rounded-xl border text-right transition-colors cursor-pointer ${
+              className={`p-3 rounded-xl border backdrop-blur-md text-right transition-all cursor-pointer ${
                 attachmentFilter === 'ALL'
-                  ? 'border-blue-300 dark:border-blue-700 bg-blue-50/60 dark:bg-blue-950/30'
-                  : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 hover:bg-slate-100/70 dark:hover:bg-slate-800'
+                  ? 'border-blue-300/80 dark:border-blue-400/40 bg-blue-400/15 dark:bg-blue-500/20 shadow-[0_4px_18px_rgba(37,99,235,0.12),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_6px_18px_rgba(37,99,235,0.2),inset_0_1px_0_rgba(255,255,255,0.15)]'
+                  : 'border-white/75 dark:border-white/12 bg-white/45 dark:bg-slate-800/35 hover:bg-white/65 dark:hover:bg-slate-800/55 shadow-[0_2px_12px_rgba(15,23,42,0.04),inset_0_1px_0_rgba(255,255,255,0.8)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.08)]'
               }`}
             >
-              <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+              <div className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
                 إجمالي بنود اللوج
               </div>
               <div className="text-xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white mt-0.5">
@@ -934,10 +950,10 @@ export const ProjectArchiveSmartLogTable: React.FC<ProjectArchiveSmartLogTablePr
             <button
               type="button"
               onClick={() => setAttachmentFilter('LINKED')}
-              className={`p-3 rounded-xl border text-right transition-colors cursor-pointer ${
+              className={`p-3 rounded-xl border backdrop-blur-md text-right transition-all cursor-pointer ${
                 attachmentFilter === 'LINKED'
-                  ? 'border-blue-400 dark:border-blue-600 bg-blue-50/80 dark:bg-blue-950/50'
-                  : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 hover:bg-slate-100/70 dark:hover:bg-slate-800'
+                  ? 'border-blue-400/80 dark:border-blue-400/50 bg-blue-500/18 dark:bg-blue-500/25 shadow-[0_4px_18px_rgba(37,99,235,0.16),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_6px_18px_rgba(37,99,235,0.25),inset_0_1px_0_rgba(255,255,255,0.16)]'
+                  : 'border-white/75 dark:border-white/12 bg-white/45 dark:bg-slate-800/35 hover:bg-white/65 dark:hover:bg-slate-800/55 shadow-[0_2px_12px_rgba(15,23,42,0.04),inset_0_1px_0_rgba(255,255,255,0.8)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.08)]'
               }`}
             >
               <div className="text-[11px] font-bold text-blue-700 dark:text-blue-400">
@@ -951,10 +967,10 @@ export const ProjectArchiveSmartLogTable: React.FC<ProjectArchiveSmartLogTablePr
             <button
               type="button"
               onClick={() => setAttachmentFilter('MISSING')}
-              className={`p-3 rounded-xl border text-right transition-colors cursor-pointer ${
+              className={`p-3 rounded-xl border backdrop-blur-md text-right transition-all cursor-pointer ${
                 attachmentFilter === 'MISSING'
-                  ? 'border-rose-400 dark:border-rose-600 bg-rose-50/80 dark:bg-rose-950/40'
-                  : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 hover:bg-slate-100/70 dark:hover:bg-slate-800'
+                  ? 'border-rose-400/80 dark:border-rose-400/50 bg-rose-500/16 dark:bg-rose-500/22 shadow-[0_4px_18px_rgba(225,29,72,0.14),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_6px_18px_rgba(225,29,72,0.22),inset_0_1px_0_rgba(255,255,255,0.15)]'
+                  : 'border-white/75 dark:border-white/12 bg-white/45 dark:bg-slate-800/35 hover:bg-white/65 dark:hover:bg-slate-800/55 shadow-[0_2px_12px_rgba(15,23,42,0.04),inset_0_1px_0_rgba(255,255,255,0.8)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.08)]'
               }`}
             >
               <div className="text-[11px] font-bold text-rose-700 dark:text-rose-400">
@@ -968,10 +984,10 @@ export const ProjectArchiveSmartLogTable: React.FC<ProjectArchiveSmartLogTablePr
             <button
               type="button"
               onClick={() => setAttachmentFilter('WAITING')}
-              className={`p-3 rounded-xl border text-right transition-colors cursor-pointer ${
+              className={`p-3 rounded-xl border backdrop-blur-md text-right transition-all cursor-pointer ${
                 attachmentFilter === 'WAITING'
-                  ? 'border-amber-400 dark:border-amber-600 bg-amber-50/80 dark:bg-amber-950/40'
-                  : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 hover:bg-slate-100/70 dark:hover:bg-slate-800'
+                  ? 'border-amber-400/80 dark:border-amber-400/50 bg-amber-500/16 dark:bg-amber-500/22 shadow-[0_4px_18px_rgba(217,119,6,0.14),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_6px_18px_rgba(217,119,6,0.22),inset_0_1px_0_rgba(255,255,255,0.15)]'
+                  : 'border-white/75 dark:border-white/12 bg-white/45 dark:bg-slate-800/35 hover:bg-white/65 dark:hover:bg-slate-800/55 shadow-[0_2px_12px_rgba(15,23,42,0.04),inset_0_1px_0_rgba(255,255,255,0.8)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.08)]'
               }`}
             >
               <div className="text-[11px] font-bold text-amber-700 dark:text-amber-400">
@@ -985,8 +1001,8 @@ export const ProjectArchiveSmartLogTable: React.FC<ProjectArchiveSmartLogTablePr
         )}
       </div>
 
-      {/* Main Smart Log Table Card */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
+      {/* Main Smart Log Table Card (Frosted Glass Effect) */}
+      <div className="rounded-2xl border border-white/75 dark:border-white/12 bg-white/55 dark:bg-slate-900/50 backdrop-blur-xl backdrop-saturate-150 shadow-[0_8px_32px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.8)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.38),inset_0_1px_0_rgba(255,255,255,0.1)] overflow-hidden">
         {hydratingLog ? (
           <div className="p-10 flex flex-col items-center justify-center gap-3 text-slate-500 dark:text-slate-400">
             <Loader2 className="w-7 h-7 animate-spin text-blue-600" />

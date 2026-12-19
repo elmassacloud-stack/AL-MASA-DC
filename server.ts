@@ -624,12 +624,14 @@ function sanitizeArchiveFolderPath(rawFolderPath: string): string | null {
 
   const segments = trimmed.split('/');
   if (segments.length < 1 || segments.length > 10) return null;
+  const cleanedSegments: string[] = [];
   for (const seg of segments) {
     const cleanSeg = seg.trim();
     if (!cleanSeg || cleanSeg === '.' || cleanSeg === '..' || cleanSeg.length > 100) return null;
     if (/[\x00-\x1F\x7F<>:"|?*]/.test(cleanSeg)) return null;
+    cleanedSegments.push(cleanSeg.toUpperCase() === 'INGOMING' ? 'INCOMING' : cleanSeg);
   }
-  return segments.map((s) => s.trim()).join('/');
+  return cleanedSegments.join('/');
 }
 
 function sanitizeArchiveFileName(originalName: string): string | null {
@@ -1108,6 +1110,14 @@ async function startServer() {
         return;
       }
 
+      const isIncomingFolder = built.folderPath
+        .split('/')
+        .some((seg) => seg.toUpperCase() === 'INCOMING');
+      if (isIncomingFolder && (extractExtension(built.fileName) !== 'pdf' || contentType !== 'application/pdf')) {
+        res.status(400).json({ error: 'فولدر INCOMING يقبل ملفات PDF فقط.' });
+        return;
+      }
+
       try {
         const command = new PutObjectCommand({
           Bucket: r2.bucketName,
@@ -1185,6 +1195,14 @@ async function startServer() {
       const built = buildProjectArchiveObjectKey(projectCode, folderPath, rawFileName);
       if (!built) {
         res.status(400).json({ error: 'مسار الفولدر أو اسم الملف غير صالح.' });
+        return;
+      }
+
+      const isIncomingFolder = built.folderPath
+        .split('/')
+        .some((seg) => seg.toUpperCase() === 'INCOMING');
+      if (isIncomingFolder && (extractExtension(built.fileName) !== 'pdf' || contentType !== 'application/pdf')) {
+        res.status(400).json({ error: 'فولدر INCOMING يقبل ملفات PDF فقط.' });
         return;
       }
 

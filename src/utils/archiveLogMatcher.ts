@@ -36,7 +36,8 @@ export function isIgnoredSystemFileName(fileName: string): boolean {
 }
 
 /**
- * Returns true ONLY when the file resides inside a `1_LOG/.../INCOMING` folder path on Cloudflare R2.
+ * Returns true ONLY when the file resides inside a `01_LOG/.../INCOMING` (or legacy `1_LOG/.../INCOMING`)
+ * folder path on Cloudflare R2. Also normalizes the common typo `INGOMING` to `INCOMING`.
  */
 export function isIncomingLogFolder(folderPath?: string): boolean {
   const cleaned = (folderPath || '')
@@ -45,8 +46,11 @@ export function isIncomingLogFolder(folderPath?: string): boolean {
     .replace(/^\/+|\/+$/g, '')
     .toUpperCase();
   if (!cleaned) return false;
-  const segments = cleaned.split('/').filter(Boolean);
-  return segments[0] === '1_LOG' && segments.includes('INCOMING');
+  const segments = cleaned
+    .split('/')
+    .filter(Boolean)
+    .map((seg) => (seg === 'INGOMING' ? 'INCOMING' : seg));
+  return (segments[0] === '01_LOG' || segments[0] === '1_LOG') && segments.includes('INCOMING');
 }
 
 /**
@@ -252,8 +256,11 @@ function scoreFileMatch(
     baseScore += 25;
   }
 
-  // Prefer files inside `1_LOG/`
-  if ((candidate.file.folderPath || '').toUpperCase().startsWith('1_LOG')) {
+  // Prefer files inside `01_LOG/` (or legacy `1_LOG/`)
+  const folderUpper = (candidate.file.folderPath || '').toUpperCase();
+  if (folderUpper.startsWith('01_LOG')) {
+    baseScore += 10;
+  } else if (folderUpper.startsWith('1_LOG')) {
     baseScore += 8;
   }
 
@@ -266,7 +273,8 @@ function scoreFileMatch(
 }
 
 /**
- * Resolves the recommended R2 archive folder inside `1_LOG/...` for a log row and direction.
+ * Resolves the recommended R2 archive folder inside the standard `01_LOG/...` hierarchy
+ * for a given log row and direction.
  */
 export function resolveTargetArchiveFolder(
   row: ExtractedLogRow,
@@ -278,22 +286,72 @@ export function resolveTargetArchiveFolder(
   const discUpper = (row.discipline || '').toUpperCase();
   const docTypeUpper = (row.docType || '').toUpperCase();
   const combined = `${codeUpper} ${sheetUpper} ${discUpper} ${docTypeUpper}`;
-
-  // Category folder: 02-IR vs 03-Submittals
-  const isIr =
-    docTypeUpper === 'IR' ||
-    /(?:^|[^A-Z])(W?IR|02-IR)(?:[^A-Z]|$)/.test(codeUpper) ||
-    /(?:^|[^A-Z])(W?IR|INSPECTION)(?:[^A-Z]|$)/.test(sheetUpper);
-  const categoryFolder = isIr ? '02-IR' : '03-Submittals';
-
-  // Discipline folder: ARCH vs CIVIL
-  const isArch =
-    /(?:^|[^A-Z])(ARCH|ARC|ARCHITECTURAL)(?:[^A-Z]|$)/.test(combined) ||
-    combined.includes('معمار');
-  const disciplineFolder = isArch ? 'ARCH' : 'CIVIL';
-
   const dirFolder = direction === 'OUT' ? 'OUTGOING' : 'INCOMING';
-  return `1_LOG/${categoryFolder}/${disciplineFolder}/${dirFolder}`;
+
+  const hasToken = (text: string, pattern: RegExp) => pattern.test(text);
+
+  // Detect discipline (STR, ARC, SURVEY/SUR, or common custom disciplines)
+  const isSurvey =
+    hasToken(combined, /(?:^|[^A-Z])(SURVEY|SUR)(?:[^A-Z]|$)/) ||
+    combined.includes('مساح');
+  const isArc =
+    hasToken(combined, /(?:^|[^A-Z])(ARCH|ARC|ARCHITECTURAL)(?:[^A-Z]|$)/) ||
+    combined.includes('معمار');
+  const isMep = hasToken(combined, /(?:^|[^A-Z])(MEP)(?:[^A-Z]|$)/);
+  const isElec = hasToken(combined, /(?:^|[^A-Z])(ELEC|ELECTRICAL)(?:[^A-Z]|$)/);
+  const isMech = hasToken(combined, /(?:^|[^A-Z])(MECH|MECHANICAL|HVAC)(?:[^A-Z]|$)/);
+
+  const pickDisc = (defaultDisc: string, allowSurvey: 'SURVEY' | 'SUR' | false): string => {
+    if (allowSurvey && isSurvey) return allowSurvey;
+    if (isArc) return 'ARC';
+    if (isMep) return 'MEP';
+    if (isElec) return 'ELEC';
+    if (isMech) return 'MECH';
+    return defaultDisc;
+  };
+
+  // Match exact standard category under 01_LOG
+  if (hasToken(codeUpper, /(?:^|[^A-Z])(MIR)(?:[^A-Z]|$)/) || hasToken(sheetUpper, /(?:^|[^A-Z])(MIR)(?:[^A-Z]|$)/)) {
+    return `01_LOG/07-MIR/${pickDisc('STR', false)}/${dirFolder}`;
+  }
+  if (hasToken(codeUpper, /(?:^|[^A-Z])(W?IR)(?:[^A-Z]|$)/) || docTypeUpper === 'IR' || hasToken(sheetUpper, /(?:^|[^A-Z])(W?IR|INSPECTION)(?:[^A-Z]|$)/)) {
+    return `01_LOG/02-IR/${pickDisc('STR', 'SURVEY')}/${dirFolder}`;
+  }
+  if (hasToken(codeUpper, /(?:^|[^A-Z])(CPR)(?:[^A-Z]|$)/) || hasToken(sheetUpper, /(?:^|[^A-Z])(CPR)(?:[^A-Z]|$)/)) {
+    return `01_LOG/03-CPR/${dirFolder}`;
+  }
+  if (hasToken(codeUpper, /(?:^|[^A-Z])(RFI)(?:[^A-Z]|$)/) || hasToken(sheetUpper, /(?:^|[^A-Z])(RFI)(?:[^A-Z]|$)/)) {
+    return `01_LOG/10-RFI/${pickDisc('STR', false)}/${dirFolder}`;
+  }
+  if (hasToken(codeUpper, /(?:^|[^A-Z])(QS)(?:[^A-Z]|$)/) || hasToken(sheetUpper, /(?:^|[^A-Z])(QS)(?:[^A-Z]|$)/)) {
+    return `01_LOG/09-QS/${pickDisc('STR', 'SUR')}/${dirFolder}`;
+  }
+  if (hasToken(codeUpper, /(?:^|[^A-Z])(MOS)(?:[^A-Z]|$)/) || hasToken(sheetUpper, /(?:^|[^A-Z])(MOS)(?:[^A-Z]|$)/)) {
+    return `01_LOG/08-MOS/${dirFolder}`;
+  }
+  if (hasToken(codeUpper, /(?:^|[^A-Z])(MS)(?:[^A-Z]|$)/) || hasToken(sheetUpper, /(?:^|[^A-Z])(MS)(?:[^A-Z]|$)/)) {
+    return `01_LOG/06-MS/${pickDisc('STR', false)}/${dirFolder}`;
+  }
+  if (hasToken(codeUpper, /(?:^|[^A-Z])(DS)(?:[^A-Z]|$)/) || hasToken(sheetUpper, /(?:^|[^A-Z])(DS)(?:[^A-Z]|$)/)) {
+    return isArc ? `01_LOG/04-DS/ARC/${dirFolder}` : `01_LOG/04-DS/${dirFolder}`;
+  }
+  if (hasToken(codeUpper, /(?:^|[^A-Z])(TS)(?:[^A-Z]|$)/) || hasToken(sheetUpper, /(?:^|[^A-Z])(TS)(?:[^A-Z]|$)/)) {
+    return `01_LOG/05-TS/${dirFolder}`;
+  }
+  if (hasToken(codeUpper, /(?:^|[^A-Z])(SWI)(?:[^A-Z]|$)/) || hasToken(sheetUpper, /(?:^|[^A-Z])(SWI)(?:[^A-Z]|$)/)) {
+    return '01_LOG/12-SWI/INCOMING';
+  }
+  if (hasToken(codeUpper, /(?:^|[^A-Z])(RFP)(?:[^A-Z]|$)/) || hasToken(sheetUpper, /(?:^|[^A-Z])(RFP)(?:[^A-Z]|$)/)) {
+    return '01_LOG/11-RFP';
+  }
+  if (hasToken(codeUpper, /(?:^|[^A-Z])(MOM)(?:[^A-Z]|$)/) || hasToken(sheetUpper, /(?:^|[^A-Z])(MOM)(?:[^A-Z]|$)/)) {
+    return '01_LOG/15-MOM';
+  }
+  if (hasToken(codeUpper, /(?:^|[^A-Z])(SD|SHOP)(?:[^A-Z]|$)/) || hasToken(sheetUpper, /(?:^|[^A-Z])(SD|SHOP)(?:[^A-Z]|$)/)) {
+    return `01_LOG/01-SD/${pickDisc('STR', false)}/${dirFolder}`;
+  }
+
+  return `01_LOG/01-SD/${pickDisc('STR', false)}/${dirFolder}`;
 }
 
 /**

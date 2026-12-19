@@ -13,6 +13,12 @@ import type {
 
 export type PdfExportPeriodMode = 'daily' | 'monthly' | 'range' | 'single';
 
+const COMPANY_LOGO_URL = '/assets/aistudio/WhatsApp_Image_2026-10-28_at_10.05.14_AM_da55daa3.jpeg';
+
+function renderBrandLogoHtml(maxHeightPx = 38): string {
+  return `<div class="brand-logo-box"><img src="${COMPANY_LOGO_URL}" alt="AL MASA Construction &amp; Design" style="height:${maxHeightPx}px; width:auto; display:block; object-fit:contain;" /></div>`;
+}
+
 export interface PdfReportExportOptions {
   mode: PdfExportPeriodMode;
   title: string;
@@ -417,43 +423,68 @@ export function buildReportsPrintableHtml(options: PdfReportExportOptions): stri
       font-weight: 700;
     }
 
+    /* Executive Brand Accent Bar & Logo Frame */
+    .brand-accent-bar {
+      height: 5px;
+      border-radius: 4px;
+      background: ${brandPalette['700']};
+      margin-bottom: 12px;
+    }
+    .brand-lockup-table {
+      border-collapse: collapse;
+      margin-bottom: 5px;
+    }
+    .brand-lockup-table td {
+      padding: 0 !important;
+      vertical-align: middle !important;
+    }
+    .brand-logo-box {
+      display: inline-block;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 7px;
+      padding: 4px 10px;
+      margin-left: 10px;
+    }
+
     /* Top Document Header */
     .header-table {
       width: 100%;
       border-collapse: collapse;
-      border-bottom: 2.5px solid ${brandPalette['800']};
+      border-bottom: 2px solid ${brandPalette['800']};
       margin-bottom: 14px;
     }
-    .header-table td {
+    .header-table > tbody > tr > td {
       padding-bottom: 12px;
-      vertical-align: top;
+      vertical-align: middle;
     }
     .brand-tag {
-      font-size: 11px;
+      font-size: 10.5px;
       font-weight: 700;
       color: ${brandPalette['700']};
-      margin-bottom: 4px;
+      margin-bottom: 2px;
     }
     .doc-title {
-      font-size: 19px;
+      font-size: 18px;
       font-weight: 700;
       color: #0f172a;
-      line-height: 1.45;
-      margin-bottom: 4px;
+      line-height: 1.4;
+      margin-bottom: 3px;
     }
     .doc-subtitle {
-      font-size: 12px;
+      font-size: 11.5px;
       color: #334155;
       line-height: 1.5;
     }
     .meta-card {
       background: #f8fafc;
       border: 1px solid #cbd5e1;
+      border-right: 3.5px solid ${brandPalette['600']};
       border-radius: 8px;
-      padding: 6px 12px 10px;
-      font-size: 11px;
+      padding: 7px 12px 10px;
+      font-size: 10.5px;
       color: #334155;
-      line-height: 1.7;
+      line-height: 1.75;
       text-align: right;
     }
 
@@ -468,6 +499,7 @@ export function buildReportsPrintableHtml(options: PdfReportExportOptions): stri
     .kpi-cell {
       background: #f8fafc;
       border: 1px solid #cbd5e1;
+      border-top: 3px solid ${brandPalette['600']};
       border-radius: 8px;
       padding: 7px 12px 11px;
       vertical-align: top;
@@ -656,11 +688,11 @@ export function buildReportsPrintableHtml(options: PdfReportExportOptions): stri
       margin-bottom: 4px;
     }
     .data-table th {
-      background: #e2e8f0;
-      color: #1e293b;
+      background: ${brandPalette['800']};
+      color: #ffffff;
       font-weight: 700;
-      padding: 4px 8px 10px;
-      border: 1px solid #94a3b8;
+      padding: 5px 8px 10px;
+      border: 1px solid ${brandPalette['800']};
       text-align: right;
       line-height: 1.3;
     }
@@ -723,11 +755,19 @@ export function buildReportsPrintableHtml(options: PdfReportExportOptions): stri
 </head>
 <body>
   <!-- Document Header -->
+  <div class="brand-accent-bar" data-pdf-block="true"></div>
   <table class="header-table" data-pdf-block="true">
     <tr>
       <td style="width: 66%; padding-left: 14px;">
-        <div class="brand-tag">شركة الماسة للمقاولات &nbsp;·&nbsp; إدارة مراقبة الوثائق <span class="ltr-inline">(DC)</span></div>
-        <div class="doc-title">${escapeHtml(title)}</div>
+        <table class="brand-lockup-table">
+          <tr>
+            <td>${renderBrandLogoHtml(34)}</td>
+            <td>
+              <div class="brand-tag">شركة الماسة للمقاولات والتصميم &nbsp;·&nbsp; إدارة مراقبة الوثائق <span class="ltr-inline">(DC)</span></div>
+              <div class="doc-title">${escapeHtml(title)}</div>
+            </td>
+          </tr>
+        </table>
         <div class="doc-subtitle">المشروع / النطاق: <strong>${escapeHtml(projectLabel)}</strong></div>
         ${
           filterSummaryLabel
@@ -907,7 +947,7 @@ async function renderHtmlDocumentsToPdfBlob(
 
   const pdfDoc = await PDFDocument.create();
   pdfDoc.setTitle(options.title);
-  pdfDoc.setCreator('El Massa Document Control System');
+  pdfDoc.setCreator('AL MASA Construction & Design - Document Control (DC)');
   const footerFont = await pdfDoc.embedFont(StandardFonts.Helvetica);
 
   const iframe = document.createElement('iframe');
@@ -938,6 +978,23 @@ async function renderHtmlDocumentsToPdfBlob(
         await Promise.race([
           iframeDoc.fonts.ready,
           new Promise((resolve) => window.setTimeout(resolve, 350))
+        ]);
+      }
+      const imgs = Array.from(iframeDoc.images || []);
+      if (imgs.length > 0) {
+        await Promise.race([
+          Promise.all(
+            imgs.map(
+              (img) =>
+                img.complete
+                  ? Promise.resolve()
+                  : new Promise<void>((resolve) => {
+                      img.onload = () => resolve();
+                      img.onerror = () => resolve();
+                    })
+            )
+          ),
+          new Promise((resolve) => window.setTimeout(resolve, 1500))
         ]);
       }
       await new Promise((resolve) => window.setTimeout(resolve, 80));
@@ -1039,14 +1096,14 @@ async function renderHtmlDocumentsToPdfBlob(
         color: rgb(0.42, 0.48, 0.56)
       });
 
-      const rightBrandLabel = 'El Massa Contracting - Document Control (DC)';
+      const rightBrandLabel = 'AL MASA Construction & Design  |  Document Control (DC)';
       const brandWidth = footerFont.widthOfTextAtSize(rightBrandLabel, 8.5);
       page.drawText(rightBrandLabel, {
         x: PAGE_WIDTH - MARGIN_X - brandWidth,
         y: 10,
         size: 8.5,
         font: footerFont,
-        color: rgb(0.42, 0.48, 0.56)
+        color: rgb(0.32, 0.39, 0.49)
       });
     }
 
@@ -1125,24 +1182,47 @@ function buildSharedLandscapePdfCss(brandHex600: string, brandHex700: string, br
       font-family: Tahoma, Arial, sans-serif;
       font-weight: 700;
     }
+    .brand-accent-bar {
+      height: 5px;
+      border-radius: 4px;
+      background: ${brandHex700};
+      margin-bottom: 10px;
+    }
+    .brand-lockup-table {
+      border-collapse: collapse;
+      margin-bottom: 4px;
+    }
+    .brand-lockup-table td {
+      padding: 0 !important;
+      vertical-align: middle !important;
+    }
+    .brand-logo-box {
+      display: inline-block;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 7px;
+      padding: 4px 10px;
+      margin-left: 10px;
+    }
     .header-table {
       width: 100%;
       border-collapse: collapse;
-      border-bottom: 2.5px solid ${brandHex800};
+      border-bottom: 2px solid ${brandHex800};
       margin-bottom: 12px;
     }
-    .header-table td { padding-bottom: 10px; vertical-align: top; }
-    .brand-tag { font-size: 10.5px; font-weight: 700; color: ${brandHex700}; margin-bottom: 3px; }
-    .doc-title { font-size: 18px; font-weight: 700; color: #0f172a; line-height: 1.4; margin-bottom: 3px; }
-    .doc-subtitle { font-size: 11.5px; color: #334155; line-height: 1.5; }
+    .header-table > tbody > tr > td { padding-bottom: 10px; vertical-align: middle; }
+    .brand-tag { font-size: 10.5px; font-weight: 700; color: ${brandHex700}; margin-bottom: 2px; }
+    .doc-title { font-size: 17.5px; font-weight: 700; color: #0f172a; line-height: 1.4; margin-bottom: 2px; }
+    .doc-subtitle { font-size: 11px; color: #334155; line-height: 1.5; }
     .meta-card {
       background: #f8fafc;
       border: 1px solid #cbd5e1;
+      border-right: 3.5px solid ${brandHex600};
       border-radius: 8px;
       padding: 6px 12px 10px;
       font-size: 10.5px;
       color: #334155;
-      line-height: 1.65;
+      line-height: 1.7;
       text-align: right;
     }
     .kpi-table {
@@ -1155,6 +1235,7 @@ function buildSharedLandscapePdfCss(brandHex600: string, brandHex700: string, br
     .kpi-cell {
       background: #f8fafc;
       border: 1px solid #cbd5e1;
+      border-top: 3px solid ${brandHex600};
       border-radius: 8px;
       padding: 7px 12px 10px;
       vertical-align: top;
@@ -1222,11 +1303,11 @@ function buildSharedLandscapePdfCss(brandHex600: string, brandHex700: string, br
       margin-bottom: 4px;
     }
     .data-table th {
-      background: #e2e8f0;
-      color: #1e293b;
+      background: ${brandHex800};
+      color: #ffffff;
       font-weight: 700;
-      padding: 4px 7px 9px;
-      border: 1px solid #94a3b8;
+      padding: 5px 7px 9px;
+      border: 1px solid ${brandHex800};
       text-align: right;
       line-height: 1.3;
     }
@@ -1736,11 +1817,19 @@ export function buildExcelLogsAllProjectsPrintableHtml(
   <style>${buildSharedLandscapePdfCss(brand['600'], brand['700'], brand['800'])}</style>
 </head>
 <body>
+  <div class="brand-accent-bar" data-pdf-block="true"></div>
   <table class="header-table" data-pdf-block="true">
     <tr>
       <td style="width:68%; padding-left:14px;">
-        <div class="brand-tag">شركة الماسة للمقاولات &nbsp;·&nbsp; إدارة مراقبة الوثائق <span class="ltr-inline">(DC)</span></div>
-        <div class="doc-title">تقرير تحليل شيتات اللوج — ملخص جميع المشاريع</div>
+        <table class="brand-lockup-table">
+          <tr>
+            <td>${renderBrandLogoHtml(32)}</td>
+            <td>
+              <div class="brand-tag">شركة الماسة للمقاولات والتصميم &nbsp;·&nbsp; إدارة مراقبة الوثائق <span class="ltr-inline">(DC)</span></div>
+              <div class="doc-title">تقرير تحليل شيتات اللوج — ملخص جميع المشاريع</div>
+            </td>
+          </tr>
+        </table>
         <div class="doc-subtitle">موقف الاعتماد التراكمي بناءً على أحدث مراجعة (<span class="ltr-code">Latest REV</span>) لكل مستند بشكل مستقل</div>
       </td>
       <td style="width:32%;">
@@ -1963,11 +2052,19 @@ export function buildExcelLogsWorkbookPrintableHtml(
   <style>${buildSharedLandscapePdfCss(brand['600'], brand['700'], brand['800'])}</style>
 </head>
 <body>
+  <div class="brand-accent-bar" data-pdf-block="true"></div>
   <table class="header-table" data-pdf-block="true">
     <tr>
       <td style="width:65%; padding-left:14px;">
-        <div class="brand-tag">شركة الماسة للمقاولات &nbsp;·&nbsp; إدارة مراقبة الوثائق <span class="ltr-inline">(DC)</span></div>
-        <div class="doc-title">تقرير التحليل الشامل لشيت اللوج</div>
+        <table class="brand-lockup-table">
+          <tr>
+            <td>${renderBrandLogoHtml(32)}</td>
+            <td>
+              <div class="brand-tag">شركة الماسة للمقاولات والتصميم &nbsp;·&nbsp; إدارة مراقبة الوثائق <span class="ltr-inline">(DC)</span></div>
+              <div class="doc-title">تقرير التحليل الشامل لشيت اللوج</div>
+            </td>
+          </tr>
+        </table>
         <div class="doc-subtitle">
           المشروع: <strong>${escapeHtml(options.projectName)}</strong>
           ${options.projectCode ? `<span class="ltr-inline" style="margin-right:6px; color:#64748b;">(${escapeHtml(options.projectCode)})</span>` : ''}
@@ -2236,11 +2333,19 @@ export function buildExcelLogsSheetPrintableHtmlChunks(
       : '';
 
   const headerAndSummaryBody = `
+    <div class="brand-accent-bar" data-pdf-block="true"></div>
     <table class="header-table" data-pdf-block="true">
       <tr>
         <td style="width:65%; padding-left:14px;">
-          <div class="brand-tag">شركة الماسة للمقاولات &nbsp;·&nbsp; إدارة مراقبة الوثائق <span class="ltr-inline">(DC)</span></div>
-          <div class="doc-title">تقرير تحليل ورقة اللوج — ${escapeHtml(sheet.sheetName)}</div>
+          <table class="brand-lockup-table">
+            <tr>
+              <td>${renderBrandLogoHtml(32)}</td>
+              <td>
+                <div class="brand-tag">شركة الماسة للمقاولات والتصميم &nbsp;·&nbsp; إدارة مراقبة الوثائق <span class="ltr-inline">(DC)</span></div>
+                <div class="doc-title">تقرير تحليل ورقة اللوج — ${escapeHtml(sheet.sheetName)}</div>
+              </td>
+            </tr>
+          </table>
           <div class="doc-subtitle">
             المشروع: <strong>${escapeHtml(options.projectName)}</strong>
             ${options.projectCode ? `<span class="ltr-inline" style="margin-right:6px; color:#64748b;">(${escapeHtml(options.projectCode)})</span>` : ''}
@@ -2638,13 +2743,21 @@ export function buildTabularSectionPrintableHtmlChunks(
     : '';
 
   const headerHtml = `
+    <div class="brand-accent-bar" data-pdf-block="true"></div>
     <table class="header-table" data-pdf-block="true">
       <tr>
         <td style="width:65%; padding-left:14px;">
-          <div class="brand-tag">${escapeHtml(
-            options.brandTag || 'إدارة مراقبة الوثائق — نظام متابعة المشاريع والتقارير (DC)'
-          )}</div>
-          <div class="doc-title">${escapeHtml(options.title)}</div>
+          <table class="brand-lockup-table">
+            <tr>
+              <td>${renderBrandLogoHtml(32)}</td>
+              <td>
+                <div class="brand-tag">${escapeHtml(
+                  options.brandTag || 'شركة الماسة للمقاولات والتصميم · إدارة مراقبة الوثائق (DC)'
+                )}</div>
+                <div class="doc-title">${escapeHtml(options.title)}</div>
+              </td>
+            </tr>
+          </table>
           ${options.subtitle ? `<div class="doc-subtitle">${escapeHtml(options.subtitle)}</div>` : ''}
         </td>
         <td style="width:35%;">

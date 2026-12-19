@@ -14,8 +14,10 @@ import {
   Folder,
   FolderArchive,
   FolderOpen,
+  FolderPlus,
   FolderTree,
   Loader2,
+  Plus,
   RefreshCw,
   Search,
   Table2,
@@ -43,6 +45,22 @@ import { formatFileSize } from '../../utils/pdfUtils';
 import { UploadProgressCard } from '../common/UploadProgressCard';
 import { ProjectArchiveSmartLogTable } from './ProjectArchiveSmartLogTable';
 import { ArchiveFilePreviewModal } from './ArchiveFilePreviewModal';
+import {
+  ARCHIVE_LOG_ROOT,
+  CustomDisciplinesMap,
+  DEFAULT_EXPANDED_ARCHIVE_FOLDERS,
+  expandDisciplineFolderPaths,
+  isDisciplineEnabledFolder,
+  isIncomingArchiveFolder,
+  isStandardArchiveFolder,
+  loadCustomDisciplines,
+  normalizeArchiveFolderPath,
+  QUICK_DISCIPLINE_SUGGESTIONS,
+  saveCustomDisciplines,
+  STANDARD_ARCHIVE_FOLDER_PATHS,
+  STANDARD_LOG_CATEGORY_CODES,
+  validateDisciplineCode
+} from '../../utils/archiveStructure';
 
 interface ProjectArchiveViewProps {
   currentUser: UserProfile;
@@ -57,7 +75,7 @@ interface FolderNode {
 
 export interface ParsedArchiveMeta {
   matched: boolean;
-  type?: 'IR' | 'SUB';
+  type?: string;
   discipline?: string;
   serial?: string;
   rev?: string;
@@ -76,33 +94,9 @@ interface ActiveUploadState {
 
 const MAX_ARCHIVE_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB
 
-const STANDARD_FOLDER_PATHS: readonly string[] = [
-  '1_LOG',
-  '1_LOG/02-IR',
-  '1_LOG/02-IR/ARCH',
-  '1_LOG/02-IR/ARCH/INCOMING',
-  '1_LOG/02-IR/ARCH/OUTGOING',
-  '1_LOG/02-IR/CIVIL',
-  '1_LOG/02-IR/CIVIL/INCOMING',
-  '1_LOG/02-IR/CIVIL/OUTGOING',
-  '1_LOG/03-Submittals',
-  '1_LOG/03-Submittals/ARCH',
-  '1_LOG/03-Submittals/ARCH/INCOMING',
-  '1_LOG/03-Submittals/ARCH/OUTGOING',
-  '1_LOG/03-Submittals/CIVIL',
-  '1_LOG/03-Submittals/CIVIL/INCOMING',
-  '1_LOG/03-Submittals/CIVIL/OUTGOING'
-] as const;
-
-const DEFAULT_EXPANDED_FOLDERS: readonly string[] = [
-  '1_LOG',
-  '1_LOG/02-IR',
-  '1_LOG/02-IR/ARCH',
-  '1_LOG/02-IR/CIVIL',
-  '1_LOG/03-Submittals',
-  '1_LOG/03-Submittals/ARCH',
-  '1_LOG/03-Submittals/CIVIL'
-] as const;
+const STANDARD_FOLDER_INDEX = new Map<string, number>(
+  STANDARD_ARCHIVE_FOLDER_PATHS.map((p, idx) => [p, idx])
+);
 
 const IGNORED_SYSTEM_FILE_NAMES = new Set([
   'desktop.ini',
@@ -134,15 +128,15 @@ function stripExtension(fileName: string): string {
 
 /**
  * Parses standard document control filenames like:
- * - `IR_ARCH_0001-00.pdf`
- * - `SUB_CIVIL_0012-01.pdf`
- * - `IR-CIVIL-0045_R02.pdf`
- * - `SUB_ARCH_0003.pdf`
+ * - `IR_ARC_0001-00.pdf`
+ * - `SD_STR_0012-01.pdf`
+ * - `MIR-STR-0004_R02.pdf`
+ * - `RFI_MEP_0003.pdf`
  */
 function parseArchiveFileName(fileName: string): ParsedArchiveMeta {
   const stem = stripExtension(fileName).trim();
   const match = stem.match(
-    /^(IR|SUB)(?:MITTAL)?[_\-\s]+(ARCH|CIVIL|STR|ELEC|MECH|MEP)[_\-\s]+(\d{1,6})(?:[_\-\s]+(?:REV|R)?(\d{1,3}))?(?:$|[_\-\s(])/i
+    /^(W?IR|SD|CPR|DS|TS|MS|MIR|MOS|QS|RFI|RFP|SWI|SUB)(?:MITTAL)?[_\-\s]+(?:(STR|ARC|ARCH|CIVIL|SURVEY|SUR|MEP|ELEC|MECH|HVAC|PLUMB|FIRE|ID)[_\-\s]+)?(\d{1,6})(?:[_\-\s]+(?:REV|R)?(\d{1,3}))?(?:$|[_\-\s(])/i
   );
 
   if (!match) {
@@ -150,8 +144,11 @@ function parseArchiveFileName(fileName: string): ParsedArchiveMeta {
   }
 
   const rawType = match[1].toUpperCase();
-  const type: 'IR' | 'SUB' = rawType.startsWith('SUB') ? 'SUB' : 'IR';
-  const discipline = match[2].toUpperCase();
+  let type = rawType;
+  if (rawType === 'WIR') type = 'IR';
+  else if (rawType.startsWith('SUB')) type = 'SD';
+
+  const discipline = match[2] ? match[2].toUpperCase() : undefined;
   const serial = match[3];
   const rev = match[4];
 
@@ -164,11 +161,55 @@ function parseArchiveFileName(fileName: string): ParsedArchiveMeta {
   };
 }
 
-function buildFolderTree(discoveredFolderPaths: string[]): FolderNode[] {
-  const allPaths = new Set<string>(STANDARD_FOLDER_PATHS);
+function inferCategoryFromFolder(folderPath: string): string | undefined {
+  const upper = normalizeArchiveFolderPath(folderPath).toUpperCase();
+  if (!upper) return undefined;
+  const parts = upper.split('/');
+  const seg = parts[0] === '01_LOG' || parts[0] === '1_LOG' ? parts[1] || '' : parts[0];
+  if (!seg) return undefined;
+  const m = seg.match(/^\d{1,2}[-_]([A-Z.]+)$/);
+  if (m?.[1]) return m[1];
+  return undefined;
+}
 
+function inferDisciplineFromFolder(folderPath: string): string | undefined {
+  const upper = normalizeArchiveFolderPath(folderPath).toUpperCase();
+  const parts = upper.split('/');
+  const reserved = new Set(['01_LOG', '1_LOG', 'INCOMING', 'OUTGOING', 'TO', 'FROM']);
+  for (let i = 2; i < parts.length; i++) {
+    const seg = parts[i];
+    if (seg && !reserved.has(seg)) {
+      return seg;
+    }
+  }
+  return undefined;
+}
+
+function normalizeArchiveFileDisplay(item: ProjectArchiveFileItem): ProjectArchiveFileItem {
+  return {
+    ...item,
+    folderPath: normalizeArchiveFolderPath(item.folderPath)
+  };
+}
+
+function buildFolderTree(
+  discoveredFolderPaths: string[],
+  customDisciplines: CustomDisciplinesMap
+): FolderNode[] {
+  const allPaths = new Set<string>(STANDARD_ARCHIVE_FOLDER_PATHS);
+
+  // Add user-defined custom disciplines (each with INCOMING & OUTGOING)
+  for (const [parentFolder, discs] of Object.entries(customDisciplines)) {
+    for (const disc of discs) {
+      for (const virtualPath of expandDisciplineFolderPaths(parentFolder, disc)) {
+        allPaths.add(virtualPath);
+      }
+    }
+  }
+
+  // Merge any additional folders discovered from real uploaded R2 files
   for (const folderPath of discoveredFolderPaths) {
-    const clean = (folderPath || '').trim().replace(/^\/+|\/+$/g, '');
+    const clean = normalizeArchiveFolderPath(folderPath);
     if (!clean) continue;
     const segments = clean.split('/').filter(Boolean);
     let acc = '';
@@ -184,11 +225,11 @@ function buildFolderTree(discoveredFolderPaths: string[]): FolderNode[] {
   const sortedPaths = Array.from(allPaths).sort((a, b) => {
     const depthDiff = a.split('/').length - b.split('/').length;
     if (depthDiff !== 0) return depthDiff;
-    const stdA = STANDARD_FOLDER_PATHS.indexOf(a);
-    const stdB = STANDARD_FOLDER_PATHS.indexOf(b);
-    if (stdA !== -1 && stdB !== -1) return stdA - stdB;
-    if (stdA !== -1) return -1;
-    if (stdB !== -1) return 1;
+    const stdA = STANDARD_FOLDER_INDEX.get(a);
+    const stdB = STANDARD_FOLDER_INDEX.get(b);
+    if (stdA !== undefined && stdB !== undefined) return stdA - stdB;
+    if (stdA !== undefined) return -1;
+    if (stdB !== undefined) return 1;
     return a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' });
   });
 
@@ -304,23 +345,37 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<string>('');
 
-  const [currentFolder, setCurrentFolder] = useState<string>('1_LOG');
+  const [currentFolder, setCurrentFolder] = useState<string>(ARCHIVE_LOG_ROOT);
   const [includeSubfolders, setIncludeSubfolders] = useState<boolean>(true);
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(
-    () => new Set(DEFAULT_EXPANDED_FOLDERS)
+    () => new Set(DEFAULT_EXPANDED_ARCHIVE_FOLDERS)
   );
   const [mobileTreeOpen, setMobileTreeOpen] = useState<boolean>(false);
 
+  const [customDisciplines, setCustomDisciplines] = useState<CustomDisciplinesMap>(() =>
+    loadCustomDisciplines(projectCode)
+  );
+  const [addDisciplineTarget, setAddDisciplineTarget] = useState<string | null>(null);
+  const [newDisciplineInput, setNewDisciplineInput] = useState<string>('');
+  const [newDisciplineError, setNewDisciplineError] = useState<string>('');
+
+  useEffect(() => {
+    setCustomDisciplines(loadCustomDisciplines(projectCode));
+    setCurrentFolder(ARCHIVE_LOG_ROOT);
+    setExpandedFolders(new Set(DEFAULT_EXPANDED_ARCHIVE_FOLDERS));
+  }, [projectCode]);
+
   const handleArchiveFileUploaded = useCallback((uploadedItem: ProjectArchiveFileItem) => {
+    const normalized = normalizeArchiveFileDisplay(uploadedItem);
     setFiles((prev) => {
-      const withoutSameKey = prev.filter((item) => item.key !== uploadedItem.key);
-      return [uploadedItem, ...withoutSameKey];
+      const withoutSameKey = prev.filter((item) => item.key !== normalized.key);
+      return [normalized, ...withoutSameKey];
     });
   }, []);
 
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [typeFilter, setTypeFilter] = useState<'ALL' | 'IR' | 'SUB'>('ALL');
-  const [disciplineFilter, setDisciplineFilter] = useState<'ALL' | 'ARCH' | 'CIVIL'>('ALL');
+  const [typeFilter, setTypeFilter] = useState<string>('ALL');
+  const [disciplineFilter, setDisciplineFilter] = useState<string>('ALL');
 
   const [notice, setNotice] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(
     null
@@ -364,9 +419,9 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
 
       try {
         const res = await listProjectArchiveFiles(projectCode);
-        const sanitized = (res.files || []).filter(
-          (item) => item && item.fileName && !isIgnoredSystemFile(item.fileName)
-        );
+        const sanitized = (res.files || [])
+          .filter((item) => item && item.fileName && !isIgnoredSystemFile(item.fileName))
+          .map(normalizeArchiveFileDisplay);
         setFiles(sanitized);
       } catch (err) {
         const msg =
@@ -393,11 +448,24 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
     };
   }, []);
 
-  // Build dynamic folder tree merging standard structure + any R2 folders
+  // Build dynamic folder tree from standard structure + custom disciplines + discovered R2 folders
   const folderTree = useMemo(() => {
     const discovered = files.map((f) => f.folderPath).filter(Boolean);
-    return buildFolderTree(discovered);
-  }, [files]);
+    return buildFolderTree(discovered, customDisciplines);
+  }, [files, customDisciplines]);
+
+  // Dynamic list of discipline filter choices (standard + custom + discovered)
+  const disciplineFilterOptions = useMemo(() => {
+    const set = new Set<string>(['STR', 'ARC', 'SURVEY', 'SUR', 'MEP', 'ELEC', 'MECH']);
+    for (const list of Object.values(customDisciplines)) {
+      for (const d of list) set.add(d);
+    }
+    for (const f of files) {
+      const inferred = inferDisciplineFromFolder(f.folderPath);
+      if (inferred) set.add(inferred);
+    }
+    return Array.from(set);
+  }, [customDisciplines, files]);
 
   // Pre-parse every file once for fast filtering and display
   const enrichedFiles = useMemo(() => {
@@ -484,8 +552,79 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
   }, [folderTree]);
 
   const collapseAllFolders = useCallback(() => {
-    setExpandedFolders(new Set(['1_LOG']));
+    setExpandedFolders(new Set([ARCHIVE_LOG_ROOT]));
   }, []);
+
+  const openAddDisciplineModal = useCallback((parentFolder: string) => {
+    setAddDisciplineTarget(parentFolder);
+    setNewDisciplineInput('');
+    setNewDisciplineError('');
+  }, []);
+
+  const handleConfirmAddDiscipline = useCallback(() => {
+    if (!addDisciplineTarget) return;
+    const validation = validateDisciplineCode(newDisciplineInput);
+    if (!validation.valid) {
+      setNewDisciplineError(validation.error || 'رمز التخصص غير صالح.');
+      return;
+    }
+
+    const discCode = validation.value;
+    const targetPath = `${addDisciplineTarget}/${discCode}`;
+    const existsInTree = Boolean(findFolderNode(folderTree, targetPath));
+    if (existsInTree) {
+      setNewDisciplineError(`التخصص "${discCode}" موجود بالفعل داخل هذا المجلد.`);
+      return;
+    }
+
+    const nextMap: CustomDisciplinesMap = {
+      ...customDisciplines,
+      [addDisciplineTarget]: [...(customDisciplines[addDisciplineTarget] || []), discCode]
+    };
+    setCustomDisciplines(nextMap);
+    saveCustomDisciplines(projectCode, nextMap);
+
+    setExpandedFolders((prev) => {
+      const next = new Set(prev);
+      next.add(ARCHIVE_LOG_ROOT);
+      next.add(addDisciplineTarget);
+      next.add(targetPath);
+      return next;
+    });
+    setCurrentFolder(targetPath);
+    setAddDisciplineTarget(null);
+    setNewDisciplineInput('');
+    setNewDisciplineError('');
+    showNotice(
+      'success',
+      `تم إنشاء التخصص "${discCode}" داخل ${addDisciplineTarget} مع مجلدات INCOMING و OUTGOING تلقائياً.`
+    );
+  }, [addDisciplineTarget, newDisciplineInput, folderTree, customDisciplines, projectCode, showNotice]);
+
+  const handleRemoveCustomDiscipline = useCallback(
+    (parentFolder: string, discCode: string) => {
+      const targetPath = `${parentFolder}/${discCode}`;
+      const existingCount = folderFileCounts.get(targetPath) || 0;
+      if (existingCount > 0) {
+        showNotice('error', `لا يمكن إزالة "${discCode}" لأنه يحتوي على ${existingCount} ملف.`);
+        return;
+      }
+      const remaining = (customDisciplines[parentFolder] || []).filter((d) => d !== discCode);
+      const nextMap: CustomDisciplinesMap = { ...customDisciplines };
+      if (remaining.length > 0) {
+        nextMap[parentFolder] = remaining;
+      } else {
+        delete nextMap[parentFolder];
+      }
+      setCustomDisciplines(nextMap);
+      saveCustomDisciplines(projectCode, nextMap);
+      if (currentFolder === targetPath || currentFolder.startsWith(`${targetPath}/`)) {
+        setCurrentFolder(parentFolder);
+      }
+      showNotice('info', `تمت إزالة التخصص المخصص "${discCode}" من ${parentFolder}.`);
+    },
+    [customDisciplines, folderFileCounts, projectCode, currentFolder, showNotice]
+  );
 
   // Filtered files for the table
   const filteredFiles = useMemo(() => {
@@ -503,21 +642,16 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
           if (!inScope) return false;
         }
 
-        // Type filter (IR / SUB)
+        // Type filter (SD / IR / CPR / DS / TS / MS / MIR / MOS / QS / RFI / ...)
         if (typeFilter !== 'ALL') {
-          const folderUpper = (file.folderPath || '').toUpperCase();
-          const inferredType =
-            parsed.type ||
-            (folderUpper.includes('02-IR') ? 'IR' : folderUpper.includes('03-SUBMITTAL') ? 'SUB' : undefined);
+          const inferredType = parsed.type || inferCategoryFromFolder(file.folderPath);
           if (inferredType !== typeFilter) return false;
         }
 
-        // Discipline filter (ARCH / CIVIL)
+        // Discipline filter (STR / ARC / SURVEY / SUR / MEP / ELEC / MECH / ...)
         if (disciplineFilter !== 'ALL') {
-          const folderUpper = (file.folderPath || '').toUpperCase();
           const inferredDiscipline =
-            parsed.discipline ||
-            (folderUpper.includes('/ARCH') ? 'ARCH' : folderUpper.includes('/CIVIL') ? 'CIVIL' : undefined);
+            parsed.discipline || inferDisciplineFromFolder(file.folderPath);
           if (inferredDiscipline !== disciplineFilter) return false;
         }
 
@@ -562,7 +696,8 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
   };
 
   // Destination folder when uploading
-  const uploadTargetFolder = currentFolder || '1_LOG';
+  const uploadTargetFolder = normalizeArchiveFolderPath(currentFolder) || ARCHIVE_LOG_ROOT;
+  const isIncomingUploadTarget = isIncomingArchiveFolder(uploadTargetFolder);
 
   const handleCancelUpload = () => {
     uploadAbortRef.current?.abort();
@@ -580,6 +715,14 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
       if (isIgnoredSystemFile(file.name)) {
         skippedReasons.push(`تم تجاهل ملف النظام "${file.name}"`);
         continue;
+      }
+      if (isIncomingUploadTarget) {
+        const ext = getFileExtension(file.name);
+        const mime = (file.type || '').toLowerCase();
+        if (ext !== 'pdf' || (mime && mime !== 'application/pdf' && mime !== 'application/octet-stream')) {
+          skippedReasons.push(`فولدر INCOMING يقبل ملفات PDF فقط — تم رفض "${file.name}"`);
+          continue;
+        }
       }
       if (file.size <= 0) {
         skippedReasons.push(`الملف "${file.name}" فارغ`);
@@ -635,9 +778,10 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
         });
 
         uploadedCount += 1;
+        const normalizedUploaded = normalizeArchiveFileDisplay(uploadedItem);
         setFiles((prev) => {
-          const withoutSameKey = prev.filter((item) => item.key !== uploadedItem.key);
-          return [uploadedItem, ...withoutSameKey];
+          const withoutSameKey = prev.filter((item) => item.key !== normalizedUploaded.key);
+          return [normalizedUploaded, ...withoutSameKey];
         });
       }
 
@@ -745,11 +889,21 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
       const isExpanded = expandedFolders.has(node.path);
       const isSelected = currentFolder === node.path;
       const count = folderFileCounts.get(node.path) || 0;
+      const allowsNewDiscipline = canEdit && isDisciplineEnabledFolder(node.path);
+
+      const parentPath = node.path.includes('/')
+        ? node.path.slice(0, node.path.lastIndexOf('/'))
+        : '';
+      const isCustomDisciplineNode =
+        canEdit &&
+        Boolean(parentPath) &&
+        !isStandardArchiveFolder(node.path) &&
+        (customDisciplines[parentPath] || []).includes(node.name);
 
       return (
         <div key={node.path}>
           <div
-            className={`group flex items-center gap-1.5 rounded-xl px-2 py-1.5 text-xs transition-colors ${
+            className={`group flex items-center gap-1 rounded-xl px-2 py-1.5 text-xs transition-colors ${
               isSelected
                 ? 'bg-blue-600 text-white shadow-xs'
                 : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/80'
@@ -783,7 +937,7 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
             <button
               type="button"
               onClick={() => navigateToFolder(node.path)}
-              className="flex-1 min-w-0 flex items-center justify-between gap-2 text-right cursor-pointer py-0.5"
+              className="flex-1 min-w-0 flex items-center justify-between gap-1.5 text-right cursor-pointer py-0.5"
             >
               <span className="flex items-center gap-2 min-w-0">
                 {isSelected || (hasChildren && isExpanded) ? (
@@ -816,6 +970,44 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
                 </span>
               )}
             </button>
+
+            {allowsNewDiscipline && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openAddDisciplineModal(node.path);
+                }}
+                title={`إضافة تخصص جديد داخل ${node.name}`}
+                aria-label={`إضافة تخصص جديد داخل ${node.name}`}
+                className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 transition-opacity cursor-pointer ${
+                  isSelected
+                    ? 'hover:bg-blue-500/80 text-white opacity-90 hover:opacity-100'
+                    : 'text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-200/80 dark:hover:bg-slate-700 opacity-0 group-hover:opacity-100 focus:opacity-100'
+                }`}
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            )}
+
+            {isCustomDisciplineNode && count === 0 && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleRemoveCustomDiscipline(parentPath, node.name);
+                }}
+                title={`إزالة التخصص ${node.name}`}
+                aria-label={`إزالة التخصص ${node.name}`}
+                className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 transition-opacity cursor-pointer ${
+                  isSelected
+                    ? 'hover:bg-rose-500/80 text-white opacity-80 hover:opacity-100'
+                    : 'text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60 opacity-0 group-hover:opacity-100 focus:opacity-100'
+                }`}
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
           {hasChildren && isExpanded && (
@@ -905,17 +1097,22 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
                       type="file"
                       multiple
                       onChange={handleFileSelection}
-                      accept=".pdf,.xlsx,.xls,.xlsm,.csv,.jpg,.jpeg,.png,.webp,.doc,.docx,.dwg,.dxf,.zip,.rar"
+                      accept={
+                        isIncomingUploadTarget
+                          ? '.pdf,application/pdf'
+                          : '.pdf,.xlsx,.xls,.xlsm,.csv,.jpg,.jpeg,.png,.webp,.doc,.docx,.dwg,.dxf,.zip,.rar'
+                      }
                       className="hidden"
                     />
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
                       disabled={Boolean(activeUpload)}
+                      title={isIncomingUploadTarget ? 'فولدر INCOMING يقبل ملفات PDF فقط' : 'رفع ملف إلى هذا الفولدر'}
                       className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white text-xs sm:text-sm font-bold flex items-center gap-2 shadow-xs cursor-pointer disabled:opacity-50 transition-colors"
                     >
                       <Upload className="w-4 h-4 shrink-0" />
-                      <span>رفع ملف هنا</span>
+                      <span>{isIncomingUploadTarget ? 'رفع PDF هنا' : 'رفع ملف هنا'}</span>
                     </button>
                   </>
                 )}
@@ -1167,7 +1364,7 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="بحث سريع بالرقم التسلسلي (0001)، اسم الملف، التخصص (ARCH / CIVIL)، أو رقم الإصدار (Rev)..."
+                  placeholder="بحث سريع بالرقم التسلسلي (0001)، اسم الملف، التخصص (STR / ARC / MEP)، أو رقم الإصدار (Rev)..."
                   className="w-full pr-10 pl-9 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-all"
                 />
                 {searchQuery && (
@@ -1182,43 +1379,46 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
                 )}
               </div>
 
-              {/* Filter Button Groups */}
+              {/* Filter Controls */}
               <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {/* Type Filter */}
-                <div className="inline-flex items-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-0.5">
-                  {(['ALL', 'IR', 'SUB'] as const).map((val) => (
-                    <button
-                      key={val}
-                      type="button"
-                      onClick={() => setTypeFilter(val)}
-                      className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                        typeFilter === val
-                          ? 'bg-blue-600 text-white shadow-xs'
-                          : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700'
-                      }`}
-                    >
-                      {val === 'ALL' ? 'الكل' : val}
-                    </button>
+                <select
+                  value={typeFilter}
+                  onChange={(e) => setTypeFilter(e.target.value)}
+                  aria-label="تصفية حسب التصنيف"
+                  className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs font-bold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/30 cursor-pointer"
+                >
+                  <option value="ALL">كل التصنيفات</option>
+                  {STANDARD_LOG_CATEGORY_CODES.map((code) => (
+                    <option key={code} value={code}>
+                      {code}
+                    </option>
                   ))}
-                </div>
+                </select>
 
-                {/* Discipline Filter */}
-                <div className="inline-flex items-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-0.5">
-                  {(['ALL', 'ARCH', 'CIVIL'] as const).map((val) => (
-                    <button
-                      key={val}
-                      type="button"
-                      onClick={() => setDisciplineFilter(val)}
-                      className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                        disciplineFilter === val
-                          ? 'bg-slate-900 dark:bg-blue-600 text-white shadow-xs'
-                          : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700'
-                      }`}
-                    >
-                      {val === 'ALL' ? 'كل التخصصات' : val}
-                    </button>
+                <select
+                  value={disciplineFilter}
+                  onChange={(e) => setDisciplineFilter(e.target.value)}
+                  aria-label="تصفية حسب التخصص"
+                  className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs font-bold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/30 cursor-pointer"
+                >
+                  <option value="ALL">كل التخصصات</option>
+                  {disciplineFilterOptions.map((disc) => (
+                    <option key={disc} value={disc}>
+                      {disc}
+                    </option>
                   ))}
-                </div>
+                </select>
+
+                {canEdit && isDisciplineEnabledFolder(currentFolder) && (
+                  <button
+                    type="button"
+                    onClick={() => openAddDisciplineModal(currentFolder)}
+                    className="px-3 py-2 rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <FolderPlus className="w-3.5 h-3.5 shrink-0" />
+                    <span>إضافة تخصص</span>
+                  </button>
+                )}
 
                 {activeFiltersCount > 0 && (
                   <button
@@ -1233,7 +1433,7 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
             </div>
 
             {/* Direct Subfolder Shortcuts when inside a parent folder */}
-            {activeSubfolders.length > 0 && (
+            {(activeSubfolders.length > 0 || (canEdit && isDisciplineEnabledFolder(currentFolder))) && (
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500 ml-1">
                   الفولدرات الفرعية:
@@ -1259,6 +1459,16 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
                     </button>
                   );
                 })}
+                {canEdit && isDisciplineEnabledFolder(currentFolder) && (
+                  <button
+                    type="button"
+                    onClick={() => openAddDisciplineModal(currentFolder)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-dashed border-blue-300 dark:border-blue-700 text-xs font-bold text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5 shrink-0" />
+                    <span>تخصص جديد</span>
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -1301,7 +1511,9 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {activeFiltersCount > 0
                     ? 'جرّب تعديل كلمات البحث أو إلغاء الفلاتر لعرض جميع الملفات.'
-                    : `يمكنك رفع ملفات جديدة مباشرةً داخل "${uploadTargetFolder}" (يتم تجاهل ملفات النظام مثل desktop.ini تلقائياً).`}
+                    : isIncomingUploadTarget
+                      ? `فولدر "${uploadTargetFolder}" يقبل ملفات PDF فقط.`
+                      : `يمكنك رفع ملفات جديدة مباشرةً داخل "${uploadTargetFolder}" (يتم تجاهل ملفات النظام مثل desktop.ini تلقائياً).`}
                 </p>
               </div>
               <div className="flex items-center justify-center gap-2 pt-1">
@@ -1674,6 +1886,111 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
                   <Trash2 className="w-3.5 h-3.5" />
                 )}
                 <span>نقل لسلة المهملات</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Add Custom Discipline Modal (auto-creates INCOMING & OUTGOING virtually) */}
+      {addDisciplineTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setAddDisciplineTarget(null)}
+        >
+          <div
+            className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xl w-full max-w-md p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 flex items-center justify-center text-blue-600 dark:text-blue-400 shrink-0">
+                  <FolderPlus className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
+                    إضافة تخصص جديد
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                    داخل <span dir="ltr" className="font-mono font-bold text-slate-700 dark:text-slate-200">{addDisciplineTarget}</span> — سيتم إنشاء مجلدي <span dir="ltr" className="font-mono font-bold">INCOMING</span> و <span dir="ltr" className="font-mono font-bold">OUTGOING</span> تلقائياً.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAddDisciplineTarget(null)}
+                aria-label="إغلاق"
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                رمز التخصص (بالإنجليزية)
+              </label>
+              <input
+                type="text"
+                dir="ltr"
+                autoFocus
+                value={newDisciplineInput}
+                onChange={(e) => {
+                  setNewDisciplineInput(e.target.value.toUpperCase());
+                  if (newDisciplineError) setNewDisciplineError('');
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleConfirmAddDiscipline();
+                  }
+                }}
+                placeholder="مثال: MEP أو ELEC أو MECH"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-mono font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+              />
+              {newDisciplineError && (
+                <p className="text-xs font-semibold text-rose-600 dark:text-rose-400">
+                  {newDisciplineError}
+                </p>
+              )}
+
+              <div className="pt-1 space-y-1.5">
+                <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500">
+                  اختيار سريع:
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {QUICK_DISCIPLINE_SUGGESTIONS.map((disc) => (
+                    <button
+                      key={disc}
+                      type="button"
+                      onClick={() => {
+                        setNewDisciplineInput(disc);
+                        setNewDisciplineError('');
+                      }}
+                      dir="ltr"
+                      className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:border-blue-400 dark:hover:border-blue-500 hover:text-blue-600 dark:hover:text-blue-400 text-xs font-mono font-bold text-slate-700 dark:text-slate-200 cursor-pointer transition-colors"
+                    >
+                      {disc}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setAddDisciplineTarget(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmAddDiscipline}
+                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>إضافة التخصص</span>
               </button>
             </div>
           </div>

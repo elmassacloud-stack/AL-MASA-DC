@@ -48,6 +48,12 @@ import {
   parseTsvMatrix,
   isSubmittalRowEmpty
 } from '../../utils/excelPasteUtils';
+import {
+  findDuplicateSubmittalConflicts,
+  loadProjectExcelLogIndex,
+  matchSubmittalInExcelLogIndex,
+  ProjectExcelLogIndex
+} from '../../utils/reportIntegrity';
 
 interface Props {
   currentUser: UserProfile;
@@ -174,6 +180,50 @@ export const DailyReportForm: React.FC<Props> = ({
   const existingReportForDate = allReports.find(
     (r) => r.projectId === selectedProjectId && r.reportDate === reportDate
   );
+
+  // Live Excel Log index for the selected project
+  const [excelLogIndex, setExcelLogIndex] = useState<ProjectExcelLogIndex | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    if (!selectedProjectId) {
+      setExcelLogIndex(null);
+      return;
+    }
+    void loadProjectExcelLogIndex(selectedProjectId).then((idx) => {
+      if (!cancelled) setExcelLogIndex(idx);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedProjectId]);
+
+  // Strict duplicate detection: blocks same (Submittal No + REV) within same section or prior reports
+  const duplicateConflicts = useMemo(
+    () =>
+      findDuplicateSubmittalConflicts({
+        projectId: selectedProjectId,
+        submittedWorks,
+        receivedWorks,
+        existingReports: allReports
+      }),
+    [selectedProjectId, submittedWorks, receivedWorks, allReports]
+  );
+
+  const submittedConflictByRow = useMemo(() => {
+    const map = new Map<number, (typeof duplicateConflicts)[number]>();
+    duplicateConflicts
+      .filter((c) => c.section === 'submitted')
+      .forEach((c) => map.set(c.rowIndex, c));
+    return map;
+  }, [duplicateConflicts]);
+
+  const receivedConflictByRow = useMemo(() => {
+    const map = new Map<number, (typeof duplicateConflicts)[number]>();
+    duplicateConflicts
+      .filter((c) => c.section === 'received')
+      .forEach((c) => map.set(c.rowIndex, c));
+    return map;
+  }, [duplicateConflicts]);
 
   // Load existing draft if present for this project
   useEffect(() => {
@@ -536,6 +586,17 @@ export const DailyReportForm: React.FC<Props> = ({
       return;
     }
 
+    if (duplicateConflicts.length > 0) {
+      const first = duplicateConflicts[0];
+      const sectionLabel = first.section === 'submitted' ? 'الأعمال المقدمة' : 'الأعمال المستلمة';
+      setValidationError(
+        first.source === 'same_report'
+          ? `لا يمكن إرسال التقرير: رقم التقديم ${first.submittalNumber} (REV ${first.rev}) مكرر داخل قسم ${sectionLabel}.`
+          : `لا يمكن إرسال التقرير: رقم التقديم ${first.submittalNumber} (REV ${first.rev}) مسجل مسبقاً في ${sectionLabel} بتاريخ ${first.existingReportDate}. يرجى زيادة رقم المراجعة (REV) أو حذف البند المكرر.`
+      );
+      return;
+    }
+
     const abortController = new AbortController();
     uploadAbortRef.current = abortController;
 
@@ -807,6 +868,24 @@ export const DailyReportForm: React.FC<Props> = ({
             </div>
           </div>
 
+          {excelLogIndex && (
+            <div className="px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 flex flex-wrap items-center justify-between gap-2">
+              <span>مرتبط بشيت اللوج للمشروع: <span className="font-mono text-slate-900 dark:text-white" dir="ltr">{excelLogIndex.fileName}</span></span>
+              <span className="text-slate-500 dark:text-slate-400">
+                {excelLogIndex.sheetsCount} ورقة • {excelLogIndex.source === 'workbook' ? 'مطابقة كاملة للأكواد' : 'مطابقة مع آخر أكواد الأوراق'}
+              </span>
+            </div>
+          )}
+
+          {submittedConflictByRow.size > 0 && (
+            <div className="px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-xs font-bold flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400" />
+              <span>
+                تم رصد {submittedConflictByRow.size} رقم تقديم مكرر بنفس المراجعة (REV) في الأعمال المقدمة — يجب معالجتها قبل الإرسال.
+              </span>
+            </div>
+          )}
+
           {pasteFeedback?.target === 'submitted' && (
             <div className="px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs font-semibold flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
@@ -864,14 +943,48 @@ export const DailyReportForm: React.FC<Props> = ({
 
                     {/* رقم التقديم (LTR font-mono) */}
                     <td className="py-2 px-3">
-                      <input
-                        type="text"
-                        placeholder="MAS_RAV_IR_STR_0055"
-                        value={row.submittalNumber}
-                        onChange={(e) => updateSubmittedRow(index, 'submittalNumber', e.target.value)}
-                        onPaste={(e) => handleDirectTablePaste(e, 'submitted', index, 'submittalNumber')}
-                        className="w-full px-2.5 py-1.5 text-xs sm:text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white font-submittal font-mono text-left tracking-wide"
-                      />
+                      {(() => {
+                        const conflict = submittedConflictByRow.get(index);
+                        const logMatch = row.submittalNumber.trim()
+                          ? matchSubmittalInExcelLogIndex(excelLogIndex, row.submittalNumber)
+                          : null;
+                        return (
+                          <div className="space-y-1">
+                            <input
+                              type="text"
+                              placeholder="MAS_RAV_IR_STR_0055"
+                              value={row.submittalNumber}
+                              onChange={(e) => updateSubmittedRow(index, 'submittalNumber', e.target.value)}
+                              onPaste={(e) => handleDirectTablePaste(e, 'submitted', index, 'submittalNumber')}
+                              className={`w-full px-2.5 py-1.5 text-xs sm:text-sm bg-white dark:bg-slate-800 border rounded-lg focus:ring-2 focus:outline-none dark:text-white font-submittal font-mono text-left tracking-wide ${
+                                conflict
+                                  ? 'border-rose-500 dark:border-rose-500 ring-1 ring-rose-400/60 focus:ring-rose-500'
+                                  : 'border-slate-200 dark:border-slate-700 focus:ring-blue-500'
+                              }`}
+                            />
+                            {conflict && (
+                              <div className="text-[10px] font-bold text-rose-600 dark:text-rose-400 leading-tight">
+                                {conflict.source === 'same_report'
+                                  ? `مكرر داخل التقرير (REV ${conflict.rev})`
+                                  : `موجود بتاريخ ${conflict.existingReportDate} (REV ${conflict.rev})`}
+                              </div>
+                            )}
+                            {!conflict && excelLogIndex && row.submittalNumber.trim() && (
+                              <div
+                                className={`text-[10px] font-semibold leading-tight ${
+                                  logMatch
+                                    ? 'text-emerald-700 dark:text-emerald-400'
+                                    : 'text-slate-500 dark:text-slate-400'
+                                }`}
+                              >
+                                {logMatch
+                                  ? `باللوج: ${logMatch.sheetName}${logMatch.statusCode ? ` (${logMatch.statusCode})` : ''}`
+                                  : 'كود جديد (غير ظاهر باللوج)'}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
 
                     {/* REV (Number) */}
@@ -967,6 +1080,15 @@ export const DailyReportForm: React.FC<Props> = ({
             </div>
           </div>
 
+          {receivedConflictByRow.size > 0 && (
+            <div className="px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-xs font-bold flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400" />
+              <span>
+                تم رصد {receivedConflictByRow.size} رقم تقديم مكرر بنفس المراجعة (REV) في الأعمال المستلمة — يجب معالجتها قبل الإرسال.
+              </span>
+            </div>
+          )}
+
           {pasteFeedback?.target === 'received' && (
             <div className="px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs font-semibold flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
@@ -1024,14 +1146,48 @@ export const DailyReportForm: React.FC<Props> = ({
 
                     {/* رقم التقديم (LTR font-mono) */}
                     <td className="py-2 px-3">
-                      <input
-                        type="text"
-                        placeholder="MAS_RAV_SD_STR_0055"
-                        value={row.submittalNumber}
-                        onChange={(e) => updateReceivedRow(index, 'submittalNumber', e.target.value)}
-                        onPaste={(e) => handleDirectTablePaste(e, 'received', index, 'submittalNumber')}
-                        className="w-full px-2.5 py-1.5 text-xs sm:text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none dark:text-white font-submittal font-mono text-left tracking-wide"
-                      />
+                      {(() => {
+                        const conflict = receivedConflictByRow.get(index);
+                        const logMatch = row.submittalNumber.trim()
+                          ? matchSubmittalInExcelLogIndex(excelLogIndex, row.submittalNumber)
+                          : null;
+                        return (
+                          <div className="space-y-1">
+                            <input
+                              type="text"
+                              placeholder="MAS_RAV_SD_STR_0055"
+                              value={row.submittalNumber}
+                              onChange={(e) => updateReceivedRow(index, 'submittalNumber', e.target.value)}
+                              onPaste={(e) => handleDirectTablePaste(e, 'received', index, 'submittalNumber')}
+                              className={`w-full px-2.5 py-1.5 text-xs sm:text-sm bg-white dark:bg-slate-800 border rounded-lg focus:ring-2 focus:outline-none dark:text-white font-submittal font-mono text-left tracking-wide ${
+                                conflict
+                                  ? 'border-rose-500 dark:border-rose-500 ring-1 ring-rose-400/60 focus:ring-rose-500'
+                                  : 'border-slate-200 dark:border-slate-700 focus:ring-emerald-500'
+                              }`}
+                            />
+                            {conflict && (
+                              <div className="text-[10px] font-bold text-rose-600 dark:text-rose-400 leading-tight">
+                                {conflict.source === 'same_report'
+                                  ? `مكرر داخل التقرير (REV ${conflict.rev})`
+                                  : `موجود بتاريخ ${conflict.existingReportDate} (REV ${conflict.rev})`}
+                              </div>
+                            )}
+                            {!conflict && excelLogIndex && row.submittalNumber.trim() && (
+                              <div
+                                className={`text-[10px] font-semibold leading-tight ${
+                                  logMatch
+                                    ? 'text-emerald-700 dark:text-emerald-400'
+                                    : 'text-slate-500 dark:text-slate-400'
+                                }`}
+                              >
+                                {logMatch
+                                  ? `باللوج: ${logMatch.sheetName}${logMatch.statusCode ? ` (${logMatch.statusCode})` : ''}`
+                                  : 'كود جديد (غير ظاهر باللوج)'}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
 
                     {/* REV (Number) */}
@@ -1228,7 +1384,8 @@ export const DailyReportForm: React.FC<Props> = ({
               disabled={
                 accessibleProjects.length === 0 ||
                 isSubmitting ||
-                isPreparingAttachments
+                isPreparingAttachments ||
+                duplicateConflicts.length > 0
               }
               className="w-full sm:w-auto px-8 py-3.5 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-bold text-sm sm:text-base rounded-xl shadow-md shadow-blue-500/25 flex items-center justify-center gap-2 cursor-pointer transition-all touch-manipulation disabled:opacity-50 disabled:cursor-not-allowed"
             >

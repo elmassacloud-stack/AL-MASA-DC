@@ -24,7 +24,8 @@ import {
   Trash2,
   ChevronDown,
   RotateCcw,
-  Layers
+  Layers,
+  ListPlus
 } from 'lucide-react';
 import { DailyReport, Project, UserProfile, SubmittalItem } from '../../types';
 import { StatusBadge } from '../common/StatusBadge';
@@ -45,6 +46,14 @@ import { LoadOlderButton } from '../common/LoadOlderButton';
 import { GlassKpiStage, GlassKpiCard } from '../common/GlassKpiCards';
 import { canUserEdit } from '../../utils/accessControl';
 import { normalizeSubmittalNumberKey } from '../../utils/submittalTracking';
+import { DEFAULT_STALLED_DAYS_THRESHOLD } from '../../config';
+import {
+  getFutureDateIso,
+  getPendingSubmittalAgeInfo,
+  loadProjectExcelLogIndex,
+  matchSubmittalInExcelLogIndex,
+  ProjectExcelLogIndex
+} from '../../utils/reportIntegrity';
 
 interface Props {
   reports: DailyReport[];
@@ -311,9 +320,100 @@ export const AdminReportsView: React.FC<Props> = ({
   const [isSavingFeedback, setIsSavingFeedback] = useState<boolean>(false);
   const [copiedSummary, setCopiedSummary] = useState<boolean>(false);
 
+  // Selected report Excel Log index & quick C/D -> Task state
+  const [selectedReportLogIndex, setSelectedReportLogIndex] = useState<ProjectExcelLogIndex | null>(null);
+  const [taskModalDraft, setTaskModalDraft] = useState<{
+    itemId: string;
+    submittalNumber: string;
+    rev: number;
+    status: SubmittalItem['status'];
+    title: string;
+    description: string;
+    deadline: string;
+    priority: 'normal' | 'urgent';
+    assignedToUserId: string;
+  } | null>(null);
+  const [isCreatingQuickTask, setIsCreatingQuickTask] = useState<boolean>(false);
+  const [quickTaskError, setQuickTaskError] = useState<string | null>(null);
+  const [convertedTaskItemIds, setConvertedTaskItemIds] = useState<Set<string>>(() => new Set());
+  const [quickTaskSuccessMsg, setQuickTaskSuccessMsg] = useState<string | null>(null);
+
   const isAdmin = currentUser.role === 'admin';
   const canEdit = canUserEdit(currentUser);
   const canAdminManage = isAdmin && canEdit;
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!selectedReport?.projectId) {
+      setSelectedReportLogIndex(null);
+      return;
+    }
+    void loadProjectExcelLogIndex(selectedReport.projectId).then((idx) => {
+      if (!cancelled) setSelectedReportLogIndex(idx);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedReport?.projectId]);
+
+  const handleOpenQuickTaskModal = (report: DailyReport, item: SubmittalItem) => {
+    const statusLabel = item.status === 'D' ? 'مرفوض (D)' : 'إعادة تقديم (C)';
+    const senderMatch = users.find((u) => u.id === report.senderId && u.status !== 'disabled');
+    setQuickTaskError(null);
+    setTaskModalDraft({
+      itemId: item.id,
+      submittalNumber: item.submittalNumber,
+      rev: item.rev,
+      status: item.status,
+      title: `معالجة وإعادة تقديم ${item.submittalNumber} (REV ${item.rev})`,
+      description: [
+        `البند: ${item.itemDescription || 'بدون وصف'}`,
+        `رقم التقديم: ${item.submittalNumber} (REV ${item.rev})`,
+        `الموقف: ${statusLabel}`,
+        `تاريخ التقرير: ${report.reportDate}`
+      ].join('\n'),
+      deadline: getFutureDateIso(3),
+      priority: 'urgent',
+      assignedToUserId: senderMatch?.id || ''
+    });
+  };
+
+  const handleConfirmQuickTask = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedReport || !taskModalDraft) return;
+    if (!taskModalDraft.title.trim()) {
+      setQuickTaskError('يرجى إدخال عنوان المهمة.');
+      return;
+    }
+    setIsCreatingQuickTask(true);
+    setQuickTaskError(null);
+    try {
+      const assignee = users.find((u) => u.id === taskModalDraft.assignedToUserId);
+      await dataService.addTask({
+        projectId: selectedReport.projectId,
+        projectName: selectedReport.projectName,
+        assignedToUserId: assignee?.id,
+        assignedToUserName: assignee?.displayName,
+        title: taskModalDraft.title.trim(),
+        description: taskModalDraft.description.trim(),
+        deadline: taskModalDraft.deadline || getFutureDateIso(3),
+        priority: taskModalDraft.priority,
+        createdBy: currentUser.displayName
+      });
+      setConvertedTaskItemIds((prev) => {
+        const next = new Set(prev);
+        next.add(taskModalDraft.itemId);
+        return next;
+      });
+      setQuickTaskSuccessMsg(`تم إنشاء مهمة متابعة للبند ${taskModalDraft.submittalNumber} بنجاح.`);
+      setTimeout(() => setQuickTaskSuccessMsg(null), 4000);
+      setTaskModalDraft(null);
+    } catch (err) {
+      setQuickTaskError(formatFirestoreError(err, 'تعذر إنشاء مهمة المتابعة.'));
+    } finally {
+      setIsCreatingQuickTask(false);
+    }
+  };
 
   // Close custom dropdowns on outside click
   useEffect(() => {
@@ -1783,9 +1883,16 @@ export const AdminReportsView: React.FC<Props> = ({
                 );
               })()}
 
+              {quickTaskSuccessMsg && (
+                <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs font-bold flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  <span>{quickTaskSuccessMsg}</span>
+                </div>
+              )}
+
               {/* TABLE 1: Submitted Works */}
               <div>
-                <div className="flex items-center justify-between mb-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                   <h4 className="font-bold text-slate-900 dark:text-white flex items-center gap-2">
                     <span className="w-2.5 h-2.5 rounded-full bg-blue-600" />
                     <span>الأعمال المقدمة (Submitted Works)</span>
@@ -1793,6 +1900,11 @@ export const AdminReportsView: React.FC<Props> = ({
                       {selectedReport.submittedWorks.length}
                     </span>
                   </h4>
+                  {selectedReportLogIndex && (
+                    <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                      مرتبط بشيت اللوج: <span className="font-mono" dir="ltr">{selectedReportLogIndex.fileName}</span>
+                    </span>
+                  )}
                 </div>
 
                 <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
@@ -1803,7 +1915,7 @@ export const AdminReportsView: React.FC<Props> = ({
                         <th className="py-2 px-3">البند (Item Description)</th>
                         <th className="py-2 px-3 w-48 text-left">رقم التقديم (Submittal No.)</th>
                         <th className="py-2 px-3 w-16 text-center">REV</th>
-                        <th className="py-2 px-3 w-36 text-center">الموقف</th>
+                        <th className="py-2 px-3 w-40 text-center">الموقف</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -1818,6 +1930,17 @@ export const AdminReportsView: React.FC<Props> = ({
                           const isHighlighted =
                             Boolean(highlightedSubmittalKey) &&
                             normalizeSubmittalNumberKey(item.submittalNumber) === highlightedSubmittalKey;
+                          const pendingAge = getPendingSubmittalAgeInfo(
+                            selectedReport.reportDate,
+                            item.status,
+                            DEFAULT_STALLED_DAYS_THRESHOLD
+                          );
+                          const logMatch = matchSubmittalInExcelLogIndex(
+                            selectedReportLogIndex,
+                            item.submittalNumber
+                          );
+                          const isRejected = item.status === 'C' || item.status === 'D';
+                          const isConverted = convertedTaskItemIds.has(item.id);
                           return (
                             <tr
                               key={item.id}
@@ -1838,6 +1961,11 @@ export const AdminReportsView: React.FC<Props> = ({
                                       البند المحدد
                                     </span>
                                   )}
+                                  {logMatch && (
+                                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/70">
+                                      باللوج: {logMatch.sheetName}
+                                    </span>
+                                  )}
                                 </div>
                               </td>
                               <td className="py-2 px-3 font-submittal font-mono text-left text-blue-600 dark:text-blue-400">
@@ -1845,7 +1973,31 @@ export const AdminReportsView: React.FC<Props> = ({
                               </td>
                               <td className="py-2 px-3 text-center font-mono">{item.rev}</td>
                               <td className="py-2 px-3 text-center">
-                                <StatusBadge status={item.status} size="sm" />
+                                <div className="inline-flex flex-col items-center gap-1">
+                                  <StatusBadge status={item.status} size="sm" />
+                                  {pendingAge.isOverdue && (
+                                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                                      <Clock className="w-3 h-3" />
+                                      معلق منذ {pendingAge.daysElapsed} يوم
+                                    </span>
+                                  )}
+                                  {canAdminManage && isRejected && (
+                                    isConverted ? (
+                                      <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                                        ✓ تم إنشاء مهمة
+                                      </span>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOpenQuickTaskModal(selectedReport, item)}
+                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-[10px] font-bold cursor-pointer transition-colors"
+                                      >
+                                        <ListPlus className="w-3 h-3" />
+                                        <span>تحويل لمهمة</span>
+                                      </button>
+                                    )
+                                  )}
+                                </div>
                               </td>
                             </tr>
                           );
@@ -1891,6 +2043,17 @@ export const AdminReportsView: React.FC<Props> = ({
                           const isHighlighted =
                             Boolean(highlightedSubmittalKey) &&
                             normalizeSubmittalNumberKey(item.submittalNumber) === highlightedSubmittalKey;
+                          const pendingAge = getPendingSubmittalAgeInfo(
+                            selectedReport.reportDate,
+                            item.status,
+                            DEFAULT_STALLED_DAYS_THRESHOLD
+                          );
+                          const logMatch = matchSubmittalInExcelLogIndex(
+                            selectedReportLogIndex,
+                            item.submittalNumber
+                          );
+                          const isRejected = item.status === 'C' || item.status === 'D';
+                          const isConverted = convertedTaskItemIds.has(item.id);
                           return (
                             <tr
                               key={item.id}
@@ -1911,6 +2074,11 @@ export const AdminReportsView: React.FC<Props> = ({
                                       البند المحدد
                                     </span>
                                   )}
+                                  {logMatch && (
+                                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/70">
+                                      باللوج: {logMatch.sheetName}
+                                    </span>
+                                  )}
                                 </div>
                               </td>
                               <td className="py-2 px-3 font-submittal font-mono text-left text-emerald-600 dark:text-emerald-400">
@@ -1918,7 +2086,31 @@ export const AdminReportsView: React.FC<Props> = ({
                               </td>
                               <td className="py-2 px-3 text-center font-mono">{item.rev}</td>
                               <td className="py-2 px-3 text-center">
-                                <StatusBadge status={item.status} size="sm" />
+                                <div className="inline-flex flex-col items-center gap-1">
+                                  <StatusBadge status={item.status} size="sm" />
+                                  {pendingAge.isOverdue && (
+                                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                                      <Clock className="w-3 h-3" />
+                                      معلق منذ {pendingAge.daysElapsed} يوم
+                                    </span>
+                                  )}
+                                  {canAdminManage && isRejected && (
+                                    isConverted ? (
+                                      <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                                        ✓ تم إنشاء مهمة
+                                      </span>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOpenQuickTaskModal(selectedReport, item)}
+                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-[10px] font-bold cursor-pointer transition-colors"
+                                      >
+                                        <ListPlus className="w-3 h-3" />
+                                        <span>تحويل لمهمة</span>
+                                      </button>
+                                    )
+                                  )}
+                                </div>
                               </td>
                             </tr>
                           );
@@ -2023,13 +2215,6 @@ export const AdminReportsView: React.FC<Props> = ({
                   )}
                   <span>تصدير إلى PDF</span>
                 </button>
-                <button
-                  onClick={() => exportDailyReportToExcel(selectedReport)}
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer transition-colors"
-                >
-                  <FileSpreadsheet className="w-4 h-4" />
-                  <span>تصدير نموذج إكسل (.xlsx)</span>
-                </button>
                 {canAdminManage && (
                   <button
                     type="button"
@@ -2044,13 +2229,6 @@ export const AdminReportsView: React.FC<Props> = ({
                     <span>تعديل التقرير</span>
                   </button>
                 )}
-                <button
-                  onClick={() => handleCopyReportSummary(selectedReport)}
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer transition-colors shadow-xs"
-                >
-                  {copiedSummary ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                  <span>{copiedSummary ? 'تم نسخ الملخص!' : 'نسخ ملخص التقرير للمشاركة'}</span>
-                </button>
                 {canAdminManage && (
                   <button
                     type="button"
@@ -2464,6 +2642,150 @@ export const AdminReportsView: React.FC<Props> = ({
             setTimeout(() => setEditSuccessMsg(null), 4000);
           }}
         />
+      )}
+
+      {/* Quick C/D Rejected Item -> Follow-up Task Modal */}
+      {canAdminManage && selectedReport && taskModalDraft && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+          onClick={() => !isCreatingQuickTask && setTaskModalDraft(null)}
+        >
+          <form
+            onSubmit={handleConfirmQuickTask}
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white dark:bg-slate-900 w-full max-w-lg rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4 my-auto"
+            dir="rtl"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-rose-50 dark:bg-rose-950/70 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800 flex items-center justify-center">
+                  <ListPlus className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    تحويل بند مرفوض إلى مهمة متابعة
+                  </h3>
+                  <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400" dir="ltr">
+                    {taskModalDraft.submittalNumber} • REV {taskModalDraft.rev} • {taskModalDraft.status}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isCreatingQuickTask}
+                onClick={() => setTaskModalDraft(null)}
+                className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-white rounded-lg cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {quickTaskError && (
+              <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-bold">
+                {quickTaskError}
+              </div>
+            )}
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  عنوان المهمة
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={taskModalDraft.title}
+                  onChange={(e) =>
+                    setTaskModalDraft((prev) => (prev ? { ...prev, title: e.target.value } : prev))
+                  }
+                  className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white font-semibold"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    تعيين إلى
+                  </label>
+                  <select
+                    value={taskModalDraft.assignedToUserId}
+                    onChange={(e) =>
+                      setTaskModalDraft((prev) =>
+                        prev ? { ...prev, assignedToUserId: e.target.value } : prev
+                      )
+                    }
+                    className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
+                  >
+                    <option value="">غير محدد (عام للمشروع)</option>
+                    {users
+                      .filter((u) => u.status !== 'disabled')
+                      .map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.displayName}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    الموعد النهائي
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={taskModalDraft.deadline}
+                    onChange={(e) =>
+                      setTaskModalDraft((prev) =>
+                        prev ? { ...prev, deadline: e.target.value } : prev
+                      )
+                    }
+                    className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  تفاصيل المهمة
+                </label>
+                <textarea
+                  rows={3}
+                  value={taskModalDraft.description}
+                  onChange={(e) =>
+                    setTaskModalDraft((prev) =>
+                      prev ? { ...prev, description: e.target.value } : prev
+                    )
+                  }
+                  className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <button
+                type="button"
+                disabled={isCreatingQuickTask}
+                onClick={() => setTaskModalDraft(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
+              >
+                إلغاء
+              </button>
+              <button
+                type="submit"
+                disabled={isCreatingQuickTask}
+                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                {isCreatingQuickTask ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <ListPlus className="w-3.5 h-3.5" />
+                )}
+                <span>إنشاء مهمة المتابعة</span>
+              </button>
+            </div>
+          </form>
+        </div>
       )}
 
       {/* =========================================================================

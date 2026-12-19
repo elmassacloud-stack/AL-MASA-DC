@@ -760,12 +760,14 @@ function sanitizeArchiveFolderPath(rawFolderPath: string): string | null {
 
   const segments = trimmed.split('/');
   if (segments.length < 1 || segments.length > 10) return null;
+  const cleanedSegments: string[] = [];
   for (const seg of segments) {
     const cleanSeg = seg.trim();
     if (!cleanSeg || cleanSeg === '.' || cleanSeg === '..' || cleanSeg.length > 100) return null;
     if (/[\x00-\x1F\x7F<>:"|?*]/.test(cleanSeg)) return null;
+    cleanedSegments.push(cleanSeg.toUpperCase() === 'INGOMING' ? 'INCOMING' : cleanSeg);
   }
-  return segments.map((s) => s.trim()).join('/');
+  return cleanedSegments.join('/');
 }
 
 function sanitizeArchiveFileName(originalName: string): string | null {
@@ -1282,6 +1284,13 @@ async function handleStorageRequest(request: Request, env: WorkerEnv, url: URL):
       return jsonResponse({ error: 'مسار الفولدر أو اسم الملف غير صالح.' }, 400);
     }
 
+    const isIncomingFolder = built.folderPath
+      .split('/')
+      .some((seg) => seg.toUpperCase() === 'INCOMING');
+    if (isIncomingFolder && (extractExtension(built.fileName) !== 'pdf' || contentType !== 'application/pdf')) {
+      return jsonResponse({ error: 'فولدر INCOMING يقبل ملفات PDF فقط.' }, 400);
+    }
+
     try {
       const uploadUrl = await createR2PresignedPutUrl({
         creds,
@@ -1349,6 +1358,13 @@ async function handleStorageRequest(request: Request, env: WorkerEnv, url: URL):
     const built = buildProjectArchiveObjectKey(projectCode, folderPath, rawFileName);
     if (!built) {
       return jsonResponse({ error: 'مسار الفولدر أو اسم الملف غير صالح.' }, 400);
+    }
+
+    const isIncomingFolder = built.folderPath
+      .split('/')
+      .some((seg) => seg.toUpperCase() === 'INCOMING');
+    if (isIncomingFolder && (extractExtension(built.fileName) !== 'pdf' || contentType !== 'application/pdf')) {
+      return jsonResponse({ error: 'فولدر INCOMING يقبل ملفات PDF فقط.' }, 400);
     }
 
     const bodyBuffer = await request.arrayBuffer();
