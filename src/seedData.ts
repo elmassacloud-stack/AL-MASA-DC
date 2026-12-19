@@ -34,7 +34,7 @@ export const SEED_USERS: UserProfile[] = [
   {
     id: 'user-super-admin',
     email: 'elmassacloud@gmail.com',
-    displayName: 'مدير النظام العام (DC)',
+    displayName: 'مدير النظام العام (DC MANAGER)',
     jobTitle: 'المدير العام — إدارة مراقبة الوثائق',
     role: 'admin',
     allProjects: true,

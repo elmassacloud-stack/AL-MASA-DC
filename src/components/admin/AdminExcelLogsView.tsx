@@ -116,6 +116,7 @@ import {
   isIgnoredSystemFileName,
   matchLogRowToR2Files,
   matchSheetSummaryToR2Incoming,
+  normalizeCodeForMatching,
   RowR2MatchResult
 } from '../../utils/archiveLogMatcher';
 import { ArchiveFilePreviewModal } from './ArchiveFilePreviewModal';
@@ -5587,6 +5588,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                         <th className="px-3 py-2.5 whitespace-nowrap text-center">صفوف الشيت</th>
                         <th className="px-3 py-2.5 whitespace-nowrap">آخر كود</th>
                         <th className="px-3 py-2.5 whitespace-nowrap">الكود التالي</th>
+                        <th className="px-3 py-2.5 whitespace-nowrap min-w-[180px] max-w-[280px]">التوصيف</th>
                         <th className="px-3 py-2.5 whitespace-nowrap text-center">A</th>
                         <th className="px-3 py-2.5 whitespace-nowrap text-center">B</th>
                         <th className="px-3 py-2.5 whitespace-nowrap text-center">W</th>
@@ -5599,7 +5601,36 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                      {filteredOverviewSheets.map(({ sheet: s, matchedCount }) => (
+                      {filteredOverviewSheets.map(({ sheet: s, matchedCount }) => {
+                        const summaryArchiveMatch = isArchiveUnifiedMode
+                          ? matchSheetSummaryToR2Incoming(
+                              s.sheetName,
+                              s.lastCode,
+                              s.rows,
+                              indexedArchiveIncoming
+                            )
+                          : null;
+                        const targetNormalizedCode = normalizeCodeForMatching(s.lastCode || '').baseCompact;
+                        const summaryReferenceRow =
+                          summaryArchiveMatch?.referenceRow ||
+                          (targetNormalizedCode
+                            ? s.rows.find(
+                                (r) =>
+                                  normalizeCodeForMatching(
+                                    r.submittalNumber || r.lastCode || r.baseCode || ''
+                                  ).baseCompact === targetNormalizedCode
+                              )
+                            : undefined) ||
+                          s.rows[s.rows.length - 1];
+                        const summaryDescription =
+                          (summaryReferenceRow?.description || '').trim() ||
+                          [...s.rows]
+                            .reverse()
+                            .find((r) => (r.description || '').trim())
+                            ?.description?.trim() ||
+                          '';
+
+                        return (
                         <tr
                           key={`row-${s.sheetIndex}-${s.sheetName}`}
                           className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
@@ -5686,6 +5717,18 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                               <span className="text-slate-400">—</span>
                             )}
                           </td>
+                          <td className="px-3 py-2.5 min-w-[180px] max-w-[280px]">
+                            {summaryDescription ? (
+                              <div
+                                className="line-clamp-2 font-medium text-slate-700 dark:text-slate-200 leading-relaxed"
+                                title={summaryDescription}
+                              >
+                                {summaryDescription}
+                              </div>
+                            ) : (
+                              <span className="text-slate-400">—</span>
+                            )}
+                          </td>
                           <td className="px-3 py-2.5 font-mono tabular-nums text-center text-emerald-700 dark:text-emerald-400 font-semibold">
                             {s.hasStatusColumn ? s.statusCounts.A : '—'}
                           </td>
@@ -5708,21 +5751,13 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                             {s.latestSubmissionDate || '—'}
                           </td>
                           <td className="px-3 py-2.5 text-center whitespace-nowrap">
-                            {isArchiveUnifiedMode
-                              ? (() => {
-                                  const { match, referenceRow } = matchSheetSummaryToR2Incoming(
-                                    s.sheetName,
-                                    s.lastCode,
-                                    s.rows,
-                                    indexedArchiveIncoming
-                                  );
-                                  return renderUnifiedArchiveScanButton(
-                                    match,
-                                    referenceRow,
-                                    s.sheetName,
-                                    `summary-${s.sheetIndex}`
-                                  );
-                                })()
+                            {summaryArchiveMatch
+                              ? renderUnifiedArchiveScanButton(
+                                  summaryArchiveMatch.match,
+                                  summaryArchiveMatch.referenceRow,
+                                  s.sheetName,
+                                  `summary-${s.sheetIndex}`
+                                )
                               : (() => {
                                   const scanMeta = activeEntry.sheetScanFiles?.[String(s.sheetIndex)];
                                   const isUploadingThis = uploadingScanSheetIndex === s.sheetIndex;
@@ -5805,7 +5840,8 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                             </div>
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
