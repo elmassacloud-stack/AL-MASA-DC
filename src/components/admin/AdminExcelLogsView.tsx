@@ -60,7 +60,10 @@ import {
   isR2UploadAbortedError,
   uploadBlobToR2,
   fetchR2FileBlob,
-  deleteR2Object
+  deleteR2Object,
+  listProjectArchiveFiles,
+  uploadProjectArchiveFile,
+  ProjectArchiveFileItem
 } from '../../services/r2Storage';
 import { UploadProgressCard } from '../common/UploadProgressCard';
 import { GlassKpiStage, GlassKpiCard } from '../common/GlassKpiCards';
@@ -100,7 +103,22 @@ import {
   deleteStoredExcelFile,
   clearAllStoredExcelFiles
 } from '../../utils/excelLogsStorage';
-import { getAccessibleProjects, canAccessProject, canUserEdit } from '../../utils/accessControl';
+import {
+  getAccessibleProjects,
+  canAccessProject,
+  canUserEdit,
+  canAccessProjectArchive,
+  resolveArchiveProjectCode
+} from '../../utils/accessControl';
+import {
+  buildLinkedPdfFileName,
+  indexArchiveFilesForLogMatching,
+  isIgnoredSystemFileName,
+  matchLogRowToR2Files,
+  matchSheetSummaryToR2Incoming,
+  RowR2MatchResult
+} from '../../utils/archiveLogMatcher';
+import { ArchiveFilePreviewModal } from './ArchiveFilePreviewModal';
 import {
   generateExcelLogsAllProjectsPdfBlob,
   generateExcelLogsWorkbookPdfBlob,
@@ -517,6 +535,18 @@ export const AdminExcelLogsView: React.FC<Props> = ({
     meta: SheetScanFileMeta;
   } | null>(null);
   const [scanPreviewBlobUrl, setScanPreviewBlobUrl] = useState<string | null>(null);
+
+  // Unified Project Archive INCOMING matching & preview state (pilot project "تجربة" / Admin only)
+  const [archiveFiles, setArchiveFiles] = useState<ProjectArchiveFileItem[]>([]);
+  const [archivePreviewFile, setArchivePreviewFile] = useState<ProjectArchiveFileItem | null>(null);
+  const [uploadingArchiveScanKey, setUploadingArchiveScanKey] = useState<string | null>(null);
+  const pendingArchiveScanRef = useRef<{
+    row: ExtractedLogRow;
+    sheetName: string;
+    targetFolder: string;
+    uploadKey: string;
+  } | null>(null);
+  const archiveScanInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     return () => {
@@ -1641,6 +1671,168 @@ export const AdminExcelLogsView: React.FC<Props> = ({
     const found = projectUploadedFiles.find((f) => f.id === activeFileId);
     return found || projectUploadedFiles[0] || null;
   }, [selectedProjectTab, projectUploadedFiles, activeFileId]);
+
+  const activeArchiveProject = useMemo(
+    () => (activeEntry ? projects.find((p) => p.id === activeEntry.projectId) || null : null),
+    [activeEntry, projects]
+  );
+
+  const isArchiveUnifiedMode = useMemo(
+    () => canAccessProjectArchive(currentUser, activeArchiveProject),
+    [currentUser, activeArchiveProject]
+  );
+
+  const archiveProjectCode = useMemo(
+    () =>
+      activeArchiveProject && isArchiveUnifiedMode
+        ? resolveArchiveProjectCode(activeArchiveProject)
+        : '',
+    [activeArchiveProject, isArchiveUnifiedMode]
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!isArchiveUnifiedMode || !archiveProjectCode) {
+      setArchiveFiles([]);
+      return;
+    }
+    const loadArchive = async () => {
+      try {
+        const res = await listProjectArchiveFiles(archiveProjectCode);
+        if (cancelled) return;
+        const sanitized = (res.files || []).filter(
+          (item) => item && item.fileName && !isIgnoredSystemFileName(item.fileName)
+        );
+        setArchiveFiles(sanitized);
+      } catch {
+        if (!cancelled) setArchiveFiles([]);
+      }
+    };
+    void loadArchive();
+    return () => {
+      cancelled = true;
+    };
+  }, [isArchiveUnifiedMode, archiveProjectCode]);
+
+  const indexedArchiveIncoming = useMemo(
+    () => (isArchiveUnifiedMode ? indexArchiveFilesForLogMatching(archiveFiles) : []),
+    [isArchiveUnifiedMode, archiveFiles]
+  );
+
+  const triggerArchiveIncomingScanUpload = (
+    row: ExtractedLogRow,
+    sheetName: string,
+    targetFolder: string,
+    uploadKey: string
+  ) => {
+    if (!canEdit || !isArchiveUnifiedMode || !archiveProjectCode) return;
+    pendingArchiveScanRef.current = { row, sheetName, targetFolder, uploadKey };
+    if (archiveScanInputRef.current) {
+      archiveScanInputRef.current.value = '';
+      archiveScanInputRef.current.click();
+    }
+  };
+
+  const handleArchiveScanFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    const target = pendingArchiveScanRef.current;
+    pendingArchiveScanRef.current = null;
+    if (!file || !target || !canEdit || !isArchiveUnifiedMode || !archiveProjectCode) return;
+
+    const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    if (!isPdf) {
+      setUploadError('يرجى اختيار ملف PDF صالح لملف الـ SCAN.');
+      return;
+    }
+    if (file.size > MAX_PDF_FILE_SIZE_BYTES) {
+      setUploadError(
+        `حجم ملف الـ SCAN يتجاوز الحد المسموح (${Math.round(MAX_PDF_FILE_SIZE_BYTES / (1024 * 1024))} ميجابايت).`
+      );
+      return;
+    }
+
+    const linkedName = buildLinkedPdfFileName(file.name, target.row);
+    const linkedFile =
+      linkedName !== file.name
+        ? new File([file], linkedName, { type: 'application/pdf' })
+        : file;
+
+    setUploadError(null);
+    setUploadingArchiveScanKey(target.uploadKey);
+    try {
+      const uploadedItem = await uploadProjectArchiveFile({
+        projectCode: archiveProjectCode,
+        folderPath: target.targetFolder,
+        file: linkedFile
+      });
+      setArchiveFiles((prev) => [
+        uploadedItem,
+        ...prev.filter((item) => item.key !== uploadedItem.key)
+      ]);
+      showToast(`تم رفع ملف SCAN وربطه داخل ${target.targetFolder} بنجاح.`);
+    } catch (err) {
+      setUploadError(
+        formatFirestoreError(err, 'تعذر رفع ملف الـ SCAN إلى أرشيف المشروع (INCOMING).')
+      );
+    } finally {
+      setUploadingArchiveScanKey(null);
+    }
+  };
+
+  const renderUnifiedArchiveScanButton = (
+    match: RowR2MatchResult,
+    referenceRow: ExtractedLogRow,
+    sheetName: string,
+    uploadKey: string
+  ) => {
+    if (uploadingArchiveScanKey === uploadKey) {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-bold">
+          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          <span>جاري الرفع...</span>
+        </span>
+      );
+    }
+    if (match.inFile) {
+      return (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setArchivePreviewFile(match.inFile!);
+          }}
+          className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-xs cursor-pointer transition-colors"
+          title={`معاينة PDF (INCOMING): ${match.inFile.fileName}`}
+        >
+          <Eye className="w-3.5 h-3.5" />
+          <span>SCAN</span>
+        </button>
+      );
+    }
+    if (canEdit) {
+      return (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            triggerArchiveIncomingScanUpload(
+              referenceRow,
+              sheetName,
+              match.inTargetFolder,
+              uploadKey
+            );
+          }}
+          title={`رفع PDF وربطه داخل ${match.inTargetFolder}`}
+          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-blue-50 dark:bg-slate-800 dark:hover:bg-blue-950/60 text-slate-600 hover:text-blue-700 dark:text-slate-300 dark:hover:text-blue-300 border border-dashed border-slate-300 dark:border-slate-600 text-xs font-bold cursor-pointer transition-colors"
+        >
+          <Upload className="w-3 h-3 shrink-0" />
+          <span>إضافة SCAN</span>
+        </button>
+      );
+    }
+    return <span className="text-slate-400">—</span>;
+  };
 
   // Unfiltered analysis used to discover all available years/dates across the workbook
   const unfilteredWorkbookAnalysis = useMemo(() => {
@@ -5516,53 +5708,68 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                             {s.latestSubmissionDate || '—'}
                           </td>
                           <td className="px-3 py-2.5 text-center whitespace-nowrap">
-                            {(() => {
-                              const scanMeta = activeEntry.sheetScanFiles?.[String(s.sheetIndex)];
-                              const isUploadingThis = uploadingScanSheetIndex === s.sheetIndex;
-                              const isLoadingThis = loadingScanSheetIndex === s.sheetIndex;
-                              if (isUploadingThis) {
-                                return (
-                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold">
-                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                    <span>جاري الرفع...</span>
-                                  </span>
-                                );
-                              }
-                              if (scanMeta) {
-                                return (
-                                  <button
-                                    type="button"
-                                    disabled={isLoadingThis}
-                                    onClick={() =>
-                                      void handleOpenScanPdfPreview(s.sheetIndex, s.sheetName, scanMeta)
-                                    }
-                                    title={`فتح ملف SCAN: ${scanMeta.fileName}`}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200/80 dark:border-rose-800/70 font-bold cursor-pointer transition-colors disabled:opacity-60"
-                                  >
-                                    {isLoadingThis ? (
-                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                    ) : (
-                                      <FileText className="w-3.5 h-3.5 shrink-0" />
-                                    )}
-                                    <span>SCAN</span>
-                                  </button>
-                                );
-                              }
-                              if (canEdit) {
-                                return (
-                                  <button
-                                    type="button"
-                                    onClick={() => triggerScanPdfUpload(s.sheetIndex, s.sheetName)}
-                                    title={`إضافة ملف SCAN PDF للورقة «${s.sheetName}»`}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-blue-50 dark:bg-slate-800 dark:hover:bg-blue-950/60 text-slate-600 hover:text-blue-700 dark:text-slate-300 dark:hover:text-blue-300 border border-dashed border-slate-300 dark:border-slate-600 font-bold cursor-pointer transition-colors"
-                                  >
-                                    <Upload className="w-3 h-3 shrink-0" />
-                                    <span>إضافة SCAN</span>
-                                  </button>
-                                );
-                              }
-                              return <span className="text-slate-400">—</span>;
-                            })()}
+                            {isArchiveUnifiedMode
+                              ? (() => {
+                                  const { match, referenceRow } = matchSheetSummaryToR2Incoming(
+                                    s.sheetName,
+                                    s.lastCode,
+                                    s.rows,
+                                    indexedArchiveIncoming
+                                  );
+                                  return renderUnifiedArchiveScanButton(
+                                    match,
+                                    referenceRow,
+                                    s.sheetName,
+                                    `summary-${s.sheetIndex}`
+                                  );
+                                })()
+                              : (() => {
+                                  const scanMeta = activeEntry.sheetScanFiles?.[String(s.sheetIndex)];
+                                  const isUploadingThis = uploadingScanSheetIndex === s.sheetIndex;
+                                  const isLoadingThis = loadingScanSheetIndex === s.sheetIndex;
+                                  if (isUploadingThis) {
+                                    return (
+                                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold">
+                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                        <span>جاري الرفع...</span>
+                                      </span>
+                                    );
+                                  }
+                                  if (scanMeta) {
+                                    return (
+                                      <button
+                                        type="button"
+                                        disabled={isLoadingThis}
+                                        onClick={() =>
+                                          void handleOpenScanPdfPreview(s.sheetIndex, s.sheetName, scanMeta)
+                                        }
+                                        title={`فتح ملف SCAN: ${scanMeta.fileName}`}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200/80 dark:border-rose-800/70 font-bold cursor-pointer transition-colors disabled:opacity-60"
+                                      >
+                                        {isLoadingThis ? (
+                                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                        ) : (
+                                          <FileText className="w-3.5 h-3.5 shrink-0" />
+                                        )}
+                                        <span>SCAN</span>
+                                      </button>
+                                    );
+                                  }
+                                  if (canEdit) {
+                                    return (
+                                      <button
+                                        type="button"
+                                        onClick={() => triggerScanPdfUpload(s.sheetIndex, s.sheetName)}
+                                        title={`إضافة ملف SCAN PDF للورقة «${s.sheetName}»`}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-blue-50 dark:bg-slate-800 dark:hover:bg-blue-950/60 text-slate-600 hover:text-blue-700 dark:text-slate-300 dark:hover:text-blue-300 border border-dashed border-slate-300 dark:border-slate-600 font-bold cursor-pointer transition-colors"
+                                      >
+                                        <Upload className="w-3 h-3 shrink-0" />
+                                        <span>إضافة SCAN</span>
+                                      </button>
+                                    );
+                                  }
+                                  return <span className="text-slate-400">—</span>;
+                                })()}
                           </td>
                           <td className="px-3 py-2.5 text-center whitespace-nowrap">
                             <div className="inline-flex items-center gap-1.5">
@@ -5627,6 +5834,9 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                             <th className="px-3 py-2.5 whitespace-nowrap">الموقف</th>
                             <th className="px-3 py-2.5 whitespace-nowrap">تاريخ التقديم</th>
                             <th className="px-3 py-2.5 whitespace-nowrap">تاريخ الرد</th>
+                            {isArchiveUnifiedMode && (
+                              <th className="px-3 py-2.5 whitespace-nowrap text-center">SCAN</th>
+                            )}
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -5682,6 +5892,16 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                                 <td className="px-3 py-2.5 font-mono tabular-nums text-slate-600 dark:text-slate-400 whitespace-nowrap">
                                   {row.replyDate || '—'}
                                 </td>
+                                {isArchiveUnifiedMode && (
+                                  <td className="px-3 py-2.5 text-center whitespace-nowrap">
+                                    {renderUnifiedArchiveScanButton(
+                                      matchLogRowToR2Files(row, sheetName, indexedArchiveIncoming),
+                                      row,
+                                      sheetName,
+                                      `ov-match-${sheetIndex}-${row.rowIndex}`
+                                    )}
+                                  </td>
+                                )}
                               </tr>
                             ))}
                         </tbody>
@@ -6461,6 +6681,9 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                                 {h}
                               </th>
                             ))}
+                            {isArchiveUnifiedMode && (
+                              <th className="px-3 py-2.5 whitespace-nowrap text-center">SCAN</th>
+                            )}
                             <th className="px-3 py-2.5 whitespace-nowrap text-center">تفاصيل</th>
                           </tr>
                         </thead>
@@ -6482,6 +6705,20 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                                   {row.rawCells[h] || '—'}
                                 </td>
                               ))}
+                              {isArchiveUnifiedMode && (
+                                <td className="px-3 py-2.5 text-center whitespace-nowrap">
+                                  {renderUnifiedArchiveScanButton(
+                                    matchLogRowToR2Files(
+                                      row,
+                                      activeSheetAnalytics.sheetName,
+                                      indexedArchiveIncoming
+                                    ),
+                                    row,
+                                    activeSheetAnalytics.sheetName,
+                                    `custom-${activeSheetAnalytics.sheetIndex}-${row.rowIndex}`
+                                  )}
+                                </td>
+                              )}
                               <td className="px-3 py-2.5 text-center whitespace-nowrap">
                                 <button
                                   type="button"
@@ -6525,6 +6762,9 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                             )}
                             {tableColFlags.replyDate && (
                               <th className="px-3 py-2.5 whitespace-nowrap">تاريخ الرد</th>
+                            )}
+                            {isArchiveUnifiedMode && (
+                              <th className="px-3 py-2.5 whitespace-nowrap text-center">SCAN</th>
                             )}
                             <th className="px-3 py-2.5 whitespace-nowrap text-center">تفاصيل</th>
                           </tr>
@@ -6618,6 +6858,20 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                                 {tableColFlags.replyDate && (
                                   <td className="px-3 py-2.5 font-mono tabular-nums text-slate-600 dark:text-slate-300 whitespace-nowrap">
                                     {row.replyDate || '—'}
+                                  </td>
+                                )}
+                                {isArchiveUnifiedMode && (
+                                  <td className="px-3 py-2.5 text-center whitespace-nowrap">
+                                    {renderUnifiedArchiveScanButton(
+                                      matchLogRowToR2Files(
+                                        row,
+                                        activeSheetAnalytics.sheetName,
+                                        indexedArchiveIncoming
+                                      ),
+                                      row,
+                                      activeSheetAnalytics.sheetName,
+                                      `detail-${activeSheetAnalytics.sheetIndex}-${row.rowIndex}`
+                                    )}
                                   </td>
                                 )}
                                 <td className="px-3 py-2.5 text-center whitespace-nowrap">
@@ -7056,6 +7310,21 @@ export const AdminExcelLogsView: React.FC<Props> = ({
           </div>
         </div>
       )}
+      {/* Hidden PDF File Input for unified archive INCOMING SCAN upload */}
+      <input
+        ref={archiveScanInputRef}
+        type="file"
+        accept="application/pdf,.pdf"
+        onChange={(e) => void handleArchiveScanFileSelected(e)}
+        className="hidden"
+      />
+
+      {/* Shared Project Archive PDF Preview Modal (same modal as IN button in أرشيف المشروع) */}
+      <ArchiveFilePreviewModal
+        file={archivePreviewFile}
+        onClose={() => setArchivePreviewFile(null)}
+        onDownloadError={(msg) => setUploadError(msg)}
+      />
     </div>
   );
 };

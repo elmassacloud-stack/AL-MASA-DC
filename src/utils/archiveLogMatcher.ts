@@ -347,6 +347,53 @@ export function matchLogRowToR2Files(
 }
 
 /**
+ * Shared helper for matching a sheet summary row (using its latest code / latest row)
+ * to its best `INCOMING` PDF on Cloudflare R2 using the exact same matching & normalization
+ * logic as `matchLogRowToR2Files` in "أرشيف المشروع".
+ */
+export function matchSheetSummaryToR2Incoming(
+  sheetName: string,
+  lastCode: string,
+  rows: ExtractedLogRow[],
+  indexedFiles: IndexedArchivePdf[]
+): { match: RowR2MatchResult; referenceRow: ExtractedLogRow } {
+  const cleanLastCode = (lastCode || '').trim();
+  const normalizedTarget = normalizeCodeForMatching(cleanLastCode).baseCompact;
+
+  const matchedRow =
+    (cleanLastCode &&
+      rows.find(
+        (r) =>
+          normalizeCodeForMatching(r.submittalNumber || r.lastCode || r.baseCode || '')
+            .baseCompact === normalizedTarget
+      )) ||
+    rows[rows.length - 1] || {
+      rowIndex: 0,
+      submittalNumber: cleanLastCode,
+      lastCode: cleanLastCode,
+      baseCode: cleanLastCode,
+      revNumber: 0,
+      isLatestRevision: true,
+      revisionHistoryCount: 1,
+      docType: 'OTHER' as const,
+      docTypeRaw: '',
+      description: '',
+      discipline: '',
+      rev: '00',
+      statusCode: 'OTHER' as const,
+      statusRaw: '',
+      submissionDate: '',
+      replyDate: '',
+      location: '',
+      remarks: '',
+      rawCells: {}
+    };
+
+  const match = matchLogRowToR2Files(matchedRow, sheetName, indexedFiles);
+  return { match, referenceRow: matchedRow };
+}
+
+/**
  * Builds a clean PDF filename automatically linked to the row's code when uploading from the Smart Log Table.
  * If the selected filename already contains the row's normalized code, keeps its cleaned name;
  * otherwise prefixes/names it as `{CODE}-{REV}.pdf` (e.g. `IR_ARCH_0001-00.pdf` or `SD_STR_0009-00.pdf`).

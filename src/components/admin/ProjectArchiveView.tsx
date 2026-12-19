@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import * as XLSX from 'xlsx';
 import {
   AlertCircle,
   CheckCircle2,
@@ -43,6 +42,7 @@ import {
 import { formatFileSize } from '../../utils/pdfUtils';
 import { UploadProgressCard } from '../common/UploadProgressCard';
 import { ProjectArchiveSmartLogTable } from './ProjectArchiveSmartLogTable';
+import { ArchiveFilePreviewModal } from './ArchiveFilePreviewModal';
 
 interface ProjectArchiveViewProps {
   currentUser: UserProfile;
@@ -61,21 +61,6 @@ export interface ParsedArchiveMeta {
   discipline?: string;
   serial?: string;
   rev?: string;
-}
-
-interface ExcelPreviewSheet {
-  name: string;
-  rows: string[][];
-}
-
-interface PreviewState {
-  file: ProjectArchiveFileItem;
-  loading: boolean;
-  error?: string;
-  kind: 'pdf' | 'image' | 'excel' | 'unsupported';
-  objectUrl?: string;
-  excelSheets?: ExcelPreviewSheet[];
-  activeSheetIndex?: number;
 }
 
 interface ActiveUploadState {
@@ -352,7 +337,7 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
 
   // Preview Modal state
-  const [previewState, setPreviewState] = useState<PreviewState | null>(null);
+  const [previewFile, setPreviewFile] = useState<ProjectArchiveFileItem | null>(null);
 
   const showNotice = useCallback(
     (type: 'success' | 'error' | 'info', message: string) => {
@@ -400,16 +385,6 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
   useEffect(() => {
     void fetchArchiveFiles('initial');
   }, [fetchArchiveFiles]);
-
-  // Cleanup any active preview Object URL on unmount or replacement
-  useEffect(() => {
-    const currentUrl = previewState?.objectUrl;
-    return () => {
-      if (currentUrl) {
-        URL.revokeObjectURL(currentUrl);
-      }
-    };
-  }, [previewState?.objectUrl]);
 
   // Abort in-flight upload on unmount
   useEffect(() => {
@@ -732,96 +707,12 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
     }
   };
 
-  const handleOpenPreview = async (item: ProjectArchiveFileItem) => {
-    const ext = getFileExtension(item.fileName);
-    const kind: PreviewState['kind'] =
-      ext === 'pdf'
-        ? 'pdf'
-        : ['jpg', 'jpeg', 'png', 'webp', 'gif'].includes(ext)
-          ? 'image'
-          : ['xlsx', 'xls', 'xlsm', 'csv'].includes(ext)
-            ? 'excel'
-            : 'unsupported';
-
-    if (kind === 'unsupported') {
-      setPreviewState({
-        file: item,
-        loading: false,
-        kind: 'unsupported'
-      });
-      return;
-    }
-
-    setPreviewState({
-      file: item,
-      loading: true,
-      kind
-    });
-
-    try {
-      const fallbackMime =
-        kind === 'pdf'
-          ? 'application/pdf'
-          : kind === 'image'
-            ? `image/${ext === 'jpg' ? 'jpeg' : ext}`
-            : 'application/octet-stream';
-
-      const blob = await fetchR2FileBlob(item.key, {
-        fileName: item.fileName,
-        fallbackMimeType: fallbackMime
-      });
-
-      if (kind === 'excel') {
-        const buffer = await blob.arrayBuffer();
-        const workbook = XLSX.read(buffer, { type: 'array' });
-        const sheets: ExcelPreviewSheet[] = workbook.SheetNames.slice(0, 12).map((sheetName) => {
-          const sheet = workbook.Sheets[sheetName];
-          const rawRows = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
-            header: 1,
-            defval: '',
-            blankrows: false
-          });
-          const rows = rawRows.slice(0, 150).map((r) =>
-            (Array.isArray(r) ? r : []).slice(0, 20).map((cell) =>
-              cell === null || cell === undefined ? '' : String(cell)
-            )
-          );
-          return { name: sheetName, rows };
-        });
-
-        setPreviewState({
-          file: item,
-          loading: false,
-          kind: 'excel',
-          excelSheets: sheets,
-          activeSheetIndex: 0
-        });
-        return;
-      }
-
-      const objectUrl = URL.createObjectURL(blob);
-      setPreviewState({
-        file: item,
-        loading: false,
-        kind,
-        objectUrl
-      });
-    } catch (err) {
-      const msg =
-        err instanceof Error && err.message
-          ? err.message
-          : 'تعذر معاينة هذا الملف حالياً.';
-      setPreviewState({
-        file: item,
-        loading: false,
-        kind,
-        error: msg
-      });
-    }
+  const handleOpenPreview = (item: ProjectArchiveFileItem) => {
+    setPreviewFile(item);
   };
 
   const handleClosePreview = () => {
-    setPreviewState(null);
+    setPreviewFile(null);
   };
 
   const handleConfirmMoveToRecycleBin = async () => {
@@ -836,8 +727,8 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
       }
       setFiles((prev) => prev.filter((item) => item.key !== target.key));
       setDeleteTarget(null);
-      if (previewState?.file.key === target.key) {
-        setPreviewState(null);
+      if (previewFile?.key === target.key) {
+        setPreviewFile(null);
       }
       showNotice('success', `تم نقل "${target.fileName}" إلى سلة المهملات بنجاح.`);
     } catch {
@@ -947,8 +838,6 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
       </div>
     );
   }
-
-  const parsedPreviewMeta = previewState ? parseArchiveFileName(previewState.file.fileName) : null;
 
   return (
     <div className="space-y-4">
@@ -1729,209 +1618,12 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
       </div>
       )}
 
-      {/* Quick Preview Modal */}
-      {previewState && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
-          onClick={handleClosePreview}
-        >
-          <div
-            className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Modal Header */}
-            <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3
-                    className="font-mono text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white truncate"
-                    dir="ltr"
-                  >
-                    {previewState.file.fileName}
-                  </h3>
-                  {parsedPreviewMeta?.matched && (
-                    <div className="inline-flex items-center gap-1">
-                      {parsedPreviewMeta.type && (
-                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold font-mono bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-                          {parsedPreviewMeta.type}
-                        </span>
-                      )}
-                      {parsedPreviewMeta.discipline && (
-                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold font-mono bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
-                          {parsedPreviewMeta.discipline}
-                        </span>
-                      )}
-                      {parsedPreviewMeta.serial && (
-                        <span
-                          className="px-2 py-0.5 rounded-md text-[10px] font-bold font-mono bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
-                          dir="ltr"
-                        >
-                          #{parsedPreviewMeta.serial}
-                        </span>
-                      )}
-                      {parsedPreviewMeta.rev && (
-                        <span
-                          className="px-2 py-0.5 rounded-md text-[10px] font-bold font-mono bg-violet-50 dark:bg-violet-950 text-violet-700 dark:text-violet-300"
-                          dir="ltr"
-                        >
-                          Rev {parsedPreviewMeta.rev}
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
-                <p
-                  className="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-0.5 truncate"
-                  dir="ltr"
-                >
-                  {previewState.file.folderPath} • {formatFileSize(previewState.file.size)}
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => void handleDownloadFile(previewState.file)}
-                  className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>تحميل</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleClosePreview}
-                  aria-label="إغلاق المعاينة"
-                  className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            {/* Modal Body */}
-            <div className="flex-1 overflow-auto bg-slate-50 dark:bg-slate-950 min-h-[380px] flex flex-col">
-              {previewState.loading ? (
-                <div className="flex-1 flex flex-col items-center justify-center gap-3 p-10 text-slate-500 dark:text-slate-400">
-                  <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
-                  <p className="text-xs sm:text-sm font-bold">جاري تحميل المعاينة من Cloudflare R2...</p>
-                </div>
-              ) : previewState.error ? (
-                <div className="flex-1 flex flex-col items-center justify-center gap-3 p-10 text-center">
-                  <AlertCircle className="w-9 h-9 text-rose-500" />
-                  <p className="text-sm font-bold text-slate-800 dark:text-slate-100">
-                    {previewState.error}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => void handleDownloadFile(previewState.file)}
-                    className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
-                  >
-                    <Download className="w-4 h-4" />
-                    <span>تحميل الملف بدلاً من المعاينة</span>
-                  </button>
-                </div>
-              ) : previewState.kind === 'pdf' && previewState.objectUrl ? (
-                <iframe
-                  src={previewState.objectUrl}
-                  title={previewState.file.fileName}
-                  className="w-full h-[75vh] border-0 bg-white"
-                />
-              ) : previewState.kind === 'image' && previewState.objectUrl ? (
-                <div className="flex-1 flex items-center justify-center p-4">
-                  <img
-                    src={previewState.objectUrl}
-                    alt={previewState.file.fileName}
-                    className="max-w-full max-h-[74vh] object-contain rounded-xl shadow-md"
-                  />
-                </div>
-              ) : previewState.kind === 'excel' && previewState.excelSheets ? (
-                <div className="flex-1 flex flex-col overflow-hidden">
-                  {previewState.excelSheets.length > 1 && (
-                    <div className="px-4 py-2 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-wrap gap-1.5">
-                      {previewState.excelSheets.map((sheet, idx) => (
-                        <button
-                          key={sheet.name}
-                          type="button"
-                          onClick={() =>
-                            setPreviewState((prev) =>
-                              prev ? { ...prev, activeSheetIndex: idx } : prev
-                            )
-                          }
-                          className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
-                            (previewState.activeSheetIndex || 0) === idx
-                              ? 'bg-emerald-600 text-white'
-                              : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-                          }`}
-                        >
-                          {sheet.name}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  <div className="flex-1 overflow-auto p-4">
-                    {(() => {
-                      const activeSheet =
-                        previewState.excelSheets[previewState.activeSheetIndex || 0];
-                      if (!activeSheet || activeSheet.rows.length === 0) {
-                        return (
-                          <p className="text-center text-xs text-slate-500 py-8">
-                            هذه الورقة فارغة.
-                          </p>
-                        );
-                      }
-                      return (
-                        <table className="w-full text-xs border-collapse bg-white dark:bg-slate-900 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700">
-                          <tbody>
-                            {activeSheet.rows.map((row, rIdx) => (
-                              <tr
-                                key={rIdx}
-                                className={
-                                  rIdx === 0
-                                    ? 'bg-slate-100 dark:bg-slate-800 font-bold text-slate-900 dark:text-slate-100'
-                                    : 'border-t border-slate-100 dark:border-slate-800 text-slate-700 dark:text-slate-300'
-                                }
-                              >
-                                {row.map((cell, cIdx) => (
-                                  <td
-                                    key={cIdx}
-                                    className="px-2.5 py-2 border-l border-slate-100 dark:border-slate-800 max-w-[240px] truncate"
-                                  >
-                                    {cell}
-                                  </td>
-                                ))}
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      );
-                    })()}
-                  </div>
-                </div>
-              ) : (
-                <div className="flex-1 flex flex-col items-center justify-center gap-3 p-10 text-center">
-                  <FileCode2 className="w-11 h-11 text-blue-500" />
-                  <div className="space-y-1 max-w-md">
-                    <p className="text-sm font-extrabold text-slate-800 dark:text-slate-100">
-                      المعاينة المباشرة غير مدعومة لهذا النوع من الملفات داخل المتصفح
-                    </p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      يمكنك تحميل الملف مباشرة على جهازك لفتحه بالبرنامج المخصص (مثل AutoCAD أو Word أو برامج الضغط).
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void handleDownloadFile(previewState.file)}
-                    className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
-                  >
-                    <Download className="w-4 h-4" />
-                    <span>تحميل الملف الآن</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Shared Quick Preview Modal */}
+      <ArchiveFilePreviewModal
+        file={previewFile}
+        onClose={handleClosePreview}
+        onDownloadError={(msg) => showNotice('error', msg)}
+      />
 
       {/* Move to Recycle Bin Confirmation Modal */}
       {deleteTarget && (
