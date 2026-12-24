@@ -58,20 +58,6 @@ export interface ExcelLogsDomainContext {
   notify: () => void;
 }
 
-export function isExcelLogLoadingPausedForProject(info: {
-  projectId?: string | null;
-  projectName?: string | null;
-  projectCode?: string | null;
-}): boolean {
-  const combined = `${info.projectId || ''} ${info.projectName || ''} ${info.projectCode || ''}`.toLowerCase();
-  return (
-    combined.includes('رافيل') ||
-    combined.includes('راڤيل') ||
-    combined.includes('ravel') ||
-    combined.includes('ravil')
-  );
-}
-
 function canUserWriteExcelLogForProject(
   activeUser: UserProfile | null,
   projectId: string
@@ -192,15 +178,6 @@ export async function uploadSharedExcelLog(
   },
   ctx: ExcelLogsDomainContext
 ): Promise<SharedExcelLogFile> {
-  if (
-    isExcelLogLoadingPausedForProject({
-      projectId: payload.projectId,
-      projectName: payload.projectName
-    })
-  ) {
-    throw new Error('تم إيقاف تحميل ورفع شيت اللوج لموقع رافيل.');
-  }
-
   assertFirestoreWriteAvailable();
 
   const firebaseUser = auth.currentUser;
@@ -343,15 +320,6 @@ export async function uploadSharedExcelLog(
 }
 
 export async function fetchSharedExcelLogBuffer(log: SharedExcelLogFile): Promise<ArrayBuffer> {
-  if (
-    isExcelLogLoadingPausedForProject({
-      projectId: log.projectId,
-      projectName: log.projectName
-    })
-  ) {
-    throw new Error('تم إيقاف تحميل شيت اللوج لموقع رافيل.');
-  }
-
   const cacheKey = `excellog-${log.id}-${log.updatedAt || log.createdAt}`;
   const persistedBlob = await getCachedAttachmentBlob(cacheKey);
   if (persistedBlob) {
