@@ -1,29 +1,166 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+@theme {
+  --font-sans: 'Inter', 'Alexandria', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'Inter', 'Alexandria', sans-serif;
+}
+
 @layer base {
   :root {
-    --font-cairo: 'Cairo', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --font-cairo: 'Inter', 'Alexandria', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    --font-mono: 'Inter', 'Alexandria', sans-serif;
+
+    /* Light Mode Chart Tokens */
+    --chart-grid: rgba(148, 163, 184, 0.25);
+    --chart-tick: #64748b;
+    --chart-cursor: rgba(148, 163, 184, 0.12);
+    --chart-completed: #10b981;
+    --chart-in-progress: #3b82f6;
+    --chart-mid: #2563eb;
+    --chart-pending: #f59e0b;
+    --chart-overdue: #f43f5e;
+    --chart-hold: #7c3aed;
+    --chart-track: #e2e8f0;
+  }
+
+  /* ==========================================================================
+     TRUE-DARK GRAPHITE & AMBER PALETTE (Dark Mode Only — Zero Blue Tint)
+     ========================================================================== */
+  .dark {
+    --color-slate-950: #08090c;
+    --color-slate-900: #121212;
+    --color-slate-800: #1a1a1a;
+    --color-slate-700: #262626;
+    --color-slate-600: #52525b;
+    --color-slate-500: #71717a;
+    --color-slate-400: #a1a1aa;
+    --color-slate-300: #d4d4d8;
+    --color-slate-200: #e4e4e7;
+    --color-slate-100: #f4f4f5;
+    --color-slate-50: #fafafa;
+
+    --color-blue-950: #1f190c !important;
+    --color-blue-900: #2e240e !important;
+    --color-blue-800: #4a3812 !important;
+    --color-blue-700: #d97706 !important;
+    --color-blue-600: #f59e0b !important;
+    --color-blue-500: #f59e0b !important;
+    --color-blue-400: #f59e0b !important;
+    --color-blue-300: #fbbf24 !important;
+
+    /* Dark Mode Chart Tokens */
+    --chart-grid: #1f1f1f;
+    --chart-tick: #a1a1aa;
+    --chart-cursor: rgba(245, 158, 11, 0.08);
+    --chart-completed: #34d399;
+    --chart-in-progress: #f59e0b;
+    --chart-mid: #f59e0b;
+    --chart-pending: #fbbf24;
+    --chart-overdue: #f87171;
+    --chart-hold: #a1a1aa;
+    --chart-track: #262626;
   }
 
   html,
   body {
     overflow-x: clip;
     overscroll-behavior-y: contain;
+    font-family: 'Inter', 'Alexandria', sans-serif;
   }
 
   body {
-    font-family: var(--font-cairo);
+    font-family: 'Inter', 'Alexandria', sans-serif;
     -webkit-tap-highlight-color: transparent;
   }
 
-  /* Submittal codes and technical reference strings */
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6,
+  button,
+  input,
+  select,
+  textarea {
+    font-family: 'Inter', 'Alexandria', sans-serif;
+  }
+
+  /* Submittal codes, technical reference strings, badges, dates, and numeric tabular readouts */
   .font-submittal {
-    font-family: var(--font-mono);
+    font-family: 'Inter', sans-serif;
+    font-variant-numeric: tabular-nums;
     direction: ltr;
     unicode-bidi: isolate;
   }
+
+  .font-mono {
+    font-family: 'Inter', 'Alexandria', sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tabular-nums {
+    font-family: 'Inter', 'Alexandria', sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Prevent RTL reversal on explicit LTR engineering codes, badges, and numeric readouts */
+  [dir='ltr'] {
+    direction: ltr;
+    unicode-bidi: isolate;
+  }
+}
+
+/* Recharts numeric/label axis ticks use Inter for numbers/English and Alexandria for Arabic */
+.recharts-cartesian-axis-tick-value {
+  font-family: 'Inter', 'Alexandria', sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Dark Mode crisp #262626 borders and high-contrast solid amber buttons */
+.dark .border-slate-800,
+.dark .dark\:border-slate-800 {
+  border-color: #262626;
+}
+
+.dark .divide-slate-800 > :not(:last-child),
+.dark .dark\:divide-slate-800 > :not(:last-child) {
+  border-color: #262626;
+}
+
+.dark .bg-blue-600.text-white,
+.dark .bg-blue-700.text-white {
+  background-color: #f59e0b;
+  color: #0a0a0a;
+}
+
+.dark .bg-blue-600.text-white:hover,
+.dark .bg-blue-700.text-white:hover {
+  background-color: #d97706;
+  color: #0a0a0a;
+}
+
+/* Dark Mode Top Hero Banner: matte graphite #141414 + 1px #2E2E2E + sharp 4px #F59E0B right accent bar */
+.dark .dc-dashboard-hero {
+  background-color: #141414 !important;
+  background-image: none !important;
+  border: 1px solid #2e2e2e !important;
+  border-right: 4px solid #f59e0b !important;
+  box-shadow: none !important;
+}
+
+.dark .dc-dashboard-hero-pdf-btn {
+  background-color: #dc2626 !important;
+  border: 1px solid #dc2626 !important;
+  color: #ffffff !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+
+.dark .dc-dashboard-hero-pdf-btn:hover {
+  background-color: #b91c1c !important;
+  border-color: #b91c1c !important;
 }
 
 .pb-safe {
@@ -58,8 +195,16 @@
   background: rgba(107, 114, 128, 0.8);
 }
 
-/* Optional Industrial Orange executive style (activates only when user selects #ea580c) */
-[data-brand-style="industrial-orange"] .dc-dashboard-hero {
+.dark ::-webkit-scrollbar-thumb {
+  background: #2e2e2e;
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: #52525b;
+}
+
+/* Optional Industrial Orange executive style (Light Mode only; Dark Mode uses matte graphite) */
+:root:not(.dark)[data-brand-style="industrial-orange"] .dc-dashboard-hero {
   background-color: #161618;
   background-image:
     linear-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px),
@@ -68,13 +213,13 @@
   background-size: 28px 28px, 28px 28px, 100% 100%;
 }
 
-[data-brand-style="industrial-orange"] .dc-dashboard-hero-pdf-btn {
+:root:not(.dark)[data-brand-style="industrial-orange"] .dc-dashboard-hero-pdf-btn {
   background-color: rgba(255, 255, 255, 0.12);
   border: 1px solid rgba(255, 255, 255, 0.2);
   backdrop-filter: blur(8px);
 }
 
-[data-brand-style="industrial-orange"] .dc-dashboard-hero-pdf-btn:hover {
+:root:not(.dark)[data-brand-style="industrial-orange"] .dc-dashboard-hero-pdf-btn:hover {
   background-color: rgba(255, 255, 255, 0.22);
 }
 

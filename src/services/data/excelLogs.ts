@@ -115,7 +115,11 @@ export async function fetchSharedExcelLogsFromFirestore(
 
   const isAdminActor =
     activeUser.role === 'admin' || isSuperAdminEmail(auth.currentUser.email || activeUser.email);
-  if (!isAdminActor && !canAccessTab(activeUser, 'excel-logs')) {
+  if (
+    !isAdminActor &&
+    !canAccessTab(activeUser, 'excel-logs') &&
+    !canAccessTab(activeUser, 'excel-logs-dashboard')
+  ) {
     return [];
   }
 

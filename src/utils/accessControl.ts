@@ -16,6 +16,7 @@ export const ALL_VALID_APP_TAB_IDS: readonly AppTabId[] = [
   'submittal-tracker',
   'my-submissions',
   'excel-logs',
+  'excel-logs-dashboard',
   'project-reviews',
   'dashboard',
   'issues',
@@ -49,6 +50,7 @@ export const ADMIN_TAB_OPTIONS: readonly TabPermissionOption[] = [
   { id: 'excel-logs', label: 'شيت اللوج', group: 'project' },
   // General tabs
   { id: 'dashboard', label: 'المؤشرات', group: 'general' },
+  { id: 'excel-logs-dashboard', label: 'لوحة تحليل اللوجات', group: 'general' },
   { id: 'project-reviews', label: 'المراجعة والتقارير', group: 'general' },
   { id: 'issues', label: 'المشكلات', group: 'general' },
   { id: 'tasks', label: 'المهام', group: 'general' },
@@ -69,6 +71,7 @@ export const SITE_TAB_OPTIONS: readonly TabPermissionOption[] = [
   { id: 'submittal-tracker', label: 'تتبع التقديمات', group: 'project' },
   { id: 'excel-logs', label: 'شيت اللوج', group: 'project' },
   // General tabs
+  { id: 'excel-logs-dashboard', label: 'لوحة تحليل اللوجات', group: 'general' },
   { id: 'project-reviews', label: 'المراجعة والتقارير', group: 'general' },
   { id: 'report-issue', label: 'إبلاغ عن عائق', group: 'general', editOnly: true },
   { id: 'my-tasks', label: 'المهام', group: 'general' },
@@ -179,7 +182,7 @@ export function normalizeAllowedTabs(raw?: unknown): AppTabId[] | undefined {
     new Set(
       raw.filter((id): id is AppTabId => typeof id === 'string' && validSet.has(id))
     )
-  ).slice(0, 20);
+  ).slice(0, 30);
   return cleaned;
 }
 
@@ -357,6 +360,7 @@ export function getDefaultLandingTab(user: UserProfile | null | undefined): stri
     user.role === 'admin'
       ? [
           'dashboard',
+          'excel-logs-dashboard',
           'project-reviews',
           'reports',
           'excel-logs',
@@ -374,6 +378,7 @@ export function getDefaultLandingTab(user: UserProfile | null | undefined): stri
       : [
           'daily-report',
           'reports',
+          'excel-logs-dashboard',
           'project-reviews',
           'excel-logs',
           'executed-works',

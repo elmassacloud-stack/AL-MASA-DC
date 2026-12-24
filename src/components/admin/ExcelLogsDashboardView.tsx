@@ -1,0 +1,1665 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowDownUp,
+  ArrowUpLeft,
+  BarChart3,
+  Building2,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  FileDown,
+  FileSpreadsheet,
+  Filter,
+  FolderOpen,
+  Layers,
+  Loader2,
+  RefreshCw,
+  Search,
+  SlidersHorizontal,
+  X,
+  XCircle
+} from 'lucide-react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis
+} from 'recharts';
+import { Project, SharedExcelLogFile, UserProfile } from '../../types';
+import { dataService } from '../../services/dataService';
+import {
+  canAccessTab,
+  getAccessibleProjects,
+  isArchivePilotProject
+} from '../../utils/accessControl';
+import {
+  buildExcelLogsDashboardModel,
+  formatRelativeDaysAr,
+  formatShortArabicDate,
+  ProjectLogAnalyticsRow
+} from '../../utils/excelLogAnalytics';
+import {
+  generateTabularSectionPdfBlob,
+  TabularPdfSection,
+  triggerPdfDownload
+} from '../../utils/pdfReportExporter';
+import { GlassKpiStage, GlassKpiCard } from '../common/GlassKpiCards';
+
+interface ExcelLogsDashboardViewProps {
+  currentUser: UserProfile;
+  projects: Project[];
+  onOpenProjectExcelLog?: (projectId: string) => void;
+}
+
+type ProjectTableFilter = 'all' | 'analyzed' | 'needs_attention' | 'missing';
+type ProjectSortKey = 'totalRows' | 'approvalRate' | 'pendingCount' | 'rejectedCount' | 'updatedAt' | 'name';
+type BottleneckMode = 'rejected' | 'pending';
+
+const STALE_DAYS_THRESHOLD = 7;
+
+function getExcludedStorageKey(userId: string): string {
+  return `dc_excel_logs_dashboard_excluded_${userId}`;
+}
+
+function loadExcludedIds(userId: string): Set<string> {
+  try {
+    const raw = localStorage.getItem(getExcludedStorageKey(userId));
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((item): item is string => typeof item === 'string'));
+  } catch {
+    return new Set();
+  }
+}
+
+function saveExcludedIds(userId: string, ids: Set<string>): void {
+  try {
+    localStorage.setItem(getExcludedStorageKey(userId), JSON.stringify(Array.from(ids)));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function truncateChartLabel(label: string, maxLen = 18): string {
+  const cleaned = (label || '').trim();
+  if (cleaned.length <= maxLen) return cleaned;
+  return `${cleaned.slice(0, maxLen - 1)}…`;
+}
+
+export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
+  currentUser,
+  projects,
+  onOpenProjectExcelLog
+}) => {
+  const accessibleProjects = useMemo(
+    () =>
+      getAccessibleProjects(currentUser, projects).sort((a, b) => {
+        if (a.status !== b.status) return a.status === 'active' ? -1 : 1;
+        return a.name.localeCompare(b.name, 'ar');
+      }),
+    [currentUser, projects]
+  );
+
+  const accessibleProjectIds = useMemo(
+    () => new Set(accessibleProjects.map((p) => p.id)),
+    [accessibleProjects]
+  );
+
+  const canOpenProjectLog = Boolean(
+    onOpenProjectExcelLog && canAccessTab(currentUser, 'excel-logs')
+  );
+
+  const [sharedLogs, setSharedLogs] = useState<SharedExcelLogFile[]>(() =>
+    dataService.getSharedExcelLogs()
+  );
+  const [isLoadingCloud, setIsLoadingCloud] = useState<boolean>(false);
+  const [hasLoadedOnce, setHasLoadedOnce] = useState<boolean>(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
+
+  // Excluded projects filter (persisted per user)
+  const [excludedIds, setExcludedIds] = useState<Set<string>>(() =>
+    loadExcludedIds(currentUser.id)
+  );
+  const [isExcludeMenuOpen, setIsExcludeMenuOpen] = useState<boolean>(false);
+  const excludeMenuRef = useRef<HTMLDivElement | null>(null);
+
+  // Table search, filter, sort
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [projectFilter, setProjectFilter] = useState<ProjectTableFilter>('all');
+  const [sortKey, setSortKey] = useState<ProjectSortKey>('totalRows');
+  const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc');
+
+  // Interactive category drilldown & bottleneck switch
+  const [expandedCategoryCode, setExpandedCategoryCode] = useState<string | null>(null);
+  const [bottleneckMode, setBottleneckMode] = useState<BottleneckMode>('rejected');
+
+  // Re-load user-specific excluded IDs when user changes
+  useEffect(() => {
+    setExcludedIds(loadExcludedIds(currentUser.id));
+  }, [currentUser.id]);
+
+  // Close exclusion popover on outside click
+  useEffect(() => {
+    if (!isExcludeMenuOpen) return;
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        excludeMenuRef.current &&
+        !excludeMenuRef.current.contains(event.target as Node)
+      ) {
+        setIsExcludeMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [isExcludeMenuOpen]);
+
+  // Keep synced with dataService updates
+  useEffect(() => {
+    const unsubscribe = dataService.subscribe(() => {
+      setSharedLogs(dataService.getSharedExcelLogs());
+    });
+    return unsubscribe;
+  }, []);
+
+  const refreshFromCloud = useCallback(async () => {
+    setIsLoadingCloud(true);
+    setLoadError(null);
+    try {
+      const freshLogs = await dataService.fetchSharedExcelLogsFromFirestore();
+      setSharedLogs(freshLogs);
+    } catch {
+      setLoadError('تعذر تحديث بيانات اللوجات من السحابة حالياً. يتم عرض آخر نسخة محفوظة.');
+    } finally {
+      setIsLoadingCloud(false);
+      setHasLoadedOnce(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshFromCloud();
+  }, [refreshFromCloud, currentUser.id]);
+
+  // Strictly scope logs to accessible projects
+  const scopedLogs = useMemo(
+    () => sharedLogs.filter((log) => accessibleProjectIds.has(log.projectId)),
+    [sharedLogs, accessibleProjectIds]
+  );
+
+  // Clean excluded IDs against currently accessible projects
+  const effectiveExcludedIds = useMemo(() => {
+    const clean = new Set<string>();
+    excludedIds.forEach((id) => {
+      if (accessibleProjectIds.has(id)) clean.add(id);
+    });
+    return clean;
+  }, [excludedIds, accessibleProjectIds]);
+
+  const toggleProjectExcluded = (projectId: string) => {
+    setExcludedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(projectId)) {
+        next.delete(projectId);
+      } else {
+        next.add(projectId);
+      }
+      saveExcludedIds(currentUser.id, next);
+      return next;
+    });
+  };
+
+  const clearExcludedProjects = () => {
+    const empty = new Set<string>();
+    setExcludedIds(empty);
+    saveExcludedIds(currentUser.id, empty);
+  };
+
+  const pilotProject = useMemo(
+    () => accessibleProjects.find((p) => isArchivePilotProject(p)) || null,
+    [accessibleProjects]
+  );
+
+  const model = useMemo(
+    () =>
+      buildExcelLogsDashboardModel(
+        accessibleProjects,
+        scopedLogs,
+        effectiveExcludedIds,
+        STALE_DAYS_THRESHOLD
+      ),
+    [accessibleProjects, scopedLogs, effectiveExcludedIds]
+  );
+
+  const { kpis, includedProjectRows, allProjectRows, categories, topRejectedSheets, topPendingSheets, staleOrMissingProjects } =
+    model;
+
+  // Filtered & sorted rows for the Projects Comparison Table
+  const displayedProjectRows = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const filtered = includedProjectRows.filter((row) => {
+      if (projectFilter === 'analyzed' && !row.hasSummary) return false;
+      if (projectFilter === 'missing' && row.hasLog) return false;
+      if (
+        projectFilter === 'needs_attention' &&
+        !(row.isStale || !row.hasLog || !row.hasSummary)
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        row.project.name.toLowerCase().includes(q) ||
+        (row.project.code || '').toLowerCase().includes(q) ||
+        (row.latestLog?.fileName || '').toLowerCase().includes(q)
+      );
+    });
+
+    const sorted = [...filtered].sort((a, b) => {
+      let diff = 0;
+      switch (sortKey) {
+        case 'name':
+          diff = a.project.name.localeCompare(b.project.name, 'ar');
+          break;
+        case 'approvalRate':
+          diff = a.approvalRate - b.approvalRate;
+          break;
+        case 'pendingCount':
+          diff = a.pendingCount - b.pendingCount;
+          break;
+        case 'rejectedCount':
+          diff = a.rejectedCount - b.rejectedCount;
+          break;
+        case 'updatedAt':
+          diff = (a.updatedAtIso || '').localeCompare(b.updatedAtIso || '');
+          break;
+        case 'totalRows':
+        default:
+          diff = a.totalRows - b.totalRows;
+          break;
+      }
+      if (diff === 0) {
+        return a.project.name.localeCompare(b.project.name, 'ar');
+      }
+      return sortDir === 'desc' ? -diff : diff;
+    });
+
+    return sorted;
+  }, [includedProjectRows, projectFilter, searchQuery, sortKey, sortDir]);
+
+  const handleSortColumn = (key: ProjectSortKey) => {
+    if (sortKey === key) {
+      setSortDir((prev) => (prev === 'desc' ? 'asc' : 'desc'));
+    } else {
+      setSortKey(key);
+      setSortDir(key === 'name' ? 'asc' : 'desc');
+    }
+  };
+
+  // Chart data for projects with analyzed logs
+  const chartData = useMemo(
+    () =>
+      includedProjectRows
+        .filter((row) => row.hasSummary && row.totalRows > 0)
+        .slice(0, 12)
+        .map((row) => ({
+          projectId: row.project.id,
+          name: truncateChartLabel(row.project.name, 20),
+          fullName: row.project.name,
+          approved: row.approvedCount,
+          pending: row.pendingCount,
+          rejected: row.rejectedCount,
+          hold: row.holdCount,
+          total: row.totalRows,
+          approvalRate: row.approvalRate
+        })),
+    [includedProjectRows]
+  );
+
+  // Status distribution segments
+  const statusSegments = useMemo(() => {
+    const total = Math.max(1, kpis.totalRows);
+    const items = [
+      {
+        code: 'A',
+        label: 'معتمد (A)',
+        count: kpis.statusCounts.A,
+        pct: Math.round((kpis.statusCounts.A / total) * 100),
+        barClass: 'bg-[#10B981]',
+        swatchClass: 'bg-[#10B981]'
+      },
+      {
+        code: 'B',
+        label: 'معتمد بملاحظات (B)',
+        count: kpis.statusCounts.B,
+        pct: Math.round((kpis.statusCounts.B / total) * 100),
+        barClass: 'bg-[#34D399]',
+        swatchClass: 'bg-[#34D399]'
+      },
+      {
+        code: 'W',
+        label: 'قيد المراجعة (W)',
+        count: kpis.statusCounts.W,
+        pct: Math.round((kpis.statusCounts.W / total) * 100),
+        barClass: 'bg-[#F59E0B]',
+        swatchClass: 'bg-[#F59E0B]'
+      },
+      {
+        code: 'C',
+        label: 'إعادة تقديم (C)',
+        count: kpis.statusCounts.C,
+        pct: Math.round((kpis.statusCounts.C / total) * 100),
+        barClass: 'bg-[#F97316]',
+        swatchClass: 'bg-[#F97316]'
+      },
+      {
+        code: 'D',
+        label: 'مرفوض (D)',
+        count: kpis.statusCounts.D,
+        pct: Math.round((kpis.statusCounts.D / total) * 100),
+        barClass: 'bg-[#EF4444]',
+        swatchClass: 'bg-[#EF4444]'
+      },
+      {
+        code: 'H',
+        label: 'معلّق (H)',
+        count: kpis.statusCounts.H,
+        pct: Math.round((kpis.statusCounts.H / total) * 100),
+        barClass: 'bg-[#FB923C]',
+        swatchClass: 'bg-[#FB923C]'
+      }
+    ];
+    if (kpis.statusCounts.OTHER > 0) {
+      items.push({
+        code: 'OTHER',
+        label: 'حالات أخرى',
+        count: kpis.statusCounts.OTHER,
+        pct: Math.round((kpis.statusCounts.OTHER / total) * 100),
+        barClass: 'bg-[#94A3B8]',
+        swatchClass: 'bg-[#94A3B8]'
+      });
+    }
+    return items;
+  }, [kpis]);
+
+  const handleExportPdf = async () => {
+    if (isExportingPdf) return;
+    setIsExportingPdf(true);
+    try {
+      const sections: TabularPdfSection[] = [
+        {
+          title: `مقارنة أداء شيتات اللوج حسب المشروع (${includedProjectRows.length} مشروع)`,
+          columns: [
+            { header: 'م', width: '4%', align: 'center' },
+            { header: 'المشروع / الموقع', width: '24%' },
+            { header: 'ملف اللوج وآخر تحديث', width: '22%' },
+            { header: 'الشيتات', width: '7%', align: 'center' },
+            { header: 'الإجمالي', width: '9%', align: 'center' },
+            { header: 'معتمد (A+B)', width: '10%', align: 'center' },
+            { header: 'مراجعة (W)', width: '8%', align: 'center' },
+            { header: 'مرفوض (C+D)', width: '8%', align: 'center' },
+            { header: 'نسبة الاعتماد', width: '8%', align: 'center' }
+          ],
+          rows: includedProjectRows.map((row, idx) => [
+            { text: String(idx + 1), mono: true, tone: 'slate' },
+            {
+              text: row.project.name,
+              bold: true,
+              subtext: row.project.code || undefined
+            },
+            row.latestLog
+              ? {
+                  text: row.latestLog.fileName,
+                  subtext: `${formatShortArabicDate(row.updatedAtIso)} · ${row.latestLog.uploaderName || 'مستخدم'}${row.isStale ? ' (متأخر التحديث)' : ''}`
+                }
+              : {
+                  text: 'لا يوجد شيت لوج مرفوع',
+                  tone: 'rose'
+                },
+            { text: row.hasSummary ? String(row.sheetsCount) : '—', mono: true },
+            { text: row.hasSummary ? row.totalRows.toLocaleString('en-US') : '—', mono: true, bold: true },
+            {
+              text: row.hasSummary ? row.approvedCount.toLocaleString('en-US') : '—',
+              mono: true,
+              bold: true,
+              tone: 'emerald'
+            },
+            {
+              text: row.hasSummary ? row.pendingCount.toLocaleString('en-US') : '—',
+              mono: true,
+              tone: row.pendingCount > 0 ? 'amber' : 'slate'
+            },
+            {
+              text: row.hasSummary ? row.rejectedCount.toLocaleString('en-US') : '—',
+              mono: true,
+              tone: row.rejectedCount > 0 ? 'rose' : 'slate'
+            },
+            row.hasSummary
+              ? {
+                  text: `${row.approvalRate}%`,
+                  mono: true,
+                  bold: true,
+                  tone: row.approvalRate >= 75 ? 'emerald' : row.approvalRate >= 45 ? 'amber' : 'rose'
+                }
+              : { text: '—', tone: 'slate' }
+          ])
+        }
+      ];
+
+      if (categories.length > 0) {
+        sections.push({
+          title: `التحليل المجمّع حسب نوع المستند / الشيت (${categories.length} تصنيف)`,
+          columns: [
+            { header: 'التصنيف', width: '28%' },
+            { header: 'المشاريع', width: '9%', align: 'center' },
+            { header: 'الشيتات', width: '9%', align: 'center' },
+            { header: 'الإجمالي', width: '11%', align: 'center' },
+            { header: 'معتمد (A+B)', width: '11%', align: 'center' },
+            { header: 'قيد المراجعة (W)', width: '11%', align: 'center' },
+            { header: 'مرفوض (C+D)', width: '11%', align: 'center' },
+            { header: 'نسبة الاعتماد', width: '10%', align: 'center' }
+          ],
+          rows: categories.map((cat) => [
+            { text: cat.labelAr, bold: true },
+            { text: String(cat.projectsCount), mono: true },
+            { text: String(cat.sheetsCount), mono: true },
+            { text: cat.totalRows.toLocaleString('en-US'), mono: true, bold: true },
+            { text: cat.approvedCount.toLocaleString('en-US'), mono: true, tone: 'emerald' },
+            { text: cat.pendingCount.toLocaleString('en-US'), mono: true, tone: 'amber' },
+            { text: cat.rejectedCount.toLocaleString('en-US'), mono: true, tone: 'rose' },
+            {
+              text: `${cat.approvalRate}%`,
+              mono: true,
+              bold: true,
+              tone: cat.approvalRate >= 75 ? 'emerald' : cat.approvalRate >= 45 ? 'amber' : 'rose'
+            }
+          ])
+        });
+      }
+
+      if (topRejectedSheets.length > 0) {
+        sections.push({
+          title: 'أعلى الشيتات في عدد البنود المرفوضة وإعادة التقديم (C + D)',
+          columns: [
+            { header: 'المشروع', width: '28%' },
+            { header: 'الشيت', width: '24%' },
+            { header: 'آخر كود', width: '16%', align: 'center' },
+            { header: 'الإجمالي', width: '10%', align: 'center' },
+            { header: 'مرفوض (C+D)', width: '11%', align: 'center' },
+            { header: 'نسبة الاعتماد', width: '11%', align: 'center' }
+          ],
+          rows: topRejectedSheets.map((item) => [
+            { text: item.projectName, bold: true },
+            { text: item.sheetName, subtext: item.categoryLabelAr },
+            { text: item.lastCode || '—', ltr: true, mono: true },
+            { text: item.totalRows.toLocaleString('en-US'), mono: true },
+            { text: item.rejectedCount.toLocaleString('en-US'), mono: true, bold: true, tone: 'rose' },
+            { text: `${item.approvalRate}%`, mono: true }
+          ])
+        });
+      }
+
+      if (staleOrMissingProjects.length > 0) {
+        sections.push({
+          title: `تنبيهات حداثة اللوجات والتغطية (${staleOrMissingProjects.length} مشروع)`,
+          columns: [
+            { header: 'المشروع', width: '34%' },
+            { header: 'الحالة', width: '24%', align: 'center' },
+            { header: 'آخر تحديث', width: '20%', align: 'center' },
+            { header: 'آخر رافع للملف', width: '22%' }
+          ],
+          rows: staleOrMissingProjects.map((row) => [
+            { text: row.project.name, bold: true, subtext: row.project.code || undefined },
+            !row.hasLog
+              ? { text: '', badge: { label: 'بدون شيت لوج', tone: 'rose' } }
+              : !row.hasSummary
+                ? { text: '', badge: { label: 'بحاجة لفتح اللوج للتحليل', tone: 'amber' } }
+                : {
+                    text: '',
+                    badge: {
+                      label: `لم يُحدّث ${formatRelativeDaysAr(row.daysSinceUpdate)}`,
+                      tone: 'amber'
+                    }
+                  },
+            { text: formatShortArabicDate(row.updatedAtIso), mono: true },
+            { text: row.latestLog?.uploaderName || '—' }
+          ])
+        });
+      }
+
+      const result = await generateTabularSectionPdfBlob({
+        title: 'التقرير التنفيذي المجمّع — لوحة تحليل اللوجات',
+        subtitle:
+          kpis.excludedProjectsCount > 0
+            ? `تحليل موحّد لعدد ${kpis.totalProjects} مشروع (مع استبعاد ${kpis.excludedProjectsCount} مشروع من المؤشرات)`
+            : `تحليل موحّد لجميع المشاريع المصرح بها (${kpis.totalProjects} مشروع)`,
+        meta: [
+          { label: 'المستخدم', value: currentUser.displayName || currentUser.email },
+          { label: 'تغطية اللوجات', value: `${kpis.projectsWithLog} من ${kpis.totalProjects} مشروع (${kpis.coverageRate}%)` },
+          { label: 'إجمالي الشيتات المحلّلة', value: String(kpis.totalSheets) }
+        ],
+        kpis: [
+          {
+            label: 'إجمالي البنود (آخر Rev)',
+            value: kpis.totalRows.toLocaleString('en-US'),
+            subtext:
+              kpis.totalSupersededRevisions > 0
+                ? `${kpis.totalSupersededRevisions.toLocaleString('en-US')} مراجعة سابقة مُلغاة`
+                : `${kpis.totalSheets} شيت داخلي`,
+            tone: 'blue'
+          },
+          {
+            label: 'نسبة الاعتماد (A + B)',
+            value: `${kpis.approvalRate}%`,
+            subtext: `${kpis.approvedCount.toLocaleString('en-US')} بند معتمد`,
+            tone: 'emerald'
+          },
+          {
+            label: 'قيد المراجعة (W)',
+            value: kpis.pendingCount.toLocaleString('en-US'),
+            subtext: `${kpis.pendingRate}% من الإجمالي`,
+            tone: 'amber'
+          },
+          {
+            label: 'مرفوض / إعادة تقديم (C + D)',
+            value: kpis.rejectedCount.toLocaleString('en-US'),
+            subtext: `${kpis.rejectedRate}% · معلّق (H): ${kpis.holdCount}`,
+            tone: 'rose'
+          }
+        ],
+        sections,
+        fileName: `Excel_Logs_Executive_Dashboard_${new Date().toISOString().slice(0, 10)}.pdf`,
+        landscape: true
+      });
+
+      triggerPdfDownload(result.blob, result.fileName);
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
+  const activeBottlenecks =
+    bottleneckMode === 'rejected' ? topRejectedSheets : topPendingSheets;
+
+  const isInitialSkeleton = isLoadingCloud && !hasLoadedOnce && scopedLogs.length === 0;
+
+  return (
+    <div className="w-full space-y-5 bg-[#F8FAFC] dark:bg-transparent p-3 sm:p-5 dark:p-0 rounded-2xl text-[#0F172A] dark:text-[#F4F4F5]">
+      {/* Top Executive Toolbar */}
+      <div className="bg-white dark:bg-[#141414] border border-[#E2E8F0] dark:border-[#2E2E2E] dark:border-r-4 dark:border-r-[#F59E0B] shadow-sm dark:shadow-none rounded-xl sm:rounded-2xl p-4 sm:p-5">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-lg bg-[#FFF7ED] dark:bg-[#F59E0B]/10 border border-[#FED7AA] dark:border-[#F59E0B]/25 text-[#EA580C] dark:text-[#F59E0B] flex items-center justify-center shrink-0 mt-0.5">
+              <BarChart3 className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <h1 className="text-lg sm:text-xl font-extrabold text-[#0F172A] dark:text-[#F4F4F5] tracking-tight">
+                لوحة تحليل اللوجات
+              </h1>
+              <p className="text-xs sm:text-sm text-[#64748B] dark:text-[#A1A1AA] mt-0.5">
+                رؤية تنفيذية موحّدة لشيتات اللوج المرفوعة عبر{' '}
+                <span className="font-mono font-bold text-[#0F172A] dark:text-[#F4F4F5] tabular-nums">
+                  {kpis.totalProjects}
+                </span>{' '}
+                مشروع مصرح لك بها
+                {kpis.excludedProjectsCount > 0 && (
+                  <span className="text-[#EA580C] dark:text-[#F59E0B] font-semibold">
+                    {' '}
+                    (تم استبعاد <span className="font-mono tabular-nums">{kpis.excludedProjectsCount}</span> مؤقتاً)
+                  </span>
+                )}
+                {kpis.latestUpdateIso && (
+                  <span className="text-[#64748B] dark:text-[#A1A1AA]">
+                    {' '}
+                    · آخر تحديث سحابي:{' '}
+                    <span className="font-mono tabular-nums">
+                      {formatShortArabicDate(kpis.latestUpdateIso)}
+                    </span>
+                  </span>
+                )}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {/* Exclude Projects Popover Control */}
+            <div className="relative" ref={excludeMenuRef}>
+              <button
+                type="button"
+                onClick={() => setIsExcludeMenuOpen((prev) => !prev)}
+                className={`inline-flex items-center gap-2 h-9 px-3 rounded-lg border text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  kpis.excludedProjectsCount > 0
+                    ? 'bg-[#FFF7ED] dark:bg-[#F59E0B]/10 border-[#FED7AA] dark:border-[#F59E0B]/35 text-[#EA580C] dark:text-[#F59E0B]'
+                    : 'bg-white dark:bg-[#1A1A1A] border-[#E2E8F0] dark:border-[#262626] text-[#475569] dark:text-[#F4F4F5] hover:bg-[#FFF7ED] dark:hover:bg-[#222222] hover:border-[#FED7AA] dark:hover:border-[#333333] hover:text-[#EA580C] dark:hover:text-[#F59E0B]'
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                <span>نطاق المشاريع</span>
+                {kpis.excludedProjectsCount > 0 && (
+                  <span className="font-mono tabular-nums px-1.5 py-0.5 rounded bg-[#FED7AA] dark:bg-[#F59E0B]/20 text-[#EA580C] dark:text-[#F59E0B] text-[10px]">
+                    -{kpis.excludedProjectsCount}
+                  </span>
+                )}
+              </button>
+
+              {isExcludeMenuOpen && (
+                <div className="absolute left-0 mt-2 w-72 sm:w-80 z-30 bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#262626] rounded-xl shadow-lg dark:shadow-none p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E2E8F0] dark:border-[#262626]">
+                    <span className="text-xs font-extrabold text-[#0F172A] dark:text-[#F4F4F5]">
+                      المشاريع الداخلة في التحليل
+                    </span>
+                    {kpis.excludedProjectsCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={clearExcludedProjects}
+                        className="text-[11px] font-bold text-[#EA580C] dark:text-[#F59E0B] hover:underline cursor-pointer"
+                      >
+                        تضمين الكل
+                      </button>
+                    )}
+                  </div>
+
+                  {pilotProject && (
+                    <button
+                      type="button"
+                      onClick={() => toggleProjectExcluded(pilotProject.id)}
+                      className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-[#FFF7ED] dark:bg-[#F59E0B]/10 hover:bg-[#FFEDD5] dark:hover:bg-[#F59E0B]/15 border border-[#FED7AA] dark:border-[#F59E0B]/30 text-xs font-bold text-[#EA580C] dark:text-[#F59E0B] cursor-pointer"
+                    >
+                      <span>
+                        {effectiveExcludedIds.has(pilotProject.id)
+                          ? `إعادة تضمين مشروع «${pilotProject.name}»`
+                          : `استبعاد المشروع التجريبي «${pilotProject.name}»`}
+                      </span>
+                      <span className="text-[10px] font-mono text-[#EA580C] dark:text-[#F59E0B]">
+                        {effectiveExcludedIds.has(pilotProject.id) ? 'مُستبعد' : 'مُضمّن'}
+                      </span>
+                    </button>
+                  )}
+
+                  <div className="max-h-56 overflow-y-auto space-y-1 pl-1">
+                    {allProjectRows.map((row) => {
+                      const included = !row.isExcluded;
+                      return (
+                        <label
+                          key={row.project.id}
+                          className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg hover:bg-[#FFF7ED] dark:hover:bg-[#1A1A1A] cursor-pointer text-xs"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={included}
+                              onChange={() => toggleProjectExcluded(row.project.id)}
+                              className="w-3.5 h-3.5 rounded border-[#CBD5E1] dark:border-[#333333] text-[#F97316] dark:text-[#F59E0B] accent-[#F97316] dark:accent-[#F59E0B] focus:ring-[#F97316] dark:focus:ring-[#F59E0B] cursor-pointer shrink-0"
+                            />
+                            <span className="truncate font-semibold text-[#0F172A] dark:text-[#F4F4F5]">
+                              {row.project.name}
+                            </span>
+                          </div>
+                          <span className="text-[11px] font-mono tabular-nums text-[#64748B] dark:text-[#A1A1AA] shrink-0">
+                            {row.hasSummary ? row.totalRows.toLocaleString('en-US') : '—'}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void refreshFromCloud()}
+              disabled={isLoadingCloud}
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-[#E2E8F0] dark:border-[#262626] bg-white dark:bg-[#1A1A1A] hover:bg-[#FFF7ED] dark:hover:bg-[#222222] hover:border-[#FED7AA] dark:hover:border-[#333333] text-[#475569] dark:text-[#F4F4F5] hover:text-[#EA580C] dark:hover:text-[#F59E0B] text-xs font-bold transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoadingCloud ? 'animate-spin' : ''}`} />
+              <span>تحديث</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleExportPdf()}
+              disabled={isExportingPdf || includedProjectRows.length === 0}
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#F97316] hover:bg-[#EA580C] dark:bg-[#DC2626] dark:hover:bg-[#B91C1C] text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shadow-sm dark:shadow-none"
+            >
+              {isExportingPdf ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <FileDown className="w-3.5 h-3.5" />
+              )}
+              <span>{isExportingPdf ? 'جاري تجهيز PDF...' : 'تصدير PDF'}</span>
+            </button>
+          </div>
+        </div>
+
+        {loadError && (
+          <div className="mt-3 flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#FFFBEB] dark:bg-[#F59E0B]/10 border border-[#FDE68A] dark:border-[#F59E0B]/30 text-xs font-semibold text-[#B45309] dark:text-[#FBBF24]">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-[#F59E0B]" />
+              <span>{loadError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setLoadError(null)}
+              className="p-0.5 hover:opacity-75 cursor-pointer"
+              aria-label="إغلاق التنبيه"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Empty State: No Accessible Projects */}
+      {accessibleProjects.length === 0 ? (
+        <div className="bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#262626] shadow-sm dark:shadow-none rounded-xl p-10 text-center">
+          <Building2 className="w-10 h-10 text-[#CBD5E1] dark:text-[#52525B] mx-auto mb-3" />
+          <h2 className="text-base font-extrabold text-[#0F172A] dark:text-[#F4F4F5]">
+            لا توجد مشاريع مخصصة لحسابك حالياً
+          </h2>
+          <p className="text-xs sm:text-sm text-[#64748B] dark:text-[#A1A1AA] mt-1 max-w-md mx-auto">
+            تواصل مع مسؤول النظام لتخصيص المشاريع المسموح لك بمتابعة شيتات اللوج الخاصة بها.
+          </p>
+        </div>
+      ) : isInitialSkeleton ? (
+        /* Loading Skeleton matching final KPI + panel geometry */
+        <div className="space-y-5">
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div
+                key={i}
+                className="h-36 rounded-2xl bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#262626] shadow-sm dark:shadow-none p-4 animate-pulse"
+              >
+                <div className="h-3 w-24 bg-[#E2E8F0] dark:bg-[#262626] rounded mb-4" />
+                <div className="h-7 w-20 bg-[#E2E8F0] dark:bg-[#262626] rounded mb-2" />
+                <div className="h-2.5 w-32 bg-[#F1F5F9] dark:bg-[#1A1A1A] rounded" />
+              </div>
+            ))}
+          </div>
+          <div className="h-72 rounded-xl bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#262626] shadow-sm dark:shadow-none animate-pulse" />
+        </div>
+      ) : (
+        <>
+          {/* 5-Metric Executive KPI Strip — Unified Frosted Obsidian Glass in Dark Mode */}
+          <GlassKpiStage columns={5} ariaLabel="ملخص مؤشرات اللوجات">
+            {/* KPI 1: Total Submittals */}
+            <GlassKpiCard
+              title="إجمالي البنود (آخر Rev)"
+              value={kpis.totalRows.toLocaleString('en-US')}
+              largeNumber
+              calmGrayNote
+              note={`${kpis.totalSheets} شيت داخلي${
+                kpis.totalSupersededRevisions > 0
+                  ? ` · ${kpis.totalSupersededRevisions.toLocaleString('en-US')} Rev قديم`
+                  : ''
+              }`}
+              icon={<Layers className="w-[18px] h-[18px]" />}
+              tint="blue"
+            />
+
+            {/* KPI 2: Approval Rate */}
+            <GlassKpiCard
+              title="نسبة الاعتماد (A + B)"
+              value={`${kpis.approvalRate}%`}
+              largeNumber
+              note={`${kpis.approvedCount.toLocaleString('en-US')} بند معتمد (A: ${kpis.statusCounts.A.toLocaleString('en-US')} · B: ${kpis.statusCounts.B.toLocaleString('en-US')})`}
+              icon={<CheckCircle2 className="w-[18px] h-[18px]" />}
+              tint="teal"
+            />
+
+            {/* KPI 3: Pending (W) */}
+            <GlassKpiCard
+              title="قيد المراجعة (W)"
+              value={kpis.pendingCount.toLocaleString('en-US')}
+              largeNumber
+              note={`يمثل ${kpis.pendingRate}% من إجمالي البنود`}
+              icon={<Clock className="w-[18px] h-[18px]" />}
+              tint="amber"
+            />
+
+            {/* KPI 4: Rejected (C + D) */}
+            <GlassKpiCard
+              title="مرفوض / إعادة تقديم (C+D)"
+              value={kpis.rejectedCount.toLocaleString('en-US')}
+              largeNumber
+              tintedNumber
+              note={`${kpis.rejectedRate}% · معلّق (H): ${kpis.holdCount.toLocaleString('en-US')}`}
+              icon={<XCircle className="w-[18px] h-[18px]" />}
+              tint="red"
+            />
+
+            {/* KPI 5: Log Coverage */}
+            <GlassKpiCard
+              title="تغطية المشاريع باللوجات"
+              value={kpis.projectsWithLog}
+              unit={`/ ${kpis.totalProjects}`}
+              isFraction
+              largeNumber
+              spanTwoTablet
+              calmGrayNote
+              headerAction={
+                <span className="font-mono tabular-nums text-[10.5px] font-bold text-[#EA580C] dark:text-[#F59E0B] bg-[#FFF7ED] dark:bg-[#F59E0B]/10 border border-[#FED7AA] dark:border-[#F59E0B]/25 px-1.5 py-0.5 rounded-md shrink-0">
+                  {kpis.coverageRate}%
+                </span>
+              }
+              note={`${
+                kpis.projectsWithoutLog > 0
+                  ? `${kpis.projectsWithoutLog} بدون لوج`
+                  : 'تغطية مكتملة'
+              }${kpis.staleProjectsCount > 0 ? ` · ${kpis.staleProjectsCount} متأخر التحديث` : ''}`}
+              icon={<FileSpreadsheet className="w-[18px] h-[18px]" />}
+              tint="pink"
+            />
+          </GlassKpiStage>
+
+          {/* Status Breakdown Strip */}
+          {kpis.totalRows > 0 && (
+            <section className="bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#262626] shadow-sm dark:shadow-none rounded-2xl p-4 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                <h2 className="text-xs sm:text-sm font-extrabold text-[#0F172A] dark:text-[#F4F4F5]">
+                  التوزيع الإجمالي لحالات الاعتماد عبر جميع المشاريع
+                </h2>
+                <span className="text-[11px] font-mono tabular-nums text-[#64748B] dark:text-[#A1A1AA]">
+                  {kpis.totalRows.toLocaleString('en-US')} بند فعلي
+                </span>
+              </div>
+
+              <div className="w-full h-3 rounded-md bg-[#F1F5F9] dark:bg-[#262626] overflow-hidden flex">
+                {statusSegments.map((seg) =>
+                  seg.count > 0 ? (
+                    <div
+                      key={seg.code}
+                      style={{ width: `${(seg.count / Math.max(1, kpis.totalRows)) * 100}%` }}
+                      className={`${seg.barClass} h-full transition-all`}
+                      title={`${seg.label}: ${seg.count.toLocaleString('en-US')} (${seg.pct}%)`}
+                    />
+                  ) : null
+                )}
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
+                {statusSegments.map((seg) => (
+                  <div key={seg.code} className="flex items-center gap-1.5 text-xs">
+                    <span className={`w-2.5 h-2.5 rounded-xs shrink-0 ${seg.swatchClass}`} />
+                    <span className="text-[#475569] dark:text-[#A1A1AA] font-semibold">
+                      {seg.label}:
+                    </span>
+                    <span className="font-mono font-bold tabular-nums text-[#0F172A] dark:text-[#F4F4F5]">
+                      {seg.count.toLocaleString('en-US')}
+                    </span>
+                    <span className="font-mono text-[11px] tabular-nums text-[#64748B] dark:text-[#A1A1AA]">
+                      ({seg.pct}%)
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Stacked Bar Chart Comparing Projects */}
+          {chartData.length > 0 && (
+            <section className="bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#262626] shadow-sm dark:shadow-none rounded-2xl p-4 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <div>
+                  <h2 className="text-sm sm:text-base font-extrabold text-[#0F172A] dark:text-[#F4F4F5]">
+                    مقارنة الموقف التنفيذي للوجات بين المشاريع
+                  </h2>
+                  <p className="text-xs text-[#64748B] dark:text-[#A1A1AA] mt-0.5">
+                    توزيع البنود (معتمد، قيد المراجعة، مرفوض، معلّق) لأعلى المشاريع نشاطاً — اضغط على أي مشروع من الجدول لفتح شيت اللوج مباشرة.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold text-[#475569] dark:text-[#A1A1AA]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-[#10B981] dark:bg-[#34D399]" />
+                    معتمد (A+B)
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-[#F59E0B] dark:bg-[#F59E0B]" />
+                    مراجعة (W)
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-[#EF4444] dark:bg-[#F87171]" />
+                    مرفوض (C+D)
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-[#F97316] dark:bg-[#FB923C]" />
+                    معلّق (H)
+                  </span>
+                </div>
+              </div>
+
+              <div className="w-full h-72 sm:h-80" dir="ltr">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={chartData}
+                    margin={{ top: 8, right: 12, left: 0, bottom: 20 }}
+                    barSize={chartData.length > 6 ? 26 : 38}
+                  >
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      vertical={false}
+                      stroke="var(--chart-grid)"
+                    />
+                    <XAxis
+                      dataKey="name"
+                      tick={{
+                        fontSize: 11,
+                        fill: 'var(--chart-tick)',
+                        fontWeight: 600,
+                        fontFamily: "'Inter', 'Alexandria', sans-serif"
+                      }}
+                      axisLine={{ stroke: 'var(--chart-grid)' }}
+                      tickLine={false}
+                      interval={0}
+                      angle={chartData.length > 5 ? -16 : 0}
+                      textAnchor={chartData.length > 5 ? 'end' : 'middle'}
+                      height={chartData.length > 5 ? 56 : 32}
+                    />
+                    <YAxis
+                      tick={{
+                        fontSize: 11,
+                        fill: 'var(--chart-tick)',
+                        fontFamily: "'Inter', sans-serif"
+                      }}
+                      axisLine={false}
+                      tickLine={false}
+                      width={46}
+                    />
+                    <Tooltip
+                      cursor={{ fill: 'var(--chart-cursor)' }}
+                      content={({ active, payload }) => {
+                        if (!active || !payload || payload.length === 0) return null;
+                        const row = payload[0].payload as (typeof chartData)[number];
+                        return (
+                          <div
+                            dir="rtl"
+                            className="bg-white dark:bg-[#1A1A1A] border border-[#FED7AA] dark:border-[#333333] rounded-xl shadow-lg dark:shadow-none p-3 text-xs space-y-1.5 min-w-[200px] text-[#0F172A] dark:text-[#F4F4F5]"
+                          >
+                            <div className="font-extrabold text-[#0F172A] dark:text-[#F4F4F5] border-b border-[#F1F5F9] dark:border-[#262626] pb-1.5">
+                              {row.fullName}
+                            </div>
+                            <div className="flex justify-between gap-4">
+                              <span className="text-[#64748B] dark:text-[#A1A1AA]">الإجمالي:</span>
+                              <span className="font-mono font-bold tabular-nums text-[#0F172A] dark:text-[#F4F4F5]">
+                                {row.total.toLocaleString('en-US')} ({row.approvalRate}%)
+                              </span>
+                            </div>
+                            <div className="flex justify-between gap-4 text-[#059669] dark:text-[#34D399]">
+                              <span>معتمد (A+B):</span>
+                              <span className="font-mono font-bold tabular-nums">
+                                {row.approved.toLocaleString('en-US')}
+                              </span>
+                            </div>
+                            <div className="flex justify-between gap-4 text-[#D97706] dark:text-[#FBBF24]">
+                              <span>قيد المراجعة (W):</span>
+                              <span className="font-mono font-bold tabular-nums">
+                                {row.pending.toLocaleString('en-US')}
+                              </span>
+                            </div>
+                            <div className="flex justify-between gap-4 text-[#DC2626] dark:text-[#F87171]">
+                              <span>مرفوض (C+D):</span>
+                              <span className="font-mono font-bold tabular-nums">
+                                {row.rejected.toLocaleString('en-US')}
+                              </span>
+                            </div>
+                            {row.hold > 0 && (
+                              <div className="flex justify-between gap-4 text-[#EA580C] dark:text-[#FB923C]">
+                                <span>معلّق (H):</span>
+                                <span className="font-mono font-bold tabular-nums">
+                                  {row.hold.toLocaleString('en-US')}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      }}
+                    />
+                    <Bar dataKey="approved" stackId="a" fill="var(--chart-completed)" radius={[0, 0, 0, 0]} />
+                    <Bar dataKey="pending" stackId="a" fill="var(--chart-in-progress)" radius={[0, 0, 0, 0]} />
+                    <Bar dataKey="rejected" stackId="a" fill="var(--chart-overdue)" radius={[0, 0, 0, 0]} />
+                    <Bar dataKey="hold" stackId="a" fill="#FB923C" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </section>
+          )}
+
+          {/* Projects Comparison Table */}
+          <section className="bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#262626] shadow-sm dark:shadow-none rounded-2xl overflow-hidden">
+            <div className="p-4 sm:p-5 border-b border-[#E2E8F0] dark:border-[#262626] flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+              <div>
+                <h2 className="text-sm sm:text-base font-extrabold text-[#0F172A] dark:text-[#F4F4F5]">
+                  جدول مقارنة المشاريع (<span className="font-mono tabular-nums">{displayedProjectRows.length}</span>)
+                </h2>
+                <p className="text-xs text-[#64748B] dark:text-[#A1A1AA] mt-0.5">
+                  اضغط على عناوين الأعمدة للترتيب، أو افتح شيت اللوج الخاص بأي مشروع مباشرة.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {/* Search input */}
+                <div className="relative flex-1 sm:flex-initial sm:w-56">
+                  <Search className="w-3.5 h-3.5 text-[#64748B] dark:text-[#A1A1AA] absolute right-2.5 top-2.5 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="بحث باسم المشروع أو الملف..."
+                    className="w-full h-8.5 pr-8 pl-3 rounded-lg bg-[#F8FAFC] dark:bg-[#1A1A1A] border border-[#E2E8F0] dark:border-[#262626] text-xs text-[#0F172A] dark:text-[#F4F4F5] placeholder:text-[#94A3B8] dark:placeholder:text-[#71717A] focus:outline-none focus:ring-2 focus:ring-[#F97316]/30 dark:focus:ring-[#F59E0B]/30 focus:border-[#F97316] dark:focus:border-[#F59E0B]"
+                  />
+                </div>
+
+                {/* Segmented filter */}
+                <div className="inline-flex items-center p-0.5 rounded-lg bg-[#F1F5F9] dark:bg-[#1A1A1A] border border-[#E2E8F0] dark:border-[#262626]">
+                  {(
+                    [
+                      { id: 'all', label: 'الكل' },
+                      { id: 'analyzed', label: 'مُحلَّل' },
+                      { id: 'needs_attention', label: 'بحاجة لمتابعة' },
+                      { id: 'missing', label: 'بدون لوج' }
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setProjectFilter(opt.id)}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                        projectFilter === opt.id
+                          ? 'bg-[#F97316] dark:bg-[#F59E0B] text-white dark:text-[#0A0A0A] shadow-2xs dark:shadow-none'
+                          : 'bg-[#F1F5F9] dark:bg-transparent text-[#475569] dark:text-[#A1A1AA] hover:text-[#0F172A] dark:hover:text-[#F4F4F5]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {displayedProjectRows.length === 0 ? (
+              <div className="p-8 text-center text-xs sm:text-sm text-[#64748B] dark:text-[#A1A1AA]">
+                لا توجد مشاريع مطابقة لخيارات البحث أو التصفية الحالية.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-right border-collapse">
+                  <thead>
+                    <tr className="bg-[#F8FAFC] dark:bg-[#161616] border-b border-[#E2E8F0] dark:border-[#262626] text-[11px] font-extrabold text-[#475569] dark:text-[#A1A1AA]">
+                      <th className="py-2.5 px-4 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => handleSortColumn('name')}
+                          className="inline-flex items-center gap-1 hover:text-[#EA580C] dark:hover:text-[#F59E0B] cursor-pointer"
+                        >
+                          <span>المشروع</span>
+                          <ArrowDownUp className="w-3 h-3 opacity-60" />
+                        </button>
+                      </th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => handleSortColumn('updatedAt')}
+                          className="inline-flex items-center gap-1 hover:text-[#EA580C] dark:hover:text-[#F59E0B] cursor-pointer"
+                        >
+                          <span>ملف اللوج وآخر تحديث</span>
+                          <ArrowDownUp className="w-3 h-3 opacity-60" />
+                        </button>
+                      </th>
+                      <th className="py-2.5 px-2.5 text-center whitespace-nowrap">الشيتات</th>
+                      <th className="py-2.5 px-2.5 text-center whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => handleSortColumn('totalRows')}
+                          className="inline-flex items-center gap-1 hover:text-[#EA580C] dark:hover:text-[#F59E0B] cursor-pointer"
+                        >
+                          <span>الإجمالي</span>
+                          <ArrowDownUp className="w-3 h-3 opacity-60" />
+                        </button>
+                      </th>
+                      <th className="py-2.5 px-2.5 text-center whitespace-nowrap">معتمد (A+B)</th>
+                      <th className="py-2.5 px-2.5 text-center whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => handleSortColumn('pendingCount')}
+                          className="inline-flex items-center gap-1 hover:text-[#EA580C] dark:hover:text-[#F59E0B] cursor-pointer"
+                        >
+                          <span>مراجعة (W)</span>
+                          <ArrowDownUp className="w-3 h-3 opacity-60" />
+                        </button>
+                      </th>
+                      <th className="py-2.5 px-2.5 text-center whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => handleSortColumn('rejectedCount')}
+                          className="inline-flex items-center gap-1 hover:text-[#EA580C] dark:hover:text-[#F59E0B] cursor-pointer"
+                        >
+                          <span>مرفوض (C+D)</span>
+                          <ArrowDownUp className="w-3 h-3 opacity-60" />
+                        </button>
+                      </th>
+                      <th className="py-2.5 px-2.5 text-center whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => handleSortColumn('approvalRate')}
+                          className="inline-flex items-center gap-1 hover:text-[#EA580C] dark:hover:text-[#F59E0B] cursor-pointer"
+                        >
+                          <span>نسبة الاعتماد</span>
+                          <ArrowDownUp className="w-3 h-3 opacity-60" />
+                        </button>
+                      </th>
+                      {canOpenProjectLog && (
+                        <th className="py-2.5 px-3 text-center whitespace-nowrap">إجراء</th>
+                      )}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#F1F5F9] dark:divide-[#262626] text-xs">
+                    {displayedProjectRows.map((row) => (
+                      <ProjectComparisonRow
+                        key={row.project.id}
+                        row={row}
+                        canOpenProjectLog={canOpenProjectLog}
+                        onOpen={() => onOpenProjectExcelLog?.(row.project.id)}
+                      />
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          {/* Bottom Split: Document Categories + Bottlenecks & Freshness Radar */}
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+            {/* Document Type / Sheet Categories Analysis (7 cols) */}
+            <section className="xl:col-span-7 bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#262626] shadow-sm dark:shadow-none rounded-2xl overflow-hidden flex flex-col">
+              <div className="p-4 sm:p-5 border-b border-[#E2E8F0] dark:border-[#262626]">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Filter className="w-4 h-4 text-[#F97316] dark:text-[#F59E0B] shrink-0" />
+                    <h2 className="text-sm sm:text-base font-extrabold text-[#0F172A] dark:text-[#F4F4F5]">
+                      التحليل المجمّع حسب نوع المستند / الشيت
+                    </h2>
+                  </div>
+                  <span className="text-[11px] font-mono tabular-nums px-2 py-0.5 rounded-md bg-[#FFF7ED] dark:bg-[#F59E0B]/10 border border-[#FED7AA] dark:border-[#F59E0B]/25 text-[#EA580C] dark:text-[#F59E0B] font-bold">
+                    {categories.length} تصنيف
+                  </span>
+                </div>
+                <p className="text-xs text-[#64748B] dark:text-[#A1A1AA] mt-1">
+                  تجميع تلقائي للشيتات المتشابهة (IR، SD، MIR، RFI، MOS...) عبر المشاريع — اضغط على أي تصنيف لعرض مساهمة كل مشروع.
+                </p>
+              </div>
+
+              {categories.length === 0 ? (
+                <div className="p-8 text-center text-xs text-[#64748B] dark:text-[#A1A1AA] flex-1 flex flex-col items-center justify-center">
+                  <FolderOpen className="w-8 h-8 text-[#CBD5E1] dark:text-[#52525B] mb-2" />
+                  <span>لا توجد شيتات محلّلة بعد لعرض توزيع الأنواع.</span>
+                </div>
+              ) : (
+                <div className="divide-y divide-[#F1F5F9] dark:divide-[#262626]">
+                  {categories.map((cat) => {
+                    const isExpanded = expandedCategoryCode === cat.code;
+                    const total = Math.max(1, cat.totalRows);
+                    const appPct = (cat.approvedCount / total) * 100;
+                    const penPct = (cat.pendingCount / total) * 100;
+                    const rejPct = (cat.rejectedCount / total) * 100;
+
+                    return (
+                      <div key={cat.code}>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedCategoryCode(isExpanded ? null : cat.code)
+                          }
+                          aria-expanded={isExpanded}
+                          className="w-full text-right px-4 sm:px-5 py-3 hover:bg-[#FFF7ED]/50 dark:hover:bg-[#1A1A1A] transition-colors cursor-pointer"
+                        >
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <span className="w-12 text-center py-0.5 rounded bg-[#FFF7ED] dark:bg-[#F59E0B]/10 border border-[#FED7AA] dark:border-[#F59E0B]/25 font-mono text-[11px] font-extrabold text-[#EA580C] dark:text-[#F59E0B] shrink-0">
+                                {cat.code}
+                              </span>
+                              <div className="min-w-0">
+                                <div className="text-xs sm:text-sm font-bold text-[#0F172A] dark:text-[#F4F4F5] truncate">
+                                  {cat.labelAr}
+                                </div>
+                                <div className="text-[11px] text-[#64748B] dark:text-[#A1A1AA]">
+                                  <span className="font-mono tabular-nums">{cat.projectsCount}</span> مشروع ·{' '}
+                                  <span className="font-mono tabular-nums">{cat.sheetsCount}</span> شيت
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-3 sm:gap-4 shrink-0">
+                              <div className="text-left">
+                                <div className="font-mono text-xs sm:text-sm font-extrabold tabular-nums text-[#0F172A] dark:text-[#F4F4F5]">
+                                  {cat.totalRows.toLocaleString('en-US')}
+                                </div>
+                                <div
+                                  className={`font-mono text-[11px] font-bold tabular-nums ${
+                                    cat.approvalRate >= 75
+                                      ? 'text-[#059669] dark:text-[#34D399]'
+                                      : cat.approvalRate >= 45
+                                        ? 'text-[#D97706] dark:text-[#FBBF24]'
+                                        : 'text-[#DC2626] dark:text-[#F87171]'
+                                  }`}
+                                >
+                                  {cat.approvalRate}% اعتماد
+                                </div>
+                              </div>
+                              {isExpanded ? (
+                                <ChevronUp className="w-4 h-4 text-[#64748B] dark:text-[#A1A1AA]" />
+                              ) : (
+                                <ChevronDown className="w-4 h-4 text-[#64748B] dark:text-[#A1A1AA]" />
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Compact proportional stacked progress bar */}
+                          <div className="mt-2.5 flex items-center gap-3">
+                            <div className="flex-1 h-2 rounded-xs bg-[#F1F5F9] dark:bg-[#262626] overflow-hidden flex">
+                              {appPct > 0 && (
+                                <div
+                                  style={{ width: `${appPct}%` }}
+                                  className="bg-[#10B981] dark:bg-[#34D399] h-full"
+                                />
+                              )}
+                              {penPct > 0 && (
+                                <div
+                                  style={{ width: `${penPct}%` }}
+                                  className="bg-[#F59E0B] h-full"
+                                />
+                              )}
+                              {rejPct > 0 && (
+                                <div
+                                  style={{ width: `${rejPct}%` }}
+                                  className="bg-[#EF4444] dark:bg-[#F87171] h-full"
+                                />
+                              )}
+                            </div>
+                            <div className="hidden sm:flex items-center gap-2.5 text-[11px] font-mono tabular-nums shrink-0">
+                              <span className="text-[#059669] dark:text-[#34D399] font-semibold">
+                                A/B:{cat.approvedCount}
+                              </span>
+                              <span className="text-[#D97706] dark:text-[#FBBF24] font-semibold">
+                                W:{cat.pendingCount}
+                              </span>
+                              <span className="text-[#DC2626] dark:text-[#F87171] font-semibold">
+                                C/D:{cat.rejectedCount}
+                              </span>
+                            </div>
+                          </div>
+                        </button>
+
+                        {/* Expanded per-project breakdown */}
+                        {isExpanded && (
+                          <div className="bg-[#F8FAFC] dark:bg-[#0F0F0F] border-t border-[#E2E8F0] dark:border-[#262626] px-4 sm:px-5 py-2.5 space-y-1.5">
+                            {cat.contributions.map((contrib) => (
+                              <div
+                                key={contrib.projectId}
+                                className="flex flex-wrap items-center justify-between gap-2 py-1.5 border-b last:border-b-0 border-[#E2E8F0] dark:border-[#262626] text-xs"
+                              >
+                                <div className="min-w-0">
+                                  <div className="font-bold text-[#0F172A] dark:text-[#F4F4F5] truncate">
+                                    {contrib.projectName}
+                                  </div>
+                                  <div className="text-[11px] text-[#64748B] dark:text-[#A1A1AA] truncate">
+                                    {contrib.sheetNames.join(' · ')}
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-3 font-mono text-[11px] tabular-nums shrink-0">
+                                  <span className="font-bold text-[#0F172A] dark:text-[#F4F4F5]">
+                                    {contrib.totalRows}
+                                  </span>
+                                  <span className="text-[#059669] dark:text-[#34D399] font-semibold">
+                                    {contrib.approvalRate}%
+                                  </span>
+                                  <span className="text-[#D97706] dark:text-[#FBBF24] font-semibold">
+                                    W:{contrib.pendingCount}
+                                  </span>
+                                  <span className="text-[#DC2626] dark:text-[#F87171] font-semibold">
+                                    C/D:{contrib.rejectedCount}
+                                  </span>
+                                  {canOpenProjectLog && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        onOpenProjectExcelLog?.(contrib.projectId)
+                                      }
+                                      className="text-[#EA580C] dark:text-[#F59E0B] hover:underline font-sans font-bold cursor-pointer inline-flex items-center gap-0.5"
+                                    >
+                                      <span>فتح</span>
+                                      <ArrowUpLeft className="w-3 h-3" />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
+            {/* Right Column: Bottlenecks + Freshness Alerts (5 cols) */}
+            <div className="xl:col-span-5 space-y-5">
+              {/* Bottlenecks Radar */}
+              <section className="bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#262626] shadow-sm dark:shadow-none rounded-2xl overflow-hidden">
+                <div className="p-4 border-b border-[#E2E8F0] dark:border-[#262626] flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 text-[#EF4444] dark:text-[#F87171] shrink-0" />
+                    <h2 className="text-sm font-extrabold text-[#0F172A] dark:text-[#F4F4F5]">
+                      رادار الاختناقات
+                    </h2>
+                  </div>
+
+                  <div className="inline-flex items-center p-0.5 rounded-lg bg-[#F1F5F9] dark:bg-[#1A1A1A] border border-[#E2E8F0] dark:border-[#262626]">
+                    <button
+                      type="button"
+                      onClick={() => setBottleneckMode('rejected')}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+                        bottleneckMode === 'rejected'
+                          ? 'bg-[#F97316] dark:bg-[#F59E0B] text-white dark:text-[#0A0A0A] shadow-2xs dark:shadow-none'
+                          : 'bg-[#F1F5F9] dark:bg-transparent text-[#475569] dark:text-[#A1A1AA] hover:text-[#0F172A] dark:hover:text-[#F4F4F5]'
+                      }`}
+                    >
+                      الأعلى رفضاً (C+D)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBottleneckMode('pending')}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+                        bottleneckMode === 'pending'
+                          ? 'bg-[#F97316] dark:bg-[#F59E0B] text-white dark:text-[#0A0A0A] shadow-2xs dark:shadow-none'
+                          : 'bg-[#F1F5F9] dark:bg-transparent text-[#475569] dark:text-[#A1A1AA] hover:text-[#0F172A] dark:hover:text-[#F4F4F5]'
+                      }`}
+                    >
+                      الأعلى انتظاراً (W)
+                    </button>
+                  </div>
+                </div>
+
+                {activeBottlenecks.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-[#64748B] dark:text-[#A1A1AA]">
+                    {bottleneckMode === 'rejected'
+                      ? 'لا توجد بنود مرفوضة (C/D) مسجّلة في الشيتات المحلّلة حالياً.'
+                      : 'لا توجد بنود معلّقة للمراجعة (W) في الشيتات المحلّلة حالياً.'}
+                  </div>
+                ) : (
+                  <div className="divide-y divide-[#F1F5F9] dark:divide-[#262626]">
+                    {activeBottlenecks.map((item) => {
+                      const metricCount =
+                        bottleneckMode === 'rejected'
+                          ? item.rejectedCount
+                          : item.pendingCount;
+                      const metricPct =
+                        item.totalRows > 0
+                          ? Math.round((metricCount / item.totalRows) * 100)
+                          : 0;
+
+                      return (
+                        <div
+                          key={item.id}
+                          className="px-4 py-3 flex items-center justify-between gap-3 hover:bg-[#FFF7ED]/50 dark:hover:bg-[#1A1A1A] transition-colors"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-extrabold text-[#0F172A] dark:text-[#F4F4F5] truncate">
+                              {item.sheetName}
+                            </div>
+                            <div className="text-[11px] text-[#64748B] dark:text-[#A1A1AA] truncate mt-0.5">
+                              {item.projectName}
+                              {item.lastCode && (
+                                <span
+                                  dir="ltr"
+                                  className="inline-block font-mono text-[10px] text-[#EA580C] dark:text-[#F59E0B] font-semibold mr-1.5"
+                                >
+                                  · {item.lastCode}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-3 shrink-0">
+                            <div className="text-left font-mono tabular-nums">
+                              <div
+                                className={`text-sm font-extrabold ${
+                                  bottleneckMode === 'rejected'
+                                    ? 'text-[#EF4444] dark:text-[#F87171]'
+                                    : 'text-[#F59E0B] dark:text-[#FBBF24]'
+                                }`}
+                              >
+                                {metricCount.toLocaleString('en-US')}
+                              </div>
+                              <div className="text-[10px] text-[#64748B] dark:text-[#A1A1AA]">
+                                {metricPct}% من {item.totalRows}
+                              </div>
+                            </div>
+
+                            {canOpenProjectLog && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenProjectExcelLog?.(item.projectId)}
+                                title={`فتح شيت اللوج لمشروع ${item.projectName}`}
+                                className="w-7 h-7 rounded-lg border border-[#E2E8F0] dark:border-[#262626] flex items-center justify-center text-[#64748B] dark:text-[#A1A1AA] hover:text-[#EA580C] dark:hover:text-[#F59E0B] hover:border-[#FED7AA] dark:hover:border-[#F59E0B]/40 hover:bg-[#FFF7ED] dark:hover:bg-[#F59E0B]/10 transition-colors cursor-pointer"
+                              >
+                                <ArrowUpLeft className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+
+              {/* Freshness & Coverage Alerts */}
+              <section className="bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#262626] shadow-sm dark:shadow-none rounded-2xl overflow-hidden">
+                <div className="p-4 border-b border-[#E2E8F0] dark:border-[#262626] flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Clock className="w-4 h-4 text-[#F59E0B] shrink-0" />
+                    <h2 className="text-sm font-extrabold text-[#0F172A] dark:text-[#F4F4F5]">
+                      حداثة اللوجات والتنبيهات
+                    </h2>
+                  </div>
+                  <span className="text-[11px] font-mono tabular-nums text-[#64748B] dark:text-[#A1A1AA]">
+                    {staleOrMissingProjects.length} تنبيه
+                  </span>
+                </div>
+
+                {staleOrMissingProjects.length === 0 ? (
+                  <div className="p-6 text-center space-y-1.5">
+                    <CheckCircle2 className="w-7 h-7 text-[#10B981] dark:text-[#34D399] mx-auto" />
+                    <div className="text-xs font-bold text-[#0F172A] dark:text-[#F4F4F5]">
+                      جميع المشاريع محدّثة ومحلّلة بالكامل
+                    </div>
+                    <p className="text-[11px] text-[#64748B] dark:text-[#A1A1AA]">
+                      كل مشروع لديه شيت لوج محدّث خلال آخر <span className="font-mono tabular-nums">{STALE_DAYS_THRESHOLD}</span> أيام.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="divide-y divide-[#F1F5F9] dark:divide-[#262626] max-h-80 overflow-y-auto">
+                    {staleOrMissingProjects.map((row) => (
+                      <div
+                        key={row.project.id}
+                        className="px-4 py-3 flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-[#0F172A] dark:text-[#F4F4F5] truncate">
+                            {row.project.name}
+                          </div>
+                          <div className="text-[11px] mt-0.5">
+                            {!row.hasLog ? (
+                              <span className="text-[#DC2626] dark:text-[#F87171] font-semibold">
+                                لا يوجد شيت لوج مرفوع حتى الآن
+                              </span>
+                            ) : !row.hasSummary ? (
+                              <span className="text-[#D97706] dark:text-[#FBBF24] font-semibold">
+                                يحتاج فتح شيت اللوج مرة واحدة لتحديث الملخص التحليلي
+                              </span>
+                            ) : (
+                              <span className="text-[#D97706] dark:text-[#FBBF24] font-semibold">
+                                آخر تحديث {formatRelativeDaysAr(row.daysSinceUpdate)} (
+                                <span className="font-mono tabular-nums">
+                                  {formatShortArabicDate(row.updatedAtIso)}
+                                </span>
+                                )
+                                {row.latestLog?.uploaderName
+                                  ? ` · ${row.latestLog.uploaderName}`
+                                  : ''}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {canOpenProjectLog && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenProjectExcelLog?.(row.project.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#FED7AA] dark:border-[#F59E0B]/30 bg-[#FFF7ED] dark:bg-[#F59E0B]/10 hover:bg-[#FFEDD5] dark:hover:bg-[#F59E0B] text-[11px] font-bold text-[#EA580C] dark:text-[#F59E0B] dark:hover:text-[#0A0A0A] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                          >
+                            <span>{row.hasLog ? 'فتح اللوج' : 'رفع لوج'}</span>
+                            <ArrowUpLeft className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+};
+
+interface ProjectComparisonRowProps {
+  row: ProjectLogAnalyticsRow;
+  canOpenProjectLog: boolean;
+  onOpen: () => void;
+}
+
+const ProjectComparisonRow: React.FC<ProjectComparisonRowProps> = ({
+  row,
+  canOpenProjectLog,
+  onOpen
+}) => {
+  const rateColor =
+    !row.hasSummary
+      ? 'text-[#94A3B8] dark:text-[#71717A]'
+      : row.approvalRate >= 75
+        ? 'text-[#059669] dark:text-[#34D399]'
+        : row.approvalRate >= 45
+          ? 'text-[#D97706] dark:text-[#FBBF24]'
+          : 'text-[#DC2626] dark:text-[#F87171]';
+
+  const barColor =
+    row.approvalRate >= 75
+      ? 'bg-[#10B981] dark:bg-[#34D399]'
+      : row.approvalRate >= 45
+        ? 'bg-[#F59E0B]'
+        : 'bg-[#EF4444] dark:bg-[#F87171]';
+
+  return (
+    <tr className="hover:bg-[#FFF7ED]/40 dark:hover:bg-[#1A1A1A] transition-colors">
+      <td className="py-3 px-4">
+        <div className="font-bold text-[#0F172A] dark:text-[#F4F4F5] leading-snug">
+          {row.project.name}
+        </div>
+        {row.project.code && (
+          <div dir="ltr" className="text-[10.5px] font-mono text-[#64748B] dark:text-[#A1A1AA] mt-0.5 text-right">
+            {row.project.code}
+          </div>
+        )}
+      </td>
+
+      <td className="py-3 px-3 max-w-[260px]">
+        {row.latestLog ? (
+          <div className="min-w-0">
+            <div
+              className="font-semibold text-[#0F172A] dark:text-[#F4F4F5] truncate"
+              title={row.latestLog.fileName}
+            >
+              {row.latestLog.fileName}
+            </div>
+            <div className="text-[11px] text-[#64748B] dark:text-[#A1A1AA] mt-0.5 flex flex-wrap items-center gap-x-1.5">
+              <span className="font-mono tabular-nums">{formatShortArabicDate(row.updatedAtIso)}</span>
+              {row.isStale && (
+                <span className="text-[#D97706] dark:text-[#FBBF24] font-bold">
+                  ({formatRelativeDaysAr(row.daysSinceUpdate)})
+                </span>
+              )}
+              {!row.hasSummary && (
+                <span className="text-[#D97706] dark:text-[#FBBF24] font-bold">
+                  · بانتظار تحديث الملخص
+                </span>
+              )}
+            </div>
+          </div>
+        ) : (
+          <span className="text-[#DC2626] dark:text-[#F87171] font-semibold">
+            لا يوجد شيت لوج مرفوع
+          </span>
+        )}
+      </td>
+
+      <td className="py-3 px-2.5 text-center font-mono tabular-nums text-[#64748B] dark:text-[#A1A1AA]">
+        {row.hasSummary ? row.sheetsCount : '—'}
+      </td>
+
+      <td className="py-3 px-2.5 text-center font-mono font-extrabold tabular-nums text-[#0F172A] dark:text-[#F4F4F5]">
+        {row.hasSummary ? row.totalRows.toLocaleString('en-US') : '—'}
+      </td>
+
+      <td className="py-3 px-2.5 text-center font-mono font-bold tabular-nums text-[#059669] dark:text-[#34D399]">
+        {row.hasSummary ? row.approvedCount.toLocaleString('en-US') : '—'}
+      </td>
+
+      <td className="py-3 px-2.5 text-center font-mono font-bold tabular-nums text-[#D97706] dark:text-[#FBBF24]">
+        {row.hasSummary ? row.pendingCount.toLocaleString('en-US') : '—'}
+      </td>
+
+      <td className="py-3 px-2.5 text-center font-mono font-bold tabular-nums text-[#DC2626] dark:text-[#F87171]">
+        {row.hasSummary ? row.rejectedCount.toLocaleString('en-US') : '—'}
+      </td>
+
+      <td className="py-3 px-2.5 text-center">
+        {row.hasSummary ? (
+          <div className="inline-flex flex-col items-center gap-1 min-w-[64px]">
+            <span className={`font-mono font-extrabold tabular-nums ${rateColor}`}>
+              {row.approvalRate}%
+            </span>
+            <div className="w-14 h-1.5 rounded-xs bg-[#F1F5F9] dark:bg-[#262626] overflow-hidden">
+              <div
+                style={{ width: `${Math.min(100, Math.max(0, row.approvalRate))}%` }}
+                className={`h-full ${barColor}`}
+              />
+            </div>
+          </div>
+        ) : (
+          <span className="text-[#94A3B8] dark:text-[#71717A]">—</span>
+        )}
+      </td>
+
+      {canOpenProjectLog && (
+        <td className="py-3 px-3 text-center">
+          <button
+            type="button"
+            onClick={onOpen}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#FED7AA] dark:border-[#F59E0B]/30 bg-[#FFF7ED] dark:bg-[#F59E0B]/10 hover:bg-[#F97316] dark:hover:bg-[#F59E0B] hover:border-[#F97316] dark:hover:border-[#F59E0B] text-[#EA580C] dark:text-[#F59E0B] hover:text-white dark:hover:text-[#0A0A0A] text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <span>{row.hasLog ? 'فتح اللوج' : 'رفع'}</span>
+            <ArrowUpLeft className="w-3 h-3" />
+          </button>
+        </td>
+      )}
+    </tr>
+  );
+};

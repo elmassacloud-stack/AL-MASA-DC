@@ -23,7 +23,8 @@ import {
   ClipboardCheck,
   History,
   FolderArchive,
-  Wallet
+  Wallet,
+  BarChart3
 } from 'lucide-react';
 import { Project, UserProfile, UserRole } from '../../types';
 import { canAccessTab, isArchivePilotProject } from '../../utils/accessControl';
@@ -221,16 +222,16 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
           isCollapsed ? 'justify-center px-2' : 'justify-between px-3'
         } py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer relative group ${
           isActive
-            ? 'bg-blue-600 text-white shadow-xs shadow-blue-600/20'
-            : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80'
+            ? 'bg-blue-600 text-white shadow-xs shadow-blue-600/20 dark:bg-[#F59E0B] dark:text-[#0A0A0A] dark:shadow-none'
+            : 'text-slate-700 dark:text-[#A1A1AA] hover:bg-slate-100 dark:hover:bg-[#1A1A1A] dark:hover:text-[#F4F4F5]'
         }`}
       >
         <div className="flex items-center gap-2.5 min-w-0">
           <Icon
             className={`w-4 h-4 shrink-0 ${
               isActive
-                ? 'text-white'
-                : 'text-slate-500 dark:text-slate-400 group-hover:text-blue-600 dark:group-hover:text-blue-400'
+                ? 'text-white dark:text-[#0A0A0A]'
+                : 'text-slate-500 dark:text-[#A1A1AA] group-hover:text-blue-600 dark:group-hover:text-[#F59E0B]'
             }`}
           />
           {!isCollapsed && <span className="truncate">{item.label}</span>}
@@ -238,8 +239,9 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
 
         {!isCollapsed && typeof item.badge === 'number' && item.badge > 0 && (
           <span
-            className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono font-extrabold shrink-0 ${
-              isActive ? 'bg-white/20 text-white' : badgeColor
+            dir="ltr"
+            className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono tabular-nums font-extrabold shrink-0 ${
+              isActive ? 'bg-white/20 text-white dark:bg-[#0A0A0A]/20 dark:text-[#0A0A0A]' : badgeColor
             }`}
           >
             {item.badge}
@@ -256,28 +258,34 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
   };
 
   const sidebarContent = (
-    <div className="h-full flex flex-col bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 select-none">
+    <div className="h-full flex flex-col bg-white dark:bg-[#0F0F0F] border-l border-slate-200 dark:border-[#262626] select-none">
       {/* Sidebar Brand & Collapse Header */}
       <div
-        className={`h-16 px-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center shrink-0 ${
+        className={`h-16 px-3.5 border-b border-slate-200 dark:border-[#262626] flex items-center shrink-0 ${
           isCollapsed ? 'justify-center' : 'justify-between gap-2'
         }`}
       >
         {!isCollapsed && (
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-xs shadow-blue-600/25 shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-blue-600 dark:bg-[#F59E0B] text-white dark:text-[#0A0A0A] flex items-center justify-center shadow-xs shadow-blue-600/25 dark:shadow-none shrink-0">
               <FolderArchive className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <div className="text-sm font-extrabold text-slate-900 dark:text-white truncate leading-tight">
+              <div
+                dir="ltr"
+                className="text-sm font-extrabold font-mono text-slate-900 dark:text-[#F4F4F5] truncate leading-tight text-right"
+              >
                 DC DEPARTMENT
               </div>
-              <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 truncate flex items-center gap-1.5">
+              <div className="text-[10px] font-semibold text-slate-500 dark:text-[#A1A1AA] truncate flex items-center gap-1.5">
                 <span className="truncate">
                   {role === 'admin' ? 'لوحة الإدارة المركزية' : 'بوابة مهندس الموقع'}
                 </span>
                 {isViewOnly && (
-                  <span className="px-1.5 py-0.2 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 font-mono text-[9px] font-extrabold shrink-0">
+                  <span
+                    dir="ltr"
+                    className="px-1.5 py-0.2 rounded bg-amber-100 dark:bg-[#F59E0B]/15 text-amber-800 dark:text-[#F59E0B] font-mono text-[9px] font-extrabold shrink-0"
+                  >
                     VIEW
                   </span>
                 )}
@@ -327,6 +335,13 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                 icon: LayoutDashboard
               })}
 
+            {canAccessTab(currentUser, 'excel-logs-dashboard') &&
+              renderMainNavButton({
+                id: 'excel-logs-dashboard',
+                label: 'لوحة تحليل اللوجات',
+                icon: BarChart3
+              })}
+
             {/* LEVEL 1: PROJECTS 3-LEVEL NESTED ACCORDION */}
             {visibleSubTabs.length > 0 && (
             <div className="pt-0.5">
@@ -339,16 +354,16 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                   isCollapsed ? 'justify-center px-2' : 'justify-between px-3'
                 } py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
                   isAnyProjectSubTabActive
-                    ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800/80'
-                    : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80'
+                    ? 'bg-blue-50 dark:bg-[#F59E0B]/10 text-blue-700 dark:text-[#F59E0B] border border-blue-200/80 dark:border-[#F59E0B]/30'
+                    : 'text-slate-700 dark:text-[#A1A1AA] hover:bg-slate-100 dark:hover:bg-[#1A1A1A] dark:hover:text-[#F4F4F5]'
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <FolderKanban
                     className={`w-4 h-4 shrink-0 ${
                       isAnyProjectSubTabActive
-                        ? 'text-blue-600 dark:text-blue-400'
-                        : 'text-slate-500 dark:text-slate-400'
+                        ? 'text-blue-600 dark:text-[#F59E0B]'
+                        : 'text-slate-500 dark:text-[#A1A1AA]'
                     }`}
                   />
                   {!isCollapsed && <span className="truncate">المشاريع</span>}
@@ -357,10 +372,11 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                 {!isCollapsed && (
                   <div className="flex items-center gap-1.5 shrink-0">
                     <span
-                      className={`px-1.5 py-0.5 rounded-md font-mono text-[10px] font-extrabold ${
+                      dir="ltr"
+                      className={`px-1.5 py-0.5 rounded-md font-mono tabular-nums text-[10px] font-extrabold ${
                         isAnyProjectSubTabActive
-                          ? 'bg-blue-600 text-white'
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                          ? 'bg-blue-600 text-white dark:bg-[#F59E0B] dark:text-[#0A0A0A]'
+                          : 'bg-slate-100 dark:bg-[#1A1A1A] text-slate-600 dark:text-[#A1A1AA]'
                       }`}
                     >
                       {sortedProjects.length}
@@ -376,7 +392,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
 
               {/* LEVEL 2: DYNAMIC PROJECTS LIST */}
               {!isCollapsed && isProjectsGroupOpen && (
-                <div className="mt-1.5 mr-2.5 pr-2.5 border-r-2 border-slate-200 dark:border-slate-800 space-y-1">
+                <div className="mt-1.5 mr-2.5 pr-2.5 border-r-2 border-slate-200 dark:border-[#262626] space-y-1">
                   {sortedProjects.length > 6 && (
                     <div className="relative mb-1.5">
                       <input
@@ -411,17 +427,17 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                             title={`${project.name}${project.code ? ` (${project.code})` : ''}`}
                             className={`w-full flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                               isProjectSelected
-                                ? 'bg-blue-50/90 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300'
-                                : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                                ? 'bg-blue-50/90 dark:bg-[#F59E0B]/10 text-blue-700 dark:text-[#F59E0B]'
+                                : 'text-slate-700 dark:text-[#A1A1AA] hover:bg-slate-100 dark:hover:bg-[#1A1A1A] dark:hover:text-[#F4F4F5]'
                             }`}
                           >
                             <div className="flex items-center gap-2 min-w-0">
                               <span
                                 className={`w-2 h-2 rounded-full shrink-0 ${
                                   isProjectSelected
-                                    ? 'bg-blue-600'
+                                    ? 'bg-blue-600 dark:bg-[#F59E0B]'
                                     : project.status === 'active'
-                                      ? 'bg-emerald-500'
+                                      ? 'bg-emerald-500 dark:bg-[#34D399]'
                                       : 'bg-slate-400'
                                 }`}
                               />
@@ -431,7 +447,8 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                             <div className="flex items-center gap-1 shrink-0">
                               {projPendingDeliverables > 0 && (
                                 <span
-                                  className="px-1.5 py-0.2 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 font-mono text-[10px] font-bold"
+                                  dir="ltr"
+                                  className="px-1.5 py-0.2 rounded bg-amber-100 dark:bg-[#F59E0B]/15 text-amber-800 dark:text-[#F59E0B] font-mono tabular-nums text-[10px] font-bold"
                                   title={`${projPendingDeliverables} تسليم بانتظار الاستلام`}
                                 >
                                   {projPendingDeliverables}
@@ -447,7 +464,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
 
                           {/* LEVEL 3: SUB-TABS FOR THIS PROJECT */}
                           {isProjectExpanded && (
-                            <div className="mr-2.5 pr-2.5 border-r border-slate-200 dark:border-slate-700/80 space-y-0.5 py-0.5">
+                            <div className="mr-2.5 pr-2.5 border-r border-slate-200 dark:border-[#262626] space-y-0.5 py-0.5">
                               {visibleSubTabs
                                 .filter((sub) => {
                                   if (sub.id === 'project-archive') {
@@ -471,26 +488,27 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                                     onClick={() => handleSubTabClick(project.id, sub.id)}
                                     className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] font-bold transition-all cursor-pointer ${
                                       isSubActive
-                                        ? 'bg-blue-600 text-white shadow-2xs'
-                                        : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-slate-200'
+                                        ? 'bg-blue-600 text-white shadow-2xs dark:bg-[#F59E0B] dark:text-[#0A0A0A] dark:shadow-none'
+                                        : 'text-slate-600 dark:text-[#A1A1AA] hover:bg-slate-100 dark:hover:bg-[#1A1A1A] hover:text-slate-900 dark:hover:text-[#F4F4F5]'
                                     }`}
                                   >
                                     <div className="flex items-center gap-2 min-w-0">
                                       <SubIcon
                                         className={`w-3.5 h-3.5 shrink-0 ${
                                           isSubActive
-                                            ? 'text-white'
-                                            : 'text-slate-400 dark:text-slate-500'
+                                            ? 'text-white dark:text-[#0A0A0A]'
+                                            : 'text-slate-400 dark:text-[#71717A]'
                                         }`}
                                       />
                                       <span className="truncate">{sub.label}</span>
                                     </div>
                                     {showDeliverableBadge && (
                                       <span
-                                        className={`px-1.5 py-0.2 rounded font-mono text-[10px] font-bold shrink-0 ${
+                                        dir="ltr"
+                                        className={`px-1.5 py-0.2 rounded font-mono tabular-nums text-[10px] font-bold shrink-0 ${
                                           isSubActive
-                                            ? 'bg-white/20 text-white'
-                                            : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                                            ? 'bg-white/20 text-white dark:bg-[#0A0A0A]/20 dark:text-[#0A0A0A]'
+                                            : 'bg-amber-100 text-amber-800 dark:bg-[#F59E0B]/15 dark:text-[#F59E0B]'
                                         }`}
                                       >
                                         {projPendingDeliverables}
@@ -563,6 +581,13 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
         {/* SITE ENGINEER MAIN TABS */}
         {role === 'site' && (
           <>
+            {canAccessTab(currentUser, 'excel-logs-dashboard') &&
+              renderMainNavButton({
+                id: 'excel-logs-dashboard',
+                label: 'لوحة تحليل اللوجات',
+                icon: BarChart3
+              })}
+
             {/* LEVEL 1: PROJECTS 3-LEVEL NESTED ACCORDION */}
             {visibleSubTabs.length > 0 && (
             <div className="pt-0.5">
@@ -575,16 +600,16 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                   isCollapsed ? 'justify-center px-2' : 'justify-between px-3'
                 } py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
                   isAnyProjectSubTabActive
-                    ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800/80'
-                    : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80'
+                    ? 'bg-blue-50 dark:bg-[#F59E0B]/10 text-blue-700 dark:text-[#F59E0B] border border-blue-200/80 dark:border-[#F59E0B]/30'
+                    : 'text-slate-700 dark:text-[#A1A1AA] hover:bg-slate-100 dark:hover:bg-[#1A1A1A] dark:hover:text-[#F4F4F5]'
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <FolderKanban
                     className={`w-4 h-4 shrink-0 ${
                       isAnyProjectSubTabActive
-                        ? 'text-blue-600 dark:text-blue-400'
-                        : 'text-slate-500 dark:text-slate-400'
+                        ? 'text-blue-600 dark:text-[#F59E0B]'
+                        : 'text-slate-500 dark:text-[#A1A1AA]'
                     }`}
                   />
                   {!isCollapsed && <span className="truncate">المشاريع</span>}
@@ -592,10 +617,11 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                 {!isCollapsed && (
                   <div className="flex items-center gap-1.5 shrink-0">
                     <span
-                      className={`px-1.5 py-0.5 rounded-md font-mono text-[10px] font-extrabold ${
+                      dir="ltr"
+                      className={`px-1.5 py-0.5 rounded-md font-mono tabular-nums text-[10px] font-extrabold ${
                         isAnyProjectSubTabActive
-                          ? 'bg-blue-600 text-white'
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                          ? 'bg-blue-600 text-white dark:bg-[#F59E0B] dark:text-[#0A0A0A]'
+                          : 'bg-slate-100 dark:bg-[#1A1A1A] text-slate-600 dark:text-[#A1A1AA]'
                       }`}
                     >
                       {sortedProjects.length}
@@ -611,7 +637,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
 
               {/* LEVEL 2: ASSIGNED PROJECTS LIST */}
               {!isCollapsed && isProjectsGroupOpen && (
-                <div className="mt-1.5 mr-2.5 pr-2.5 border-r-2 border-slate-200 dark:border-slate-800 space-y-1">
+                <div className="mt-1.5 mr-2.5 pr-2.5 border-r-2 border-slate-200 dark:border-[#262626] space-y-1">
                   {sortedProjects.length > 6 && (
                     <div className="relative mb-1.5">
                       <input
@@ -619,7 +645,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                         value={projectSearch}
                         onChange={(e) => setProjectSearch(e.target.value)}
                         placeholder="بحث سريع في المشاريع..."
-                        className="w-full h-8 pr-7 pl-2 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-lg text-[11px] text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                        className="w-full h-8 pr-7 pl-2 bg-slate-50 dark:bg-[#121212] border border-slate-200 dark:border-[#262626] rounded-lg text-[11px] text-slate-800 dark:text-[#F4F4F5] focus:outline-none focus:ring-1 focus:ring-blue-500 dark:focus:ring-[#F59E0B]"
                       />
                       <Search className="w-3.5 h-3.5 text-slate-400 absolute right-2 top-2.5 pointer-events-none" />
                     </div>
@@ -648,17 +674,17 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                             title={`${project.name}${project.code ? ` (${project.code})` : ''}`}
                             className={`w-full flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                               isProjectSelected
-                                ? 'bg-blue-50/90 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300'
-                                : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                                ? 'bg-blue-50/90 dark:bg-[#F59E0B]/10 text-blue-700 dark:text-[#F59E0B]'
+                                : 'text-slate-700 dark:text-[#A1A1AA] hover:bg-slate-100 dark:hover:bg-[#1A1A1A] dark:hover:text-[#F4F4F5]'
                             }`}
                           >
                             <div className="flex items-center gap-2 min-w-0">
                               <span
                                 className={`w-2 h-2 rounded-full shrink-0 ${
                                   isProjectSelected
-                                    ? 'bg-blue-600'
+                                    ? 'bg-blue-600 dark:bg-[#F59E0B]'
                                     : project.status === 'active'
-                                      ? 'bg-emerald-500'
+                                      ? 'bg-emerald-500 dark:bg-[#34D399]'
                                       : 'bg-slate-400'
                                 }`}
                               />
@@ -668,7 +694,8 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                             <div className="flex items-center gap-1 shrink-0">
                               {projPendingDeliverables > 0 && (
                                 <span
-                                  className="px-1.5 py-0.2 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 font-mono text-[10px] font-bold"
+                                  dir="ltr"
+                                  className="px-1.5 py-0.2 rounded bg-amber-100 dark:bg-[#F59E0B]/15 text-amber-800 dark:text-[#F59E0B] font-mono tabular-nums text-[10px] font-bold"
                                   title={`${projPendingDeliverables} تسليم بانتظار الاستلام`}
                                 >
                                   {projPendingDeliverables}
@@ -684,7 +711,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
 
                           {/* LEVEL 3: SITE SUB-TABS FOR THIS PROJECT */}
                           {isProjectExpanded && (
-                            <div className="mr-2.5 pr-2.5 border-r border-slate-200 dark:border-slate-700/80 space-y-0.5 py-0.5">
+                            <div className="mr-2.5 pr-2.5 border-r border-slate-200 dark:border-[#262626] space-y-0.5 py-0.5">
                               {visibleSubTabs.map((sub) => {
                                 const SubIcon = sub.icon;
                                 const isSubActive =
@@ -701,26 +728,27 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                                     onClick={() => handleSubTabClick(project.id, sub.id)}
                                     className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] font-bold transition-all cursor-pointer ${
                                       isSubActive
-                                        ? 'bg-blue-600 text-white shadow-2xs'
-                                        : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-slate-200'
+                                        ? 'bg-blue-600 text-white shadow-2xs dark:bg-[#F59E0B] dark:text-[#0A0A0A] dark:shadow-none'
+                                        : 'text-slate-600 dark:text-[#A1A1AA] hover:bg-slate-100 dark:hover:bg-[#1A1A1A] hover:text-slate-900 dark:hover:text-[#F4F4F5]'
                                     }`}
                                   >
                                     <div className="flex items-center gap-2 min-w-0">
                                       <SubIcon
                                         className={`w-3.5 h-3.5 shrink-0 ${
                                           isSubActive
-                                            ? 'text-white'
-                                            : 'text-slate-400 dark:text-slate-500'
+                                            ? 'text-white dark:text-[#0A0A0A]'
+                                            : 'text-slate-400 dark:text-[#71717A]'
                                         }`}
                                       />
                                       <span className="truncate">{sub.label}</span>
                                     </div>
                                     {showDeliverableBadge && (
                                       <span
-                                        className={`px-1.5 py-0.2 rounded font-mono text-[10px] font-bold shrink-0 ${
+                                        dir="ltr"
+                                        className={`px-1.5 py-0.2 rounded font-mono tabular-nums text-[10px] font-bold shrink-0 ${
                                           isSubActive
-                                            ? 'bg-white/20 text-white'
-                                            : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                                            ? 'bg-white/20 text-white dark:bg-[#0A0A0A]/20 dark:text-[#0A0A0A]'
+                                            : 'bg-amber-100 text-amber-800 dark:bg-[#F59E0B]/15 dark:text-[#F59E0B]'
                                         }`}
                                       >
                                         {projPendingDeliverables}
@@ -783,9 +811,9 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
       </nav>
 
       {/* BOTTOM SECTION: الإدارة والحساب */}
-      <div className="shrink-0 border-t border-slate-200 dark:border-slate-800 px-2.5 py-3 space-y-1 bg-slate-50/70 dark:bg-slate-900/80">
+      <div className="shrink-0 border-t border-slate-200 dark:border-[#262626] px-2.5 py-3 space-y-1 bg-slate-50/70 dark:bg-[#0F0F0F]">
         {!isCollapsed && (
-          <div className="px-3 pb-1 text-[10.5px] font-extrabold text-slate-400 dark:text-slate-500 tracking-wide">
+          <div className="px-3 pb-1 text-[10.5px] font-extrabold text-slate-400 dark:text-[#71717A] tracking-wide">
             الإدارة والحساب
           </div>
         )}

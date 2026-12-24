@@ -29,7 +29,9 @@ import {
   Share2,
   Printer,
   RefreshCw,
-  FileText
+  FileText,
+  Clock,
+  XCircle
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -372,24 +374,24 @@ const STATUS_CHART_META: {
   shortLabel: string;
   color: string;
 }[] = [
-  { key: 'A', label: 'A — معتمد', shortLabel: 'معتمد (A)', color: '#16a34a' },
-  { key: 'B', label: 'B — معتمد بملاحظات', shortLabel: 'بملاحظات (B)', color: '#0d9488' },
-  { key: 'W', label: 'W — تحت المراجعة', shortLabel: 'مراجعة (W)', color: '#d97706' },
-  { key: 'C', label: 'C — يُعاد التقديم', shortLabel: 'إعادة تقديم (C)', color: '#ea580c' },
-  { key: 'D', label: 'D — مرفوض', shortLabel: 'مرفوض (D)', color: '#dc2626' },
-  { key: 'H', label: 'H — معلق (Hold)', shortLabel: 'معلق (H)', color: '#7c3aed' },
-  { key: 'OTHER', label: 'أخرى / غير مصنف', shortLabel: 'أخرى', color: '#64748b' }
+  { key: 'A', label: 'A — معتمد', shortLabel: 'معتمد (A)', color: '#10B981' },
+  { key: 'B', label: 'B — معتمد بملاحظات', shortLabel: 'بملاحظات (B)', color: '#34D399' },
+  { key: 'W', label: 'W — تحت المراجعة', shortLabel: 'مراجعة (W)', color: '#F59E0B' },
+  { key: 'C', label: 'C — يُعاد التقديم', shortLabel: 'إعادة تقديم (C)', color: '#FB7185' },
+  { key: 'D', label: 'D — مرفوض', shortLabel: 'مرفوض (D)', color: '#EF4444' },
+  { key: 'H', label: 'H — معلق (Hold)', shortLabel: 'معلق (H)', color: '#F97316' },
+  { key: 'OTHER', label: 'أخرى / غير مصنف', shortLabel: 'أخرى', color: '#94A3B8' }
 ];
 
 const SHEET_SHARE_COLORS = [
-  '#2563eb',
-  '#0d9488',
-  '#4f46e5',
-  '#d97706',
-  '#0284c7',
-  '#059669',
-  '#dc2626',
-  '#64748b'
+  '#F97316',
+  '#10B981',
+  '#F59E0B',
+  '#FB923C',
+  '#EA580C',
+  '#EF4444',
+  '#64748B',
+  '#94A3B8'
 ];
 
 interface ChartTooltipItem {
@@ -425,27 +427,27 @@ const ExcelChartTooltip: React.FC<{
   return (
     <div
       dir="rtl"
-      className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg px-3.5 py-2.5 text-xs min-w-[165px]"
+      className="bg-white dark:bg-[#1A1A1A] border border-[#FED7AA] dark:border-[#333333] rounded-xl shadow-md dark:shadow-none px-3.5 py-2.5 text-xs min-w-[165px] text-[#0F172A] dark:text-[#F4F4F5]"
     >
       {title && (
-        <div className="font-bold text-slate-900 dark:text-white pb-1.5 mb-1.5 border-b border-slate-100 dark:border-slate-800 truncate max-w-[240px]">
+        <div className="font-bold text-[#0F172A] dark:text-[#F4F4F5] pb-1.5 mb-1.5 border-b border-[#FFF7ED] dark:border-[#262626] truncate max-w-[240px]">
           {title}
         </div>
       )}
       <div className="space-y-1">
         {itemsToShow.map((item, idx) => {
           const swatchColor =
-            item.color || (typeof item.payload?.fill === 'string' ? item.payload.fill : '#2563eb');
+            item.color || (typeof item.payload?.fill === 'string' ? item.payload.fill : '#F59E0B');
           return (
             <div key={`${item.name}-${idx}`} className="flex items-center justify-between gap-4">
-              <span className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300 font-medium">
+              <span className="inline-flex items-center gap-1.5 text-[#64748B] dark:text-[#A1A1AA] font-medium">
                 <span
                   className="w-2.5 h-2.5 rounded-xs shrink-0"
                   style={{ backgroundColor: swatchColor }}
                 />
                 <span>{String(item.name || '')}</span>
               </span>
-              <span className="font-mono tabular-nums font-bold text-slate-900 dark:text-white">
+              <span className="font-mono tabular-nums font-bold text-[#0F172A] dark:text-[#F4F4F5]">
                 {Number(item.value || 0).toLocaleString('en-US')}
                 {typeof item.payload?.percent === 'number'
                   ? ` (${item.payload.percent}%)`
@@ -456,7 +458,7 @@ const ExcelChartTooltip: React.FC<{
         })}
       </div>
       {totalValue !== null && (
-        <div className="mt-1.5 pt-1.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-4 font-bold text-slate-800 dark:text-slate-200">
+        <div className="mt-1.5 pt-1.5 border-t border-[#E2E8F0] dark:border-[#262626] flex items-center justify-between gap-4 font-bold text-[#0F172A] dark:text-[#F4F4F5]">
           <span>الإجمالي</span>
           <span className="font-mono tabular-nums">
             {totalValue.toLocaleString('en-US')} {unit}
@@ -1789,8 +1791,8 @@ export const AdminExcelLogsView: React.FC<Props> = ({
   ) => {
     if (uploadingArchiveScanKey === uploadKey) {
       return (
-        <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-bold">
-          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+        <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F1F5F9] dark:bg-[#1A1A1A] text-[#64748B] dark:text-[#A1A1AA] text-xs font-bold">
+          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#F97316] dark:text-[#F59E0B]" />
           <span>جاري الرفع...</span>
         </span>
       );
@@ -1803,7 +1805,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
             e.stopPropagation();
             setArchivePreviewFile(match.inFile!);
           }}
-          className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-xs cursor-pointer transition-colors"
+          className="px-3 py-1.5 rounded-lg bg-[#F97316] hover:bg-[#EA580C] dark:bg-[#F59E0B] dark:hover:bg-[#D97706] text-white dark:text-[#0A0A0A] text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm dark:shadow-none cursor-pointer transition-colors"
           title={`معاينة PDF (INCOMING): ${match.inFile.fileName}`}
         >
           <Eye className="w-3.5 h-3.5" />
@@ -1825,14 +1827,14 @@ export const AdminExcelLogsView: React.FC<Props> = ({
             );
           }}
           title={`رفع PDF وربطه داخل ${match.inTargetFolder}`}
-          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-blue-50 dark:bg-slate-800 dark:hover:bg-blue-950/60 text-slate-600 hover:text-blue-700 dark:text-slate-300 dark:hover:text-blue-300 border border-dashed border-slate-300 dark:border-slate-600 text-xs font-bold cursor-pointer transition-colors"
+          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FFF7ED] hover:bg-[#FFEDD5] dark:bg-[#F59E0B]/10 dark:hover:bg-[#F59E0B]/20 text-[#EA580C] dark:text-[#F59E0B] border border-dashed border-[#FED7AA] dark:border-[#F59E0B]/35 text-xs font-bold cursor-pointer transition-colors"
         >
           <Upload className="w-3 h-3 shrink-0" />
           <span>إضافة SCAN</span>
         </button>
       );
     }
-    return <span className="text-slate-400">—</span>;
+    return <span className="text-[#94A3B8] dark:text-[#71717A]">—</span>;
   };
 
   // Unfiltered analysis used to discover all available years/dates across the workbook
@@ -2762,19 +2764,27 @@ export const AdminExcelLogsView: React.FC<Props> = ({
   const renderStatusText = (code: SubmittalStatusCode | 'OTHER', raw: string) => {
     if (code !== 'OTHER' && SUBMITTAL_STATUS_CONFIG[code]) {
       const meta = SUBMITTAL_STATUS_CONFIG[code];
+      const badgeClass =
+        code === 'A' || code === 'B'
+          ? 'bg-[#ECFDF5] text-[#059669] border-[#A7F3D0] dark:bg-[#34D399]/10 dark:text-[#34D399] dark:border-[#34D399]/30'
+          : code === 'W'
+            ? 'bg-[#FFFBEB] text-[#D97706] border-[#FDE68A] dark:bg-[#FBBF24]/10 dark:text-[#FBBF24] dark:border-[#FBBF24]/30'
+            : code === 'C' || code === 'D'
+              ? 'bg-[#FEF2F2] text-[#DC2626] border-[#FECACA] dark:bg-[#F87171]/10 dark:text-[#F87171] dark:border-[#F87171]/30'
+              : 'bg-[#FFF7ED] text-[#EA580C] border-[#FED7AA] dark:bg-[#FB923C]/10 dark:text-[#FB923C] dark:border-[#FB923C]/30';
       return (
         <span
-          className={`inline-flex items-center gap-1 font-bold text-xs ${meta.textColor}`}
+          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-bold text-xs ${badgeClass}`}
           title={raw || meta.labelAr}
         >
           <span className="font-mono tabular-nums">{meta.code}</span>
-          <span className="text-slate-400 dark:text-slate-600">·</span>
+          <span className="opacity-50">·</span>
           <span>{meta.labelAr}</span>
         </span>
       );
     }
     return (
-      <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
+      <span className="text-xs font-medium text-[#64748B] dark:text-[#A1A1AA]">
         {raw || '—'}
       </span>
     );
@@ -2785,7 +2795,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
     : [];
 
   return (
-    <div className="space-y-5 max-w-7xl mx-auto pb-16">
+    <div className="space-y-5 max-w-7xl mx-auto pb-16 bg-[#F8FAFC] dark:bg-transparent p-3 sm:p-5 dark:p-0 rounded-2xl text-[#0F172A] dark:text-[#F4F4F5]">
       {/* Hidden File Input */}
       {canEdit && (
         <input
@@ -2803,16 +2813,16 @@ export const AdminExcelLogsView: React.FC<Props> = ({
       )}
 
       {/* Page Header */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+      <div className="bg-white dark:bg-[#141414] rounded-2xl p-4 sm:p-5 border border-[#E2E8F0] dark:border-[#2E2E2E] dark:border-r-4 dark:border-r-[#F59E0B] shadow-sm dark:shadow-none flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
         <div className="flex items-start sm:items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-900 flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-[#FFF7ED] dark:bg-[#F59E0B]/10 text-[#EA580C] dark:text-[#F59E0B] border border-[#FED7AA] dark:border-[#F59E0B]/25 flex items-center justify-center shrink-0">
             <FileSpreadsheet className="w-5 h-5" />
           </div>
           <div className="min-w-0">
-            <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white leading-snug flex flex-wrap items-center gap-2">
+            <h2 className="text-base sm:text-lg font-bold text-[#0F172A] dark:text-[#F4F4F5] leading-snug flex flex-wrap items-center gap-2">
               <span>شيتات اللوج حسب المواقع والمشاريع (Excel Logs)</span>
             </h2>
-            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
+            <p className="text-xs sm:text-sm text-[#64748B] dark:text-[#A1A1AA] mt-0.5 leading-relaxed">
               تحليل واستعراض أوراق اللوج وحالات التقديمات على آخر Revision لكل مشروع
             </p>
           </div>
@@ -2825,7 +2835,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 type="button"
                 disabled={isClearingAllLogs || isParsing}
                 onClick={() => setConfirmClearAllLogs(true)}
-                className="w-full sm:w-auto min-h-[44px] px-3.5 py-2.5 bg-red-50 hover:bg-red-100 dark:bg-red-950/50 dark:hover:bg-red-900/60 border border-red-200 dark:border-red-800 disabled:opacity-50 text-red-700 dark:text-red-300 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation"
+                className="w-full sm:w-auto min-h-[44px] px-3.5 py-2.5 bg-[#FEF2F2] hover:bg-red-100 dark:bg-[#DC2626]/12 dark:hover:bg-[#DC2626]/22 border border-[#FECACA] dark:border-[#F87171]/30 disabled:opacity-50 text-[#DC2626] dark:text-[#F87171] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation"
               >
                 {isClearingAllLogs ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -2842,7 +2852,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   type="button"
                   disabled={isParsing || sortedProjects.length === 0}
                   onClick={() => triggerReplaceUploadForProject(activeProject.id, activeEntry?.id)}
-                  className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation"
+                  className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 bg-[#F97316] hover:bg-[#EA580C] active:bg-[#C2410C] dark:bg-[#F59E0B] dark:hover:bg-[#D97706] dark:active:bg-[#B45309] disabled:opacity-50 disabled:cursor-not-allowed text-white dark:text-[#0A0A0A] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation shadow-sm dark:shadow-none"
                 >
                   {isParsing ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -2855,7 +2865,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   type="button"
                   disabled={isParsing || sortedProjects.length === 0}
                   onClick={() => triggerUploadForProject(activeProject.id, null)}
-                  className="w-full sm:w-auto min-h-[44px] px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 disabled:opacity-50 disabled:cursor-not-allowed text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation"
+                  className="w-full sm:w-auto min-h-[44px] px-3.5 py-2.5 bg-[#F1F5F9] hover:bg-[#E2E8F0] dark:bg-[#1A1A1A] dark:hover:bg-[#262626] border border-[#E2E8F0] dark:border-[#262626] disabled:opacity-50 disabled:cursor-not-allowed text-[#475569] dark:text-[#F4F4F5] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation"
                 >
                   <Plus className="w-4 h-4" />
                   <span>إضافة ملف آخر</span>
@@ -2866,7 +2876,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 type="button"
                 disabled={isParsing || sortedProjects.length === 0}
                 onClick={() => triggerUploadForProject(undefined, null)}
-                className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation"
+                className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 bg-[#F97316] hover:bg-[#EA580C] active:bg-[#C2410C] dark:bg-[#F59E0B] dark:hover:bg-[#D97706] dark:active:bg-[#B45309] disabled:opacity-50 disabled:cursor-not-allowed text-white dark:text-[#0A0A0A] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation shadow-sm dark:shadow-none"
               >
                 {isParsing ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -2887,10 +2897,10 @@ export const AdminExcelLogsView: React.FC<Props> = ({
       {/* =====================================================================
           INTERNAL PROJECTS / SITES TABS BAR (Scoped to User's Authorized Projects)
           ===================================================================== */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 sm:p-4 border border-slate-200 dark:border-slate-800 space-y-3">
+      <div className="bg-white dark:bg-[#121212] rounded-2xl p-3.5 sm:p-4 border border-[#E2E8F0] dark:border-[#262626] shadow-sm dark:shadow-none space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-200">
-            <Building2 className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+          <div className="flex items-center gap-2 text-xs font-bold text-[#0F172A] dark:text-[#F4F4F5]">
+            <Building2 className="w-4 h-4 text-[#F97316] dark:text-[#F59E0B] shrink-0" />
             <span>
               {isAdmin
                 ? `مواقع ومشاريع النظام (${sortedProjects.length})`
@@ -2898,13 +2908,13 @@ export const AdminExcelLogsView: React.FC<Props> = ({
             </span>
             {activeProject && (
               <>
-                <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">
+                <span className="text-[#CBD5E1] dark:text-[#333333]" aria-hidden="true">
                   /
                 </span>
-                <span className="text-blue-600 dark:text-blue-400 truncate max-w-[260px]">
+                <span className="text-[#EA580C] dark:text-[#F59E0B] truncate max-w-[260px]">
                   {activeProject.name}
                 </span>
-                <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                <span className="font-mono text-[11px] text-[#64748B] dark:text-[#A1A1AA]">
                   {activeProject.code}
                 </span>
               </>
@@ -2913,13 +2923,13 @@ export const AdminExcelLogsView: React.FC<Props> = ({
 
           {sortedProjects.length > 6 && (
             <div className="relative w-full sm:w-56">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-[#64748B] dark:text-[#71717A] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={projectTabSearch}
                 onChange={(e) => setProjectTabSearch(e.target.value)}
                 placeholder="بحث في المواقع..."
-                className="w-full h-8 pr-8 pl-2.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full h-8 pr-8 pl-2.5 rounded-lg bg-[#F8FAFC] dark:bg-[#1A1A1A] border border-[#E2E8F0] dark:border-[#262626] text-xs text-[#0F172A] dark:text-[#F4F4F5] placeholder:text-[#94A3B8] dark:placeholder:text-[#71717A] outline-none focus:ring-2 focus:ring-[#F97316]/30 dark:focus:ring-[#F59E0B]/30 focus:border-[#F97316] dark:focus:border-[#F59E0B]"
               />
             </div>
           )}
@@ -2934,8 +2944,8 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 onClick={() => selectProjectTab('all')}
                 className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors border ${
                   selectedProjectTab === 'all'
-                    ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-900 dark:border-white'
-                    : 'bg-slate-100/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-transparent hover:bg-slate-200/80 dark:hover:bg-slate-700'
+                    ? 'bg-[#F97316] dark:bg-[#F59E0B] text-white dark:text-[#0A0A0A] border-[#F97316] dark:border-[#F59E0B] shadow-sm dark:shadow-none'
+                    : 'bg-[#F1F5F9] dark:bg-[#1A1A1A] text-[#475569] dark:text-[#A1A1AA] border-transparent dark:border-[#262626] hover:bg-[#FFF7ED] dark:hover:bg-[#F59E0B]/10 hover:text-[#EA580C] dark:hover:text-[#F59E0B] dark:hover:border-[#F59E0B]/40'
                 }`}
               >
                 <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
@@ -2943,8 +2953,8 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 <span
                   className={`font-mono tabular-nums text-[11px] ${
                     selectedProjectTab === 'all'
-                      ? 'text-slate-300 dark:text-slate-600'
-                      : 'text-slate-400 dark:text-slate-500'
+                      ? 'text-orange-100 dark:text-[#0A0A0A]/80'
+                      : 'text-[#64748B] dark:text-[#71717A]'
                   }`}
                 >
                   ({sortedProjects.length})
@@ -2952,7 +2962,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
               </button>
 
               {sortedProjects.length > 0 && (
-                <span className="h-5 w-px bg-slate-200 dark:bg-slate-700 shrink-0 mx-0.5" />
+                <span className="h-5 w-px bg-[#E2E8F0] dark:bg-[#262626] shrink-0 mx-0.5" />
               )}
             </>
           )}
@@ -2970,14 +2980,16 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 title={`${project.name} (${project.code}) — ${localFilesCount} ملف لوج محمّل`}
                 className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors border ${
                   isSelected
-                    ? 'bg-blue-600 text-white border-blue-600'
-                    : 'bg-slate-50 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-blue-400 dark:hover:border-blue-600'
+                    ? 'bg-[#F97316] dark:bg-[#F59E0B] text-white dark:text-[#0A0A0A] border-[#F97316] dark:border-[#F59E0B] shadow-sm dark:shadow-none'
+                    : 'bg-white dark:bg-[#1A1A1A] text-[#475569] dark:text-[#A1A1AA] border-[#E2E8F0] dark:border-[#262626] hover:border-[#FED7AA] dark:hover:border-[#F59E0B]/40 hover:bg-[#FFF7ED] dark:hover:bg-[#F59E0B]/10 hover:text-[#EA580C] dark:hover:text-[#F59E0B]'
                 }`}
               >
                 <span className="max-w-[200px] truncate">{project.name}</span>
                 <span
                   className={`font-mono tabular-nums text-[11px] ${
-                    isSelected ? 'text-blue-100' : 'text-slate-400 dark:text-slate-500'
+                    isSelected
+                      ? 'text-orange-100 dark:text-[#0A0A0A]/80'
+                      : 'text-[#64748B] dark:text-[#71717A]'
                   }`}
                 >
                   {localFilesCount > 0
@@ -2991,7 +3003,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
           })}
 
           {sortedProjects.length === 0 && (
-            <span className="text-xs text-slate-500 dark:text-slate-400 px-2">
+            <span className="text-xs text-[#64748B] dark:text-[#A1A1AA] px-2">
               لا توجد مشاريع مضافة على الموقع بعد — يمكنك إضافتها من تبويب «المشاريع».
             </span>
           )}
@@ -3014,23 +3026,23 @@ export const AdminExcelLogsView: React.FC<Props> = ({
 
       {/* Toast */}
       {toastMsg && (
-        <div className="p-3 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 rounded-xl text-emerald-800 dark:text-emerald-300 text-xs font-bold flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
+        <div className="p-3 bg-[#ECFDF5] dark:bg-[#34D399]/10 border border-[#A7F3D0] dark:border-[#34D399]/30 rounded-xl text-[#047857] dark:text-[#34D399] text-xs font-bold flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0 text-[#10B981] dark:text-[#34D399]" />
           <span>{toastMsg}</span>
         </div>
       )}
 
       {/* Error Alert */}
       {uploadError && (
-        <div className="p-3.5 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 rounded-xl text-rose-700 dark:text-rose-300 text-xs font-bold flex items-start justify-between gap-2">
+        <div className="p-3.5 bg-[#FEF2F2] dark:bg-[#DC2626]/12 border border-[#FECACA] dark:border-[#F87171]/30 rounded-xl text-[#DC2626] dark:text-[#F87171] text-xs font-bold flex items-start justify-between gap-2">
           <div className="flex items-start gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#EF4444] dark:text-[#F87171]" />
             <span>{uploadError}</span>
           </div>
           <button
             type="button"
             onClick={() => setUploadError(null)}
-            className="text-rose-500 hover:text-rose-700 cursor-pointer"
+            className="text-[#EF4444] hover:text-[#B91C1C] dark:text-[#F87171] dark:hover:text-red-300 cursor-pointer"
             aria-label="إغلاق"
           >
             <X className="w-4 h-4" />
@@ -3044,15 +3056,15 @@ export const AdminExcelLogsView: React.FC<Props> = ({
       {selectedProjectTab === 'all' && (
         <div className="space-y-5">
           {/* Cross-Projects Date Filter Panel */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 space-y-3.5">
+          <div className="bg-white dark:bg-[#121212] rounded-2xl p-4 sm:p-5 border border-[#E2E8F0] dark:border-[#262626] shadow-sm dark:shadow-none space-y-3.5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div className="flex flex-wrap items-center gap-2">
-                <Calendar className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                <Calendar className="w-4 h-4 text-[#F97316] dark:text-[#F59E0B] shrink-0" />
+                <h3 className="text-sm font-bold text-[#0F172A] dark:text-[#F4F4F5]">
                   فلتر التاريخ والفترات عبر كل المشاريع
                 </h3>
                 {allProjectsDateMeta.earliestDate && allProjectsDateMeta.latestDate && (
-                  <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                  <span className="text-[11px] font-mono tabular-nums text-[#64748B] dark:text-[#A1A1AA]">
                     ({allProjectsDateMeta.earliestDate} ← {allProjectsDateMeta.latestDate} ·{' '}
                     {allProjectsDateMeta.datedCount} بند مؤرخ)
                   </span>
@@ -3061,14 +3073,14 @@ export const AdminExcelLogsView: React.FC<Props> = ({
 
               <div className="flex flex-wrap items-center gap-2">
                 {allProjectsDateMeta.hasReplyDates && (
-                  <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px]">
+                  <div className="inline-flex items-center p-1 rounded-xl bg-[#F1F5F9] dark:bg-[#1A1A1A] border border-[#E2E8F0] dark:border-[#262626] text-[11px]">
                     <button
                       type="button"
                       onClick={() => setDateFilter((prev) => ({ ...prev, field: 'submissionDate' }))}
                       className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer transition-colors ${
                         dateFilter.field === 'submissionDate'
-                          ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-xs'
-                          : 'text-slate-600 dark:text-slate-400'
+                          ? 'bg-[#F97316] dark:bg-[#F59E0B] text-white dark:text-[#0A0A0A] shadow-xs dark:shadow-none'
+                          : 'bg-[#F1F5F9] dark:bg-transparent text-[#475569] dark:text-[#A1A1AA] hover:text-[#0F172A] dark:hover:text-[#F4F4F5]'
                       }`}
                     >
                       تاريخ التقديم
@@ -3078,8 +3090,8 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       onClick={() => setDateFilter((prev) => ({ ...prev, field: 'replyDate' }))}
                       className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer transition-colors ${
                         dateFilter.field === 'replyDate'
-                          ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-xs'
-                          : 'text-slate-600 dark:text-slate-400'
+                          ? 'bg-[#F97316] dark:bg-[#F59E0B] text-white dark:text-[#0A0A0A] shadow-xs dark:shadow-none'
+                          : 'bg-[#F1F5F9] dark:bg-transparent text-[#475569] dark:text-[#A1A1AA] hover:text-[#0F172A] dark:hover:text-[#F4F4F5]'
                       }`}
                     >
                       تاريخ الرد
@@ -3093,7 +3105,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                     onClick={() =>
                       setDateFilter((prev) => ({ ...DEFAULT_DATE_FILTER, field: prev.field }))
                     }
-                    className="min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 inline-flex items-center gap-1 cursor-pointer transition-colors"
+                    className="min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-bold text-[#DC2626] dark:text-[#F87171] hover:bg-[#FEF2F2] dark:hover:bg-[#DC2626]/15 inline-flex items-center gap-1 cursor-pointer transition-colors"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     <span>إلغاء الفلتر</span>
@@ -3104,7 +3116,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   type="button"
                   disabled={isExportingPdf || allProjectsOverview.totals.filesCount === 0}
                   onClick={() => void handleExportAllProjectsPdf()}
-                  className="min-h-[36px] px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shadow-xs"
+                  className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] dark:bg-[#DC2626] dark:hover:bg-[#B91C1C] disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shadow-xs dark:shadow-none"
                   title="تصدير ملخص جميع المشاريع كملف PDF"
                 >
                   {isExportingPdf ? (
@@ -3134,8 +3146,8 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   onClick={() => handleDateModeChange(m.id)}
                   className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap ${
                     dateFilter.mode === m.id
-                      ? 'bg-indigo-600 text-white border-indigo-600'
-                      : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-400'
+                      ? 'bg-[#F97316] dark:bg-[#F59E0B] text-white dark:text-[#0A0A0A] border-[#F97316] dark:border-[#F59E0B]'
+                      : 'bg-[#F1F5F9] dark:bg-[#1A1A1A] text-[#475569] dark:text-[#A1A1AA] border-[#E2E8F0] dark:border-[#262626] hover:border-[#FED7AA] dark:hover:border-[#F59E0B]/40 hover:bg-[#FFF7ED] dark:hover:bg-[#F59E0B]/10 hover:text-[#EA580C] dark:hover:text-[#F59E0B]'
                   }`}
                 >
                   {m.label}
@@ -3146,7 +3158,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
             {/* Mode: By Year */}
             {dateFilter.mode === 'year' && (
               <div className="flex flex-wrap items-center gap-2 pt-1">
-                <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                <span className="text-xs font-bold text-[#475569] dark:text-[#A1A1AA]">
                   اختر السنة:
                 </span>
                 {allProjectsDateMeta.availableYears.length > 0 ? (
@@ -3157,8 +3169,8 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       onClick={() => setDateFilter((prev) => ({ ...prev, year: yr }))}
                       className={`px-3.5 py-1.5 rounded-lg font-mono tabular-nums text-xs font-bold border transition-colors cursor-pointer ${
                         dateFilter.year === yr
-                          ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-900 dark:border-white'
-                          : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:border-indigo-400'
+                          ? 'bg-[#F97316] dark:bg-[#F59E0B] text-white dark:text-[#0A0A0A] border-[#F97316] dark:border-[#F59E0B]'
+                          : 'bg-white dark:bg-[#1A1A1A] text-[#475569] dark:text-[#A1A1AA] border-[#E2E8F0] dark:border-[#262626] hover:border-[#FED7AA] dark:hover:border-[#F59E0B]/40 hover:text-[#EA580C] dark:hover:text-[#F59E0B]'
                       }`}
                     >
                       {yr}
@@ -3174,7 +3186,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       setDateFilter((prev) => ({ ...prev, year: e.target.value }))
                     }
                     placeholder="2026"
-                    className="h-9 w-28 px-3 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 font-mono text-xs dark:text-white"
+                    className="h-9 w-28 px-3 rounded-lg bg-white dark:bg-[#1A1A1A] border border-[#E2E8F0] dark:border-[#262626] font-mono text-xs text-[#0F172A] dark:text-[#F4F4F5] outline-none focus:ring-2 focus:ring-[#F97316]/30 dark:focus:ring-[#F59E0B]/30 focus:border-[#F97316] dark:focus:border-[#F59E0B]"
                   />
                 )}
               </div>
@@ -3184,7 +3196,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
             {dateFilter.mode === 'month' && (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-1 text-xs">
                 <div>
-                  <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">
+                  <label className="block font-bold text-[#475569] dark:text-[#A1A1AA] mb-1">
                     السنة
                   </label>
                   <select
@@ -3192,7 +3204,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                     onChange={(e) =>
                       setDateFilter((prev) => ({ ...prev, year: e.target.value }))
                     }
-                    className="w-full h-10 px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 font-mono font-bold dark:text-white outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="w-full h-10 px-3 rounded-xl bg-white dark:bg-[#1A1A1A] border border-[#E2E8F0] dark:border-[#262626] font-mono font-bold text-[#0F172A] dark:text-[#F4F4F5] outline-none focus:ring-2 focus:ring-[#F97316]/30 dark:focus:ring-[#F59E0B]/30 focus:border-[#F97316] dark:focus:border-[#F59E0B]"
                   >
                     <option value="">كل السنوات</option>
                     {allProjectsDateMeta.availableYears.map((yr) => (
@@ -3203,7 +3215,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">
+                  <label className="block font-bold text-[#475569] dark:text-[#A1A1AA] mb-1">
                     الشهر
                   </label>
                   <select
@@ -3211,7 +3223,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                     onChange={(e) =>
                       setDateFilter((prev) => ({ ...prev, month: e.target.value }))
                     }
-                    className="w-full h-10 px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 font-bold dark:text-white outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="w-full h-10 px-3 rounded-xl bg-white dark:bg-[#1A1A1A] border border-[#E2E8F0] dark:border-[#262626] font-bold text-[#0F172A] dark:text-[#F4F4F5] outline-none focus:ring-2 focus:ring-[#F97316]/30 dark:focus:ring-[#F59E0B]/30 focus:border-[#F97316] dark:focus:border-[#F59E0B]"
                   >
                     <option value="">كل الشهور</option>
                     {ARABIC_MONTH_OPTIONS.map((m) => (
@@ -3228,13 +3240,13 @@ export const AdminExcelLogsView: React.FC<Props> = ({
             {dateFilter.mode === 'quarter' && (
               <div className="space-y-2.5 pt-1 text-xs">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-bold text-slate-600 dark:text-slate-300">السنة:</span>
+                  <span className="font-bold text-[#475569] dark:text-[#A1A1AA]">السنة:</span>
                   <select
                     value={dateFilter.year}
                     onChange={(e) =>
                       setDateFilter((prev) => ({ ...prev, year: e.target.value }))
                     }
-                    className="h-9 px-3 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 font-mono font-bold dark:text-white"
+                    className="h-9 px-3 rounded-lg bg-white dark:bg-[#1A1A1A] border border-[#E2E8F0] dark:border-[#262626] font-mono font-bold text-[#0F172A] dark:text-[#F4F4F5] outline-none focus:ring-2 focus:ring-[#F97316]/30 dark:focus:ring-[#F59E0B]/30 focus:border-[#F97316] dark:focus:border-[#F59E0B]"
                   >
                     <option value="">كل السنوات</option>
                     {allProjectsDateMeta.availableYears.map((yr) => (
@@ -3259,16 +3271,16 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       onClick={() => setDateFilter((prev) => ({ ...prev, quarter: q.id }))}
                       className={`p-2.5 rounded-xl border text-right transition-colors cursor-pointer ${
                         dateFilter.quarter === q.id
-                          ? 'bg-indigo-600 text-white border-indigo-600'
-                          : 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-indigo-400'
+                          ? 'bg-[#F97316] dark:bg-[#F59E0B] text-white dark:text-[#0A0A0A] border-[#F97316] dark:border-[#F59E0B]'
+                          : 'bg-white dark:bg-[#1A1A1A] text-[#0F172A] dark:text-[#F4F4F5] border-[#E2E8F0] dark:border-[#262626] hover:border-[#FED7AA] dark:hover:border-[#F59E0B]/40 hover:bg-[#FFF7ED] dark:hover:bg-[#F59E0B]/10'
                       }`}
                     >
                       <div className="font-bold text-xs">{q.label}</div>
                       <div
                         className={`text-[11px] mt-0.5 ${
                           dateFilter.quarter === q.id
-                            ? 'text-indigo-100'
-                            : 'text-slate-500 dark:text-slate-400'
+                            ? 'text-orange-100 dark:text-[#0A0A0A]/80'
+                            : 'text-[#64748B] dark:text-[#A1A1AA]'
                         }`}
                       >
                         {q.sub}
@@ -3284,7 +3296,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
               <div className="space-y-3 pt-1 text-xs">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">
+                    <label className="block font-bold text-[#475569] dark:text-[#A1A1AA] mb-1">
                       من تاريخ
                     </label>
                     <input
@@ -3293,11 +3305,11 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       onChange={(e) =>
                         setDateFilter((prev) => ({ ...prev, fromDate: e.target.value }))
                       }
-                      className="w-full h-10 px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 font-mono font-bold dark:text-white outline-none focus:ring-2 focus:ring-indigo-500"
+                      className="w-full h-10 px-3 rounded-xl bg-white dark:bg-[#1A1A1A] border border-[#E2E8F0] dark:border-[#262626] font-mono font-bold text-[#0F172A] dark:text-[#F4F4F5] outline-none focus:ring-2 focus:ring-[#F97316]/30 dark:focus:ring-[#F59E0B]/30 focus:border-[#F97316] dark:focus:border-[#F59E0B]"
                     />
                   </div>
                   <div>
-                    <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">
+                    <label className="block font-bold text-[#475569] dark:text-[#A1A1AA] mb-1">
                       إلى تاريخ
                     </label>
                     <input
@@ -3306,12 +3318,12 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       onChange={(e) =>
                         setDateFilter((prev) => ({ ...prev, toDate: e.target.value }))
                       }
-                      className="w-full h-10 px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 font-mono font-bold dark:text-white outline-none focus:ring-2 focus:ring-indigo-500"
+                      className="w-full h-10 px-3 rounded-xl bg-white dark:bg-[#1A1A1A] border border-[#E2E8F0] dark:border-[#262626] font-mono font-bold text-[#0F172A] dark:text-[#F4F4F5] outline-none focus:ring-2 focus:ring-[#F97316]/30 dark:focus:ring-[#F59E0B]/30 focus:border-[#F97316] dark:focus:border-[#F59E0B]"
                     />
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 ml-1">
+                  <span className="text-[11px] font-semibold text-[#64748B] dark:text-[#A1A1AA] ml-1">
                     اختصارات سريعة:
                   </span>
                   {(
@@ -3330,7 +3342,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       key={preset.id}
                       type="button"
                       onClick={() => applyQuickRangePreset(preset.id)}
-                      className="px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 text-slate-700 dark:text-slate-300 hover:text-indigo-700 dark:hover:text-indigo-300 border border-slate-200 dark:border-slate-700 text-[11px] font-bold cursor-pointer transition-colors"
+                      className="px-2.5 py-1 rounded-lg bg-[#F1F5F9] dark:bg-[#1A1A1A] hover:bg-[#FFF7ED] dark:hover:bg-[#F59E0B]/10 text-[#475569] dark:text-[#A1A1AA] hover:text-[#EA580C] dark:hover:text-[#F59E0B] border border-[#E2E8F0] dark:border-[#262626] hover:border-[#FED7AA] dark:hover:border-[#F59E0B]/40 text-[11px] font-bold cursor-pointer transition-colors"
                     >
                       {preset.label}
                     </button>
@@ -3341,14 +3353,14 @@ export const AdminExcelLogsView: React.FC<Props> = ({
 
             {/* Active Filter Footer */}
             {(dateFilterActive || allProjectsDateMeta.undatedCount > 0) && (
-              <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="text-slate-600 dark:text-slate-300 tabular-nums">
+              <div className="pt-2.5 border-t border-[#E2E8F0] dark:border-[#262626] flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="text-[#475569] dark:text-[#A1A1AA] tabular-nums">
                   الفترة المعروضة:{' '}
-                  <strong className="text-indigo-700 dark:text-indigo-300">
+                  <strong className="text-[#EA580C] dark:text-[#F59E0B]">
                     {activeDateFilterLabel}
                   </strong>
                   {allProjectsDateMeta.undatedCount > 0 && !dateFilterActive && (
-                    <span className="text-slate-400 dark:text-slate-500 mr-2">
+                    <span className="text-[#64748B] dark:text-[#71717A] mr-2">
                       (يوجد {allProjectsDateMeta.undatedCount} بند بدون تاريخ)
                     </span>
                   )}
@@ -3359,7 +3371,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                     onClick={() =>
                       setDateFilter((prev) => ({ ...DEFAULT_DATE_FILTER, field: prev.field }))
                     }
-                    className="text-xs font-bold text-rose-600 dark:text-rose-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                    className="text-xs font-bold text-[#DC2626] dark:text-[#F87171] hover:underline inline-flex items-center gap-1 cursor-pointer"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     <span>إلغاء فلتر التاريخ (عرض الكل)</span>
@@ -3370,74 +3382,61 @@ export const AdminExcelLogsView: React.FC<Props> = ({
           </div>
 
           {/* Global Cross-Projects KPI Strip */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-              <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                المشاريع والمواقع المسجلة
-              </div>
-              <div className="text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white mt-1">
-                {allProjectsOverview.totals.projectsCount}
-              </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                {allProjectsOverview.totals.projectsWithLogs} موقع بها شيتات لوج محمّلة
-              </div>
-            </div>
+          <GlassKpiStage columns={4} ariaLabel="ملخص شيتات اللوج عبر المشاريع">
+            <GlassKpiCard
+              tint="blue"
+              title="المشاريع والمواقع المسجلة"
+              icon={<Building2 className="w-[18px] h-[18px]" />}
+              value={allProjectsOverview.totals.projectsCount.toLocaleString('en-US')}
+              largeNumber
+              calmGrayNote
+              note={`${allProjectsOverview.totals.projectsWithLogs} موقع بها شيتات لوج محمّلة`}
+            />
 
-            <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-              <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                ملفات اللوج والأوراق الداخلية
-              </div>
-              <div className="text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white mt-1">
-                {allProjectsOverview.totals.filesCount}
-              </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                {allProjectsOverview.totals.sheetsCount} ورقة داخلية إجمالاً
-              </div>
-            </div>
+            <GlassKpiCard
+              tint="pink"
+              title="ملفات اللوج والأوراق الداخلية"
+              icon={<FileSpreadsheet className="w-[18px] h-[18px]" />}
+              value={allProjectsOverview.totals.filesCount.toLocaleString('en-US')}
+              largeNumber
+              calmGrayNote
+              note={`${allProjectsOverview.totals.sheetsCount} ورقة داخلية إجمالاً`}
+            />
 
-            <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-              <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-                إجمالي البنود المعتمدة (A / B)
-              </div>
-              <div className="text-2xl font-extrabold font-mono tabular-nums text-emerald-700 dark:text-emerald-300 mt-1">
-                {allProjectsOverview.totals.approvedCount}
-              </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                من أصل {allProjectsOverview.totals.totalRows} بند (آخر REV)
-                {dateFilterActive ? ' · ضمن الفترة' : ''}
-              </div>
-            </div>
+            <GlassKpiCard
+              tint="teal"
+              title="إجمالي البنود المعتمدة (A / B)"
+              icon={<CheckCircle2 className="w-[18px] h-[18px]" />}
+              value={allProjectsOverview.totals.approvedCount.toLocaleString('en-US')}
+              largeNumber
+              note={`من أصل ${allProjectsOverview.totals.totalRows} بند (آخر REV)${dateFilterActive ? ' · ضمن الفترة' : ''}`}
+            />
 
-            <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-              <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
-                تحت المراجعة / إعادة تقديم
-              </div>
-              <div className="flex items-baseline gap-2.5 mt-1 font-mono tabular-nums">
-                <span className="text-2xl font-extrabold text-amber-700 dark:text-amber-300">
-                  {allProjectsOverview.totals.pendingCount}
-                </span>
-                <span className="text-xs font-bold text-rose-600 dark:text-rose-400">
-                  / {allProjectsOverview.totals.rejectedCount} مرفوض
-                </span>
-              </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                {dateFilterActive ? `ضمن: ${activeDateFilterLabel}` : 'عبر جميع المواقع المحلّلة'}
-              </div>
-            </div>
-          </div>
+            <GlassKpiCard
+              tint="amber"
+              title="تحت المراجعة / إعادة تقديم"
+              icon={<Clock className="w-[18px] h-[18px]" />}
+              value={allProjectsOverview.totals.pendingCount.toLocaleString('en-US')}
+              unit={`/ ${allProjectsOverview.totals.rejectedCount} مرفوض`}
+              largeNumber
+              note={
+                dateFilterActive ? `ضمن: ${activeDateFilterLabel}` : 'عبر جميع المواقع المحلّلة'
+              }
+            />
+          </GlassKpiStage>
 
           {/* Cross-Project Recharts Comparison Chart */}
           {allProjectsOverview.chartData.length > 0 ? (
-            <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 space-y-3">
+            <div className="bg-white dark:bg-[#121212] rounded-2xl p-4 sm:p-5 border border-[#E2E8F0] dark:border-[#262626] shadow-sm dark:shadow-none space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <BarChart3 className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                <h3 className="text-sm font-bold text-[#0F172A] dark:text-[#F4F4F5] flex items-center gap-2">
+                  <BarChart3 className="w-4 h-4 text-[#F97316] dark:text-[#F59E0B]" />
                   <span>
                     مقارنة حالة التقديمات عبر المشاريع
                     {dateFilterActive ? ` — ${activeDateFilterLabel}` : ''}
                   </span>
                 </h3>
-                <span className="text-xs text-slate-500 dark:text-slate-400">
+                <span className="text-xs text-[#64748B] dark:text-[#A1A1AA]">
                   اضغط على أي مشروع في الرسم البياني لفتح تبويبه الداخلي
                 </span>
               </div>
@@ -3447,18 +3446,32 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                     data={allProjectsOverview.chartData}
                     margin={{ top: 8, right: 16, left: 0, bottom: 8 }}
                   >
-                    <CartesianGrid strokeDasharray="3 3" stroke="#94a3b8" opacity={0.25} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
                     <XAxis
                       dataKey="name"
-                      tick={{ fontSize: 11, fill: '#64748b' }}
+                      tick={{ fontSize: 11, fill: 'var(--chart-tick)' }}
+                      axisLine={{ stroke: 'var(--chart-grid)' }}
+                      tickLine={false}
                       interval="preserveStartEnd"
                     />
-                    <YAxis tick={{ fontSize: 11, fill: '#64748b' }} allowDecimals={false} />
-                    <Tooltip content={<ExcelChartTooltip />} />
+                    <YAxis
+                      tick={{
+                        fontSize: 11,
+                        fill: 'var(--chart-tick)',
+                        fontFamily: "'Inter', sans-serif"
+                      }}
+                      axisLine={false}
+                      tickLine={false}
+                      allowDecimals={false}
+                    />
+                    <Tooltip
+                      cursor={{ fill: 'var(--chart-cursor)' }}
+                      content={<ExcelChartTooltip />}
+                    />
                     <Bar
                       dataKey="معتمد"
                       stackId="proj"
-                      fill="#16a34a"
+                      fill="var(--chart-completed)"
                       maxBarSize={48}
                       className="cursor-pointer"
                       onClick={(barData: { payload?: { projectId?: string } }) => {
@@ -3469,7 +3482,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                     <Bar
                       dataKey="تحت المراجعة"
                       stackId="proj"
-                      fill="#d97706"
+                      fill="var(--chart-in-progress)"
                       maxBarSize={48}
                       className="cursor-pointer"
                       onClick={(barData: { payload?: { projectId?: string } }) => {
@@ -3480,7 +3493,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                     <Bar
                       dataKey="تعديل / مرفوض"
                       stackId="proj"
-                      fill="#dc2626"
+                      fill="var(--chart-overdue)"
                       maxBarSize={48}
                       className="cursor-pointer"
                       onClick={(barData: { payload?: { projectId?: string } }) => {
@@ -3491,7 +3504,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                     <Bar
                       dataKey="أخرى"
                       stackId="proj"
-                      fill="#64748b"
+                      fill="#71717A"
                       radius={[4, 4, 0, 0]}
                       maxBarSize={48}
                       className="cursor-pointer"
@@ -3507,8 +3520,8 @@ export const AdminExcelLogsView: React.FC<Props> = ({
           ) : (
             accessibleUploadedFiles.length > 0 &&
             dateFilterActive && (
-              <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 border border-dashed border-slate-300 dark:border-slate-700 text-center space-y-2.5">
-                <p className="text-xs font-bold text-slate-600 dark:text-slate-300">
+              <div className="bg-white dark:bg-[#121212] rounded-2xl p-6 border border-dashed border-[#CBD5E1] dark:border-[#333333] text-center space-y-2.5">
+                <p className="text-xs font-bold text-[#475569] dark:text-[#A1A1AA]">
                   لا توجد بنود مطابقة للفترة الزمنية المحددة ({activeDateFilterLabel}) عبر المشاريع المحمّلة.
                 </p>
                 <button
@@ -3516,7 +3529,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   onClick={() =>
                     setDateFilter((prev) => ({ ...DEFAULT_DATE_FILTER, field: prev.field }))
                   }
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F97316] hover:bg-[#EA580C] dark:bg-[#F59E0B] dark:hover:bg-[#D97706] text-white dark:text-[#0A0A0A] text-xs font-bold cursor-pointer transition-colors"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>عرض كل الفترات</span>
@@ -3526,19 +3539,19 @@ export const AdminExcelLogsView: React.FC<Props> = ({
           )}
 
           {/* Directory Cards of All Website Projects */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 space-y-3.5">
+          <div className="bg-white dark:bg-[#121212] rounded-2xl p-4 sm:p-5 border border-[#E2E8F0] dark:border-[#262626] shadow-sm dark:shadow-none space-y-3.5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <Building2 className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+              <h3 className="text-sm font-bold text-[#0F172A] dark:text-[#F4F4F5] flex items-center gap-2">
+                <Building2 className="w-4 h-4 text-[#F97316] dark:text-[#F59E0B]" />
                 <span>دليل تبويبات المواقع ({allProjectsOverview.perProject.length})</span>
               </h3>
-              <span className="text-xs text-slate-500 dark:text-slate-400">
+              <span className="text-xs text-[#64748B] dark:text-[#A1A1AA]">
                 اختر أي موقع للدخول إلى تبويب شيتات اللوج الخاص به
               </span>
             </div>
 
             {allProjectsOverview.perProject.length === 0 ? (
-              <div className="py-10 text-center text-xs font-bold text-slate-500 dark:text-slate-400 rounded-xl border border-dashed border-slate-300 dark:border-slate-700">
+              <div className="py-10 text-center text-xs font-bold text-[#64748B] dark:text-[#A1A1AA] rounded-xl border border-dashed border-[#CBD5E1] dark:border-[#333333]">
                 لا توجد مشاريع مسجلة على الموقع حالياً. أضف مشاريعك من تبويب «المشاريع» لتظهر هنا تلقائياً.
               </div>
             ) : (
@@ -3548,18 +3561,18 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   <div
                     key={item.project.id}
                     onClick={() => selectProjectTab(item.project.id)}
-                    className="group rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/30 hover:border-blue-400 dark:hover:border-blue-600 transition-colors p-4 flex flex-col justify-between gap-3 cursor-pointer"
+                    className="group rounded-xl border border-[#E2E8F0] dark:border-[#262626] bg-white dark:bg-[#161616] hover:border-[#FED7AA] dark:hover:border-[#F59E0B]/40 hover:shadow-md dark:hover:shadow-none transition-all p-4 flex flex-col justify-between gap-3 cursor-pointer shadow-sm dark:shadow-none"
                   >
                     <div className="space-y-1">
                       <div className="flex items-start justify-between gap-2">
-                        <h4 className="text-sm font-extrabold text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors leading-snug">
+                        <h4 className="text-sm font-extrabold text-[#0F172A] dark:text-[#F4F4F5] group-hover:text-[#EA580C] dark:group-hover:text-[#F59E0B] transition-colors leading-snug">
                           {item.project.name}
                         </h4>
-                        <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
+                        <span className="text-[11px] font-mono tabular-nums text-[#64748B] dark:text-[#A1A1AA] shrink-0">
                           {item.project.code}
                         </span>
                       </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-1.5 tabular-nums">
+                      <div className="text-[11px] text-[#64748B] dark:text-[#A1A1AA] flex flex-wrap items-center gap-x-1.5 tabular-nums">
                         <span>{item.project.status === 'active' ? 'مشروع نشط' : 'مكتمل'}</span>
                         <span aria-hidden="true">·</span>
                         <span>{`${item.filesCount} ملف لوج`}</span>
@@ -3572,7 +3585,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                         {item.remoteCount > 0 && (
                           <>
                             <span aria-hidden="true">·</span>
-                            <span className="text-blue-600 dark:text-blue-400 font-semibold">
+                            <span className="text-[#EA580C] dark:text-[#F59E0B] font-semibold">
                               {item.remoteCount} Excel مرفوع بالموقع
                             </span>
                           </>
@@ -3581,24 +3594,24 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                     </div>
 
                     {item.totalRows > 0 ? (
-                      <div className="pt-2.5 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between text-xs font-mono tabular-nums">
+                      <div className="pt-2.5 border-t border-[#F1F5F9] dark:border-[#262626] flex items-center justify-between text-xs font-mono tabular-nums">
                         <div className="flex items-center gap-2.5">
-                          <span className="font-bold text-slate-800 dark:text-slate-200">
+                          <span className="font-bold text-[#0F172A] dark:text-[#F4F4F5]">
                             {item.totalRows} بند
                           </span>
-                          <span className="text-emerald-700 dark:text-emerald-400 font-bold">
+                          <span className="text-[#10B981] dark:text-[#34D399] font-bold">
                             معتمد: {item.approvedCount}
                           </span>
-                          <span className="text-amber-700 dark:text-amber-400 font-bold">
+                          <span className="text-[#F59E0B] dark:text-[#FBBF24] font-bold">
                             W: {item.pendingCount}
                           </span>
                         </div>
-                        <span className="font-extrabold text-slate-900 dark:text-white">
+                        <span className="font-extrabold text-[#0F172A] dark:text-[#F4F4F5]">
                           {item.approvalRate}%
                         </span>
                       </div>
                     ) : (
-                      <div className="pt-2.5 border-t border-slate-200/70 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400">
+                      <div className="pt-2.5 border-t border-[#F1F5F9] dark:border-[#262626] text-[11px] text-[#64748B] dark:text-[#A1A1AA]">
                         {item.filesCount > 0 && dateFilterActive
                           ? 'لا توجد بنود في الفترة الزمنية المحددة'
                           : 'لم يتم رفع شيتات لوج لهذا الموقع بعد'}
@@ -3612,7 +3625,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                           e.stopPropagation();
                           selectProjectTab(item.project.id);
                         }}
-                        className="flex-1 min-h-[36px] px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 hover:bg-blue-50 dark:hover:bg-blue-950/50 text-slate-800 dark:text-slate-200 hover:text-blue-700 dark:hover:text-blue-300 border border-slate-200 dark:border-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                        className="flex-1 min-h-[36px] px-3 py-1.5 rounded-lg bg-[#FFF7ED] hover:bg-[#FFEDD5] dark:bg-[#F59E0B]/10 dark:hover:bg-[#F59E0B]/20 text-[#EA580C] dark:text-[#F59E0B] border border-[#FED7AA] dark:border-[#F59E0B]/30 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                       >
                         <span>فتح التبويب</span>
                         <ArrowLeft className="w-3.5 h-3.5" />
@@ -3628,7 +3641,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                               triggerUploadForProject(item.project.id, null);
                             }
                           }}
-                          className="min-h-[36px] px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors shrink-0 whitespace-nowrap"
+                          className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#F97316] hover:bg-[#EA580C] dark:bg-[#F59E0B] dark:hover:bg-[#D97706] text-white dark:text-[#0A0A0A] text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors shrink-0 whitespace-nowrap"
                         >
                           {item.filesCount > 0 ? (
                             <>
@@ -3660,16 +3673,16 @@ export const AdminExcelLogsView: React.FC<Props> = ({
         <>
           {/* Site-Uploaded Excel Files Available on the Website for This Project */}
           {activeProjectRemoteSources.length > 0 && (
-            <div className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 sm:p-4 border border-slate-200 dark:border-slate-800 space-y-2.5">
+            <div className="bg-white dark:bg-[#121212] rounded-2xl p-3.5 sm:p-4 border border-[#E2E8F0] dark:border-[#262626] shadow-sm dark:shadow-none space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-200">
-                  <CloudDownload className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <div className="flex items-center gap-2 text-xs font-bold text-[#0F172A] dark:text-[#F4F4F5]">
+                  <CloudDownload className="w-4 h-4 text-[#10B981] dark:text-[#34D399] shrink-0" />
                   <span>
                     ملفات Excel مرفوعة على الموقع لمشروع «{activeProject?.name}» (
                     {activeProjectRemoteSources.length})
                   </span>
                 </div>
-                <span className="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:inline">
+                <span className="text-[11px] text-[#64748B] dark:text-[#A1A1AA] hidden sm:inline">
                   اضغط لفتحها وتحليلها مباشرة داخل هذا التبويب
                 </span>
               </div>
@@ -3686,25 +3699,25 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       type="button"
                       disabled={isLoadingThis}
                       onClick={() => handleLoadRemoteProjectExcel(src)}
-                      className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/60 hover:border-emerald-400 dark:hover:border-emerald-600 transition-colors flex items-center gap-2.5 cursor-pointer shrink-0 max-w-[300px] text-right disabled:opacity-60"
+                      className="px-3 py-2 rounded-xl border border-[#E2E8F0] dark:border-[#262626] bg-[#F8FAFC] dark:bg-[#161616] hover:border-[#F97316] dark:hover:border-[#F59E0B]/50 hover:bg-[#FFF7ED] dark:hover:bg-[#F59E0B]/10 transition-colors flex items-center gap-2.5 cursor-pointer shrink-0 max-w-[300px] text-right disabled:opacity-60"
                     >
                       {isLoadingThis ? (
-                        <Loader2 className="w-4 h-4 animate-spin text-emerald-600 shrink-0" />
+                        <Loader2 className="w-4 h-4 animate-spin text-[#F97316] dark:text-[#F59E0B] shrink-0" />
                       ) : (
-                        <FileSpreadsheet className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        <FileSpreadsheet className="w-4 h-4 text-[#10B981] dark:text-[#34D399] shrink-0" />
                       )}
                       <div className="min-w-0">
                         <div
-                          className="text-xs font-bold text-slate-900 dark:text-white truncate"
+                          className="text-xs font-bold text-[#0F172A] dark:text-[#F4F4F5] truncate"
                           title={src.fileName}
                         >
                           {src.fileName}
                         </div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        <div className="text-[11px] text-[#64748B] dark:text-[#A1A1AA] truncate">
                           {src.sourceLabel} · {src.senderName}
                         </div>
                       </div>
-                      <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 shrink-0 whitespace-nowrap">
+                      <span className="text-[11px] font-bold text-[#EA580C] dark:text-[#F59E0B] shrink-0 whitespace-nowrap">
                         {alreadyImported ? 'مفتوح' : 'تحليل'}
                       </span>
                     </button>
@@ -3716,21 +3729,21 @@ export const AdminExcelLogsView: React.FC<Props> = ({
 
           {/* Empty State Dropzone OR Compact Uploaded Workbooks Bar for This Project */}
           {(isHydratingSaved || isFetchingCloudProject) && projectUploadedFiles.length === 0 ? (
-            <div className="bg-white dark:bg-slate-900 rounded-2xl p-8 border border-slate-200 dark:border-slate-800 flex items-center justify-center gap-2.5 text-xs font-bold text-slate-500 dark:text-slate-400">
-              <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+            <div className="bg-white dark:bg-[#121212] rounded-2xl p-8 border border-[#E2E8F0] dark:border-[#262626] shadow-sm dark:shadow-none flex items-center justify-center gap-2.5 text-xs font-bold text-[#64748B] dark:text-[#A1A1AA]">
+              <Loader2 className="w-4 h-4 animate-spin text-[#F97316] dark:text-[#F59E0B]" />
               <span>جاري جلب وتحليل آخر شيت لوج محفوظ للمشروع من السحابة...</span>
             </div>
           ) : projectUploadedFiles.length === 0 ? (
-            <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 sm:p-6 border border-slate-200 dark:border-slate-800">
+            <div className="bg-white dark:bg-[#121212] rounded-2xl p-5 sm:p-6 border border-[#E2E8F0] dark:border-[#262626] shadow-sm dark:shadow-none">
               {!canEdit ? (
-                <div className="rounded-xl p-8 sm:p-10 text-center bg-slate-50/60 dark:bg-slate-800/30 border border-slate-200 dark:border-slate-700 space-y-2 max-w-lg mx-auto">
-                  <div className="w-12 h-12 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto">
+                <div className="rounded-xl p-8 sm:p-10 text-center bg-[#F8FAFC] dark:bg-[#0F0F0F] border border-[#E2E8F0] dark:border-[#262626] space-y-2 max-w-lg mx-auto">
+                  <div className="w-12 h-12 rounded-xl bg-[#FFFBEB] dark:bg-[#F59E0B]/10 border border-[#FDE68A] dark:border-[#F59E0B]/25 text-[#D97706] dark:text-[#F59E0B] flex items-center justify-center mx-auto">
                     <FileSpreadsheet className="w-6 h-6" />
                   </div>
-                  <div className="font-bold text-sm sm:text-base text-slate-900 dark:text-white">
+                  <div className="font-bold text-sm sm:text-base text-[#0F172A] dark:text-[#F4F4F5]">
                     لا توجد شيتات لوج مرفوعة لهذا المشروع حالياً
                   </div>
-                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                  <p className="text-xs text-[#64748B] dark:text-[#A1A1AA] leading-relaxed">
                     حسابك في وضع القراءة فقط (VIEW). عند توفر ملفات Excel للمشروع ستظهر هنا للاستعراض والتصفية والتصدير.
                   </p>
                 </div>
@@ -3753,31 +3766,31 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 }}
                 className={`border-2 border-dashed rounded-xl p-8 sm:p-12 text-center transition-colors cursor-pointer ${
                   isDragging
-                    ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-950/40'
-                    : 'border-slate-300 dark:border-slate-700 hover:border-blue-400 dark:hover:border-blue-500 bg-slate-50/60 dark:bg-slate-800/30'
+                    ? 'border-[#F97316] dark:border-[#F59E0B] bg-[#FFF7ED] dark:bg-[#F59E0B]/10'
+                    : 'border-[#CBD5E1] dark:border-[#2E2E2E] hover:border-[#F97316] dark:hover:border-[#F59E0B]/60 bg-[#F8FAFC] dark:bg-[#0F0F0F] hover:bg-[#FFF7ED]/40 dark:hover:bg-[#F59E0B]/5'
                 }`}
               >
                 {isParsing ? (
-                  <div className="flex items-center justify-center gap-2 text-blue-600 dark:text-blue-400 font-bold text-sm py-4">
+                  <div className="flex items-center justify-center gap-2 text-[#EA580C] dark:text-[#F59E0B] font-bold text-sm py-4">
                     <Loader2 className="w-5 h-5 animate-spin" />
                     <span>جاري قراءة جميع الأوراق الداخلية ورفع الملف إلى السحابة...</span>
                   </div>
                 ) : (
                   <div className="space-y-2.5 max-w-lg mx-auto">
-                    <div className="w-12 h-12 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center mx-auto">
+                    <div className="w-12 h-12 rounded-xl bg-[#FFF7ED] dark:bg-[#F59E0B]/10 border border-[#FED7AA] dark:border-[#F59E0B]/25 text-[#EA580C] dark:text-[#F59E0B] flex items-center justify-center mx-auto">
                       <Upload className="w-6 h-6" />
                     </div>
-                    <div className="font-bold text-sm sm:text-base text-slate-900 dark:text-white">
+                    <div className="font-bold text-sm sm:text-base text-[#0F172A] dark:text-[#F4F4F5]">
                       {activeProject
                         ? `ارفع شيت اللوج الخاص بموقع «${activeProject.name}» هنا`
                         : 'اختر ملف Excel من جهازك أو اسحبه وأفلته هنا'}
                     </div>
-                    <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                    <p className="text-xs text-[#64748B] dark:text-[#A1A1AA] leading-relaxed">
                       سيتم رفع الملف وحفظه سحابياً بشكل دائم داخل تبويب هذا المشروع، وقراءة كل شيت داخلي باسمه الحقيقي
                       وتحليل آخر كود وحالات الاعتماد على آخر Revision فقط.
                     </p>
                     <div
-                      className="text-[11px] font-mono text-slate-500 dark:text-slate-400 pt-1"
+                      className="text-[11px] font-mono text-[#64748B] dark:text-[#71717A] pt-1"
                       dir="ltr"
                     >
                       .xlsx · .xls · .xlsm · .csv (حتى 50.00 MB)
@@ -3804,14 +3817,14 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   handleLocalFilesSelected(e.dataTransfer.files, selectedProjectTab, null);
                 }
               }}
-              className={`bg-white dark:bg-slate-900 rounded-2xl p-3.5 sm:p-4 border transition-colors ${
+              className={`bg-white dark:bg-[#121212] rounded-2xl p-3.5 sm:p-4 border shadow-sm dark:shadow-none transition-colors ${
                 isDragging && canEdit
-                  ? 'border-blue-500 bg-blue-50/40 dark:bg-blue-950/30'
-                  : 'border-slate-200 dark:border-slate-800'
+                  ? 'border-[#F97316] dark:border-[#F59E0B] bg-[#FFF7ED] dark:bg-[#F59E0B]/10'
+                  : 'border-[#E2E8F0] dark:border-[#262626]'
               }`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-                <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                <span className="text-xs font-bold text-[#0F172A] dark:text-[#F4F4F5]">
                   ملفات لوج «{activeProject?.name || 'الموقع'}» ({projectUploadedFiles.length})
                 </span>
                 <div className="flex items-center gap-2">
@@ -3822,14 +3835,14 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       onClick={() =>
                         triggerReplaceUploadForProject(selectedProjectTab, activeEntry?.id)
                       }
-                      className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50"
+                      className="px-2.5 py-1 rounded-lg bg-[#FFF7ED] hover:bg-[#FFEDD5] dark:bg-[#F59E0B]/10 dark:hover:bg-[#F59E0B]/20 border border-[#FED7AA] dark:border-[#F59E0B]/30 text-[#EA580C] dark:text-[#F59E0B] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50"
                     >
                       <RefreshCw className="w-3 h-3" />
                       <span>رفع نسخة محدّثة</span>
                     </button>
                   )}
                   {canEdit && (
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:inline">
+                    <span className="text-[11px] text-[#64748B] dark:text-[#A1A1AA] hidden sm:inline">
                       أو اسحب وأفلت ملفاً جديداً هنا
                     </span>
                   )}
@@ -3846,30 +3859,30 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       onClick={() => selectWorkbookEntry(item)}
                       className={`px-3 py-2 rounded-xl border transition-colors flex items-center gap-2.5 cursor-pointer shrink-0 max-w-[300px] ${
                         isSelected
-                          ? 'bg-blue-50/90 dark:bg-blue-950/50 border-blue-500 dark:border-blue-600'
-                          : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'
+                          ? 'bg-[#FFF7ED] dark:bg-[#F59E0B]/12 border-[#F97316] dark:border-[#F59E0B] shadow-xs dark:shadow-none'
+                          : 'bg-[#F8FAFC] dark:bg-[#161616] border-[#E2E8F0] dark:border-[#262626] hover:border-[#FED7AA] dark:hover:border-[#F59E0B]/40'
                       }`}
                     >
                       <FileSpreadsheet
                         className={`w-4 h-4 shrink-0 ${
                           isSelected
-                            ? 'text-blue-600 dark:text-blue-400'
-                            : 'text-emerald-600 dark:text-emerald-400'
+                            ? 'text-[#EA580C] dark:text-[#F59E0B]'
+                            : 'text-[#10B981] dark:text-[#34D399]'
                         }`}
                       />
                       <div className="min-w-0">
                         <div
-                          className="text-xs font-bold text-slate-900 dark:text-white truncate"
+                          className="text-xs font-bold text-[#0F172A] dark:text-[#F4F4F5] truncate"
                           title={item.fileName}
                         >
                           {item.fileName}
                         </div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums whitespace-nowrap">
+                        <div className="text-[11px] text-[#64748B] dark:text-[#A1A1AA] font-mono tabular-nums whitespace-nowrap">
                           {item.workbook.sheets.length - item.excludedSheetIndices.length} ورقة ·{' '}
                           {formatFileSize(item.fileSize)}
                         </div>
                         {item.uploaderName && (
-                          <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                          <div className="text-[10px] text-[#64748B] dark:text-[#71717A] truncate">
                             بواسطة: {item.uploaderName}
                           </div>
                         )}
@@ -3882,7 +3895,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                             void handleRemoveUploadedFile(item.id);
                           }}
                           title="إزالة الملف"
-                          className="p-1 rounded-md text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer shrink-0 transition-colors"
+                          className="p-1 rounded-md text-[#94A3B8] dark:text-[#71717A] hover:text-[#EF4444] dark:hover:text-[#F87171] hover:bg-[#FEF2F2] dark:hover:bg-[#DC2626]/15 cursor-pointer shrink-0 transition-colors"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -3900,24 +3913,24 @@ export const AdminExcelLogsView: React.FC<Props> = ({
           MULTI-SHEET WORKBOOK ANALYTICS WORKBENCH
           ===================================================================== */}
       {selectedProjectTab !== 'all' && activeEntry && workbookAnalysis && (
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+        <div className="bg-white dark:bg-[#121212] rounded-2xl border border-[#E2E8F0] dark:border-[#262626] shadow-sm dark:shadow-none overflow-hidden">
           {/* Workbook Top Bar + Internal Sheet Tabs */}
-          <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 space-y-3.5">
+          <div className="p-4 sm:p-5 border-b border-[#E2E8F0] dark:border-[#262626] space-y-3.5">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
               <div className="min-w-0">
-                <div className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
+                <div className="text-sm sm:text-base font-bold text-[#0F172A] dark:text-[#F4F4F5] truncate">
                   {activeEntry.fileName}
                 </div>
-                <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
+                <div className="text-xs text-[#64748B] dark:text-[#A1A1AA] mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
                   <span>
-                    <strong className="font-mono text-slate-800 dark:text-slate-200">
+                    <strong className="font-mono text-[#0F172A] dark:text-[#F4F4F5]">
                       {workbookAnalysis.totals.sheetsCount}
                     </strong>{' '}
                     ورقة داخلية
                   </span>
                   <span aria-hidden="true">·</span>
                   <span>
-                    <strong className="font-mono text-slate-800 dark:text-slate-200">
+                    <strong className="font-mono text-[#0F172A] dark:text-[#F4F4F5]">
                       {workbookAnalysis.totals.totalRows}
                     </strong>{' '}
                     بند (آخر REV فقط)
@@ -3927,7 +3940,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       <span aria-hidden="true">·</span>
                       <span>
                         مستبعد{' '}
-                        <strong className="font-mono text-slate-700 dark:text-slate-300">
+                        <strong className="font-mono text-[#475569] dark:text-[#D4D4D8]">
                           {workbookAnalysis.totals.totalSupersededRevisions}
                         </strong>{' '}
                         مراجعة سابقة (من{' '}
@@ -3949,13 +3962,13 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   type="button"
                   disabled={downloadingLogId === activeEntry.id}
                   onClick={() => void handleDownloadOriginalExcel(activeEntry)}
-                  className="min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer border bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 transition-colors whitespace-nowrap disabled:opacity-50"
+                  className="min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer border bg-[#F8FAFC] dark:bg-[#1A1A1A] hover:bg-[#FFF7ED] dark:hover:bg-[#262626] text-[#0F172A] dark:text-[#F4F4F5] hover:text-[#EA580C] dark:hover:text-[#F59E0B] border-[#E2E8F0] dark:border-[#262626] hover:border-[#FED7AA] dark:hover:border-[#F59E0B]/40 transition-colors whitespace-nowrap disabled:opacity-50"
                   title="تحميل ملف Excel الأصلي من التخزين السحابي"
                 >
                   {downloadingLogId === activeEntry.id ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#F97316] dark:text-[#F59E0B]" />
                   ) : (
-                    <CloudDownload className="w-3.5 h-3.5" />
+                    <CloudDownload className="w-3.5 h-3.5 text-[#F97316] dark:text-[#F59E0B]" />
                   )}
                   <span>تحميل الملف الأصلي</span>
                 </button>
@@ -3967,8 +3980,8 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       onClick={() => setShowMappingPanel((prev) => !prev)}
                       className={`min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer border transition-colors whitespace-nowrap ${
                         showMappingPanel
-                          ? 'bg-blue-600 text-white border-blue-600'
-                          : 'bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                          ? 'bg-[#F97316] hover:bg-[#EA580C] dark:bg-[#F59E0B] dark:hover:bg-[#D97706] text-white dark:text-[#0A0A0A] border-[#F97316] dark:border-[#F59E0B]'
+                          : 'bg-[#F8FAFC] dark:bg-[#1A1A1A] hover:bg-[#FFF7ED] dark:hover:bg-[#262626] text-[#475569] dark:text-[#F4F4F5] hover:text-[#EA580C] dark:hover:text-[#F59E0B] border-[#E2E8F0] dark:border-[#262626] hover:border-[#FED7AA] dark:hover:border-[#F59E0B]/40'
                       }`}
                     >
                       <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -3984,7 +3997,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                             activeSheetAnalytics.sheetName
                           )
                         }
-                        className="min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer border border-rose-200 dark:border-rose-900/70 bg-rose-50/70 hover:bg-rose-100 dark:bg-rose-950/30 dark:hover:bg-rose-950/60 text-rose-700 dark:text-rose-300 transition-colors whitespace-nowrap"
+                        className="min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer border border-[#FECACA] dark:border-[#F87171]/30 bg-[#FEF2F2] hover:bg-[#FEE2E2] dark:bg-[#DC2626]/12 dark:hover:bg-[#DC2626]/22 text-[#DC2626] dark:text-[#F87171] transition-colors whitespace-nowrap"
                         title="حذف هذه الورقة الداخلية من التحليل"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -4000,7 +4013,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       type="button"
                       disabled={isExportingPdf || workbookAnalysis.sheets.length === 0}
                       onClick={() => void handleExportWorkbookPdf()}
-                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shadow-xs"
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#EF4444] hover:bg-[#DC2626] dark:bg-[#DC2626] dark:hover:bg-[#B91C1C] disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shadow-xs dark:shadow-none"
                     >
                       {isExportingPdf ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -4013,7 +4026,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       type="button"
                       disabled={workbookAnalysis.sheets.length === 0}
                       onClick={handleExportWorkbookSummary}
-                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#10B981] hover:bg-[#059669] dark:bg-[#059669] dark:hover:bg-[#047857] disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shadow-xs dark:shadow-none"
                     >
                       <Download className="w-3.5 h-3.5" />
                       <span>تصدير التحليل الشامل (Excel)</span>
@@ -4028,7 +4041,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                         setSheetPdfIncludeRows(filteredRows.length > 0);
                         setIsSheetPdfModalOpen(true);
                       }}
-                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shadow-xs"
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#EF4444] hover:bg-[#DC2626] dark:bg-[#DC2626] dark:hover:bg-[#B91C1C] disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shadow-xs dark:shadow-none"
                     >
                       {isExportingPdf ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -4041,7 +4054,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       type="button"
                       disabled={filteredRows.length === 0}
                       onClick={handleExportActiveSheet}
-                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#10B981] hover:bg-[#059669] dark:bg-[#059669] dark:hover:bg-[#047857] disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shadow-xs dark:shadow-none"
                     >
                       <Download className="w-3.5 h-3.5" />
                       <span>تصدير Excel ({filteredRows.length})</span>
@@ -4061,8 +4074,8 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 }}
                 className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors border ${
                   activeView === 'overview'
-                    ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-900 dark:border-white'
-                    : 'bg-slate-100/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-transparent hover:bg-slate-200/80 dark:hover:bg-slate-700'
+                    ? 'bg-[#F97316] dark:bg-[#F59E0B] text-white dark:text-[#0A0A0A] border-[#F97316] dark:border-[#F59E0B] shadow-xs dark:shadow-none'
+                    : 'bg-[#F1F5F9] dark:bg-[#1A1A1A] text-[#475569] dark:text-[#A1A1AA] border-transparent dark:border-[#262626] hover:bg-[#FFF7ED] dark:hover:bg-[#F59E0B]/10 hover:text-[#EA580C] dark:hover:text-[#F59E0B]'
                 }`}
               >
                 <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
@@ -4077,10 +4090,10 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 }}
                 className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors border ${
                   activeView === 'dates'
-                    ? 'bg-indigo-600 text-white border-indigo-600'
+                    ? 'bg-[#F97316] dark:bg-[#F59E0B] text-white dark:text-[#0A0A0A] border-[#F97316] dark:border-[#F59E0B] shadow-xs dark:shadow-none'
                     : dateFilterActive
-                      ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-300 dark:border-indigo-700'
-                      : 'bg-slate-100/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-transparent hover:bg-slate-200/80 dark:hover:bg-slate-700'
+                      ? 'bg-[#FFF7ED] dark:bg-[#F59E0B]/15 text-[#EA580C] dark:text-[#F59E0B] border-[#FED7AA] dark:border-[#F59E0B]/40'
+                      : 'bg-[#F1F5F9] dark:bg-[#1A1A1A] text-[#475569] dark:text-[#A1A1AA] border-transparent dark:border-[#262626] hover:bg-[#FFF7ED] dark:hover:bg-[#F59E0B]/10 hover:text-[#EA580C] dark:hover:text-[#F59E0B]'
                 }`}
               >
                 <Calendar className="w-3.5 h-3.5 shrink-0" />
@@ -4088,13 +4101,13 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 {dateFilterActive && (
                   <span
                     className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                      activeView === 'dates' ? 'bg-white' : 'bg-indigo-600 dark:bg-indigo-400'
+                      activeView === 'dates' ? 'bg-white dark:bg-[#0A0A0A]' : 'bg-[#F97316] dark:bg-[#F59E0B]'
                     }`}
                   />
                 )}
               </button>
 
-              <span className="h-5 w-px bg-slate-200 dark:bg-slate-700 shrink-0 mx-0.5" />
+              <span className="h-5 w-px bg-[#E2E8F0] dark:bg-[#262626] shrink-0 mx-0.5" />
 
               {workbookAnalysis.sheets.map((s) => {
                 const isActive = activeView === s.sheetIndex;
@@ -4103,8 +4116,8 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                     key={`${s.sheetIndex}-${s.sheetName}`}
                     className={`min-h-[38px] rounded-lg text-xs font-bold flex items-center whitespace-nowrap shrink-0 transition-colors border ${
                       isActive
-                        ? 'bg-blue-600 text-white border-blue-600'
-                        : 'bg-slate-50 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-blue-400 dark:hover:border-blue-600'
+                        ? 'bg-[#F97316] dark:bg-[#F59E0B] text-white dark:text-[#0A0A0A] border-[#F97316] dark:border-[#F59E0B] shadow-xs dark:shadow-none'
+                        : 'bg-[#F8FAFC] dark:bg-[#1A1A1A] text-[#475569] dark:text-[#A1A1AA] border-[#E2E8F0] dark:border-[#262626] hover:border-[#FED7AA] dark:hover:border-[#F59E0B]/40 hover:bg-[#FFF7ED] dark:hover:bg-[#F59E0B]/10 hover:text-[#EA580C] dark:hover:text-[#F59E0B]'
                     }`}
                   >
                     <button
@@ -4116,7 +4129,9 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       <span>{s.sheetName}</span>
                       <span
                         className={`font-mono tabular-nums text-[11px] ${
-                          isActive ? 'text-blue-100' : 'text-slate-400 dark:text-slate-500'
+                          isActive
+                            ? 'text-orange-100 dark:text-[#0A0A0A]/80'
+                            : 'text-[#64748B] dark:text-[#71717A]'
                         }`}
                       >
                         ({s.totalRows})
@@ -4133,8 +4148,8 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                         aria-label={`حذف الورقة ${s.sheetName}`}
                         className={`p-1.5 ml-1 rounded-md cursor-pointer transition-colors ${
                           isActive
-                            ? 'text-blue-100 hover:text-white hover:bg-blue-700'
-                            : 'text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50'
+                            ? 'text-orange-100 dark:text-[#0A0A0A]/70 hover:text-white dark:hover:text-[#0A0A0A] hover:bg-[#EA580C] dark:hover:bg-black/10'
+                            : 'text-[#94A3B8] dark:text-[#71717A] hover:text-[#EF4444] dark:hover:text-[#F87171] hover:bg-[#FEF2F2] dark:hover:bg-[#DC2626]/15'
                         }`}
                       >
                         <X className="w-3.5 h-3.5" />
@@ -4147,9 +4162,9 @@ export const AdminExcelLogsView: React.FC<Props> = ({
 
             {/* Restore Deleted Internal Sheets Strip (Only shown if user deleted sheets) */}
             {deletedSheetsList.length > 0 && (
-              <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="pt-2.5 border-t border-[#F1F5F9] dark:border-[#262626] flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  <span className="text-[11px] font-semibold text-[#64748B] dark:text-[#A1A1AA]">
                     أوراق محذوفة ({deletedSheetsList.length}):
                   </span>
                   {deletedSheetsList.map((item) => (
@@ -4157,7 +4172,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       key={`deleted-${item.sheetIndex}`}
                       type="button"
                       onClick={() => handleRestoreInternalSheet(item.sheetIndex, item.sheetName)}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-slate-100 hover:bg-blue-50 dark:bg-slate-800 dark:hover:bg-blue-950/50 text-slate-600 hover:text-blue-700 dark:text-slate-300 dark:hover:text-blue-300 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold cursor-pointer transition-colors"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#F8FAFC] dark:bg-[#1A1A1A] hover:bg-[#FFF7ED] dark:hover:bg-[#F59E0B]/10 text-[#475569] dark:text-[#A1A1AA] hover:text-[#EA580C] dark:hover:text-[#F59E0B] border border-[#E2E8F0] dark:border-[#262626] hover:border-[#FED7AA] dark:hover:border-[#F59E0B]/40 text-[11px] font-semibold cursor-pointer transition-colors"
                       title={`استعادة الورقة «${item.sheetName}»`}
                     >
                       <RotateCcw className="w-3 h-3" />
@@ -4169,7 +4184,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={handleRestoreAllInternalSheets}
-                    className="text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-1 cursor-pointer shrink-0"
+                    className="text-[11px] font-bold text-[#EA580C] dark:text-[#F59E0B] hover:underline inline-flex items-center gap-1 cursor-pointer shrink-0"
                   >
                     <RotateCcw className="w-3 h-3" />
                     <span>استعادة الكل</span>
@@ -4180,12 +4195,12 @@ export const AdminExcelLogsView: React.FC<Props> = ({
 
             {/* Active Date Filter Strip (Visible on Overview & Individual Sheet views when filtered) */}
             {dateFilterActive && activeView !== 'dates' && (
-              <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2 text-indigo-700 dark:text-indigo-300 font-bold">
+              <div className="pt-2.5 border-t border-[#F1F5F9] dark:border-[#262626] flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 text-[#EA580C] dark:text-[#F59E0B] font-bold">
                   <Calendar className="w-3.5 h-3.5 shrink-0" />
                   <span>
                     فلتر التاريخ النشط: {activeDateFilterLabel}{' '}
-                    <span className="font-normal text-slate-500 dark:text-slate-400">
+                    <span className="font-normal text-[#64748B] dark:text-[#A1A1AA]">
                       ({dateFilter.field === 'replyDate' ? 'تاريخ الرد' : 'تاريخ التقديم'})
                     </span>
                   </span>
@@ -4194,7 +4209,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={() => setActiveView('dates')}
-                    className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 font-bold cursor-pointer transition-colors"
+                    className="px-2.5 py-1 rounded-lg bg-[#FFF7ED] hover:bg-[#FFEDD5] dark:bg-[#F59E0B]/10 dark:hover:bg-[#F59E0B]/20 border border-[#FED7AA] dark:border-[#F59E0B]/30 text-[#EA580C] dark:text-[#F59E0B] font-bold cursor-pointer transition-colors"
                   >
                     تعديل الفترة
                   </button>
@@ -4203,7 +4218,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                     onClick={() =>
                       setDateFilter((prev) => ({ ...DEFAULT_DATE_FILTER, field: prev.field }))
                     }
-                    className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold cursor-pointer transition-colors"
+                    className="px-2.5 py-1 rounded-lg bg-[#F1F5F9] hover:bg-[#E2E8F0] dark:bg-[#1A1A1A] dark:hover:bg-[#262626] text-[#475569] dark:text-[#A1A1AA] font-bold cursor-pointer transition-colors"
                   >
                     إلغاء الفلتر
                   </button>
@@ -4216,16 +4231,16 @@ export const AdminExcelLogsView: React.FC<Props> = ({
               VIEW D: DATE FILTERING & TIMELINE ANALYTICS TAB (التاريخ والفترات)
               ================================================================= */}
           {activeView === 'dates' && dateTimelineSummary && fullDateMeta && (
-            <div className="p-4 sm:p-6 space-y-6">
+            <div className="p-4 sm:p-6 space-y-6 dark:bg-[#08090C]">
               {/* Date Filter Controls Card */}
-              <div className="p-4 sm:p-5 rounded-xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 space-y-4">
+              <div className="p-4 sm:p-5 rounded-xl bg-slate-50/80 dark:bg-[#121212] border border-slate-200 dark:border-[#262626] space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                      <Calendar className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-[#F4F4F5] flex items-center gap-2">
+                      <Calendar className="w-4 h-4 text-indigo-600 dark:text-[#F59E0B]" />
                       <span>فلترة وتحليل البيانات حسب التاريخ والفترة الزمنية</span>
                     </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                    <p className="text-xs text-slate-500 dark:text-[#A1A1AA] mt-0.5 tabular-nums">
                       {fullDateMeta.earliestDate && fullDateMeta.latestDate
                         ? `نطاق التواريخ بالملف: من ${fullDateMeta.earliestDate} إلى ${fullDateMeta.latestDate} · ${fullDateMeta.datedCount} بند مؤرخ`
                         : 'لم يتم العثور على تواريخ مقروءة في الأوراق — يمكنك ضبط عمود «تاريخ التقديم» من داخل أي ورقة.'}
@@ -4233,7 +4248,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   </div>
 
                   {fullDateMeta.hasReplyDates && (
-                    <div className="inline-flex items-center p-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 w-fit shrink-0">
+                    <div className="inline-flex items-center p-1 rounded-xl bg-white dark:bg-[#1A1A1A] border border-slate-200 dark:border-[#262626] w-fit shrink-0">
                       <button
                         type="button"
                         onClick={() =>
@@ -4241,8 +4256,8 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                         }
                         className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                           dateFilter.field === 'submissionDate'
-                            ? 'bg-indigo-600 text-white'
-                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                            ? 'bg-indigo-600 dark:bg-[#F59E0B] text-white dark:text-[#0A0A0A]'
+                            : 'text-slate-600 dark:text-[#A1A1AA] hover:text-slate-900 dark:hover:text-[#F4F4F5]'
                         }`}
                       >
                         تاريخ التقديم
@@ -4252,8 +4267,8 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                         onClick={() => setDateFilter((prev) => ({ ...prev, field: 'replyDate' }))}
                         className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                           dateFilter.field === 'replyDate'
-                            ? 'bg-indigo-600 text-white'
-                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                            ? 'bg-indigo-600 dark:bg-[#F59E0B] text-white dark:text-[#0A0A0A]'
+                            : 'text-slate-600 dark:text-[#A1A1AA] hover:text-slate-900 dark:hover:text-[#F4F4F5]'
                         }`}
                       >
                         تاريخ الرد
@@ -4279,8 +4294,8 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       onClick={() => handleDateModeChange(m.id)}
                       className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap ${
                         dateFilter.mode === m.id
-                          ? 'bg-indigo-600 text-white border-indigo-600'
-                          : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-400'
+                          ? 'bg-indigo-600 dark:bg-[#F59E0B] text-white dark:text-[#0A0A0A] border-indigo-600 dark:border-[#F59E0B]'
+                          : 'bg-white dark:bg-[#1A1A1A] text-slate-700 dark:text-[#A1A1AA] border-slate-200 dark:border-[#262626] hover:border-indigo-400 dark:hover:border-[#F59E0B]/40 dark:hover:text-[#F59E0B]'
                       }`}
                     >
                       {m.label}
@@ -4291,7 +4306,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 {/* Dynamic Inputs Based on Selected Mode */}
                 {dateFilter.mode === 'year' && (
                   <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                    <span className="text-xs font-bold text-slate-600 dark:text-[#A1A1AA]">
                       اختر السنة:
                     </span>
                     {fullDateMeta.availableYears.length > 0 ? (
@@ -4302,8 +4317,8 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                           onClick={() => setDateFilter((prev) => ({ ...prev, year: yr }))}
                           className={`px-3.5 py-1.5 rounded-lg font-mono tabular-nums text-xs font-bold border transition-colors cursor-pointer ${
                             dateFilter.year === yr
-                              ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-900 dark:border-white'
-                              : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:border-indigo-400'
+                              ? 'bg-slate-900 dark:bg-[#F59E0B] text-white dark:text-[#0A0A0A] border-slate-900 dark:border-[#F59E0B]'
+                              : 'bg-white dark:bg-[#1A1A1A] text-slate-700 dark:text-[#A1A1AA] border-slate-300 dark:border-[#262626] hover:border-indigo-400 dark:hover:border-[#F59E0B]/40'
                           }`}
                         >
                           {yr}
@@ -4319,7 +4334,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                           setDateFilter((prev) => ({ ...prev, year: e.target.value }))
                         }
                         placeholder="2026"
-                        className="h-9 w-28 px-3 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 font-mono text-xs dark:text-white"
+                        className="h-9 w-28 px-3 rounded-lg bg-white dark:bg-[#1A1A1A] border border-slate-300 dark:border-[#262626] font-mono text-xs dark:text-[#F4F4F5]"
                       />
                     )}
                   </div>
@@ -4328,7 +4343,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 {dateFilter.mode === 'month' && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-1 text-xs">
                     <div>
-                      <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">
+                      <label className="block font-bold text-slate-600 dark:text-[#A1A1AA] mb-1">
                         السنة
                       </label>
                       <select
@@ -4336,7 +4351,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                         onChange={(e) =>
                           setDateFilter((prev) => ({ ...prev, year: e.target.value }))
                         }
-                        className="w-full h-10 px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 font-mono font-bold dark:text-white outline-none focus:ring-2 focus:ring-indigo-500"
+                        className="w-full h-10 px-3 rounded-xl bg-white dark:bg-[#1A1A1A] border border-slate-300 dark:border-[#262626] font-mono font-bold dark:text-[#F4F4F5] outline-none focus:ring-2 focus:ring-indigo-500 dark:focus:ring-[#F59E0B]/30 dark:focus:border-[#F59E0B]"
                       >
                         <option value="">كل السنوات</option>
                         {fullDateMeta.availableYears.map((yr) => (
@@ -4347,7 +4362,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       </select>
                     </div>
                     <div>
-                      <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">
+                      <label className="block font-bold text-slate-600 dark:text-[#A1A1AA] mb-1">
                         الشهر
                       </label>
                       <select
@@ -4355,7 +4370,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                         onChange={(e) =>
                           setDateFilter((prev) => ({ ...prev, month: e.target.value }))
                         }
-                        className="w-full h-10 px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 font-bold dark:text-white outline-none focus:ring-2 focus:ring-indigo-500"
+                        className="w-full h-10 px-3 rounded-xl bg-white dark:bg-[#1A1A1A] border border-slate-300 dark:border-[#262626] font-bold dark:text-[#F4F4F5] outline-none focus:ring-2 focus:ring-indigo-500 dark:focus:ring-[#F59E0B]/30 dark:focus:border-[#F59E0B]"
                       >
                         <option value="">كل الشهور</option>
                         {ARABIC_MONTH_OPTIONS.map((m) => (
@@ -4371,13 +4386,13 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 {dateFilter.mode === 'quarter' && (
                   <div className="space-y-2.5 pt-1 text-xs">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-bold text-slate-600 dark:text-slate-300">السنة:</span>
+                      <span className="font-bold text-slate-600 dark:text-[#A1A1AA]">السنة:</span>
                       <select
                         value={dateFilter.year}
                         onChange={(e) =>
                           setDateFilter((prev) => ({ ...prev, year: e.target.value }))
                         }
-                        className="h-9 px-3 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 font-mono font-bold dark:text-white"
+                        className="h-9 px-3 rounded-lg bg-white dark:bg-[#1A1A1A] border border-slate-300 dark:border-[#262626] font-mono font-bold dark:text-[#F4F4F5]"
                       >
                         <option value="">كل السنوات</option>
                         {fullDateMeta.availableYears.map((yr) => (
@@ -4402,16 +4417,16 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                           onClick={() => setDateFilter((prev) => ({ ...prev, quarter: q.id }))}
                           className={`p-2.5 rounded-xl border text-right transition-colors cursor-pointer ${
                             dateFilter.quarter === q.id
-                              ? 'bg-indigo-600 text-white border-indigo-600'
-                              : 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-indigo-400'
+                              ? 'bg-indigo-600 dark:bg-[#F59E0B] text-white dark:text-[#0A0A0A] border-indigo-600 dark:border-[#F59E0B]'
+                              : 'bg-white dark:bg-[#1A1A1A] text-slate-800 dark:text-[#F4F4F5] border-slate-200 dark:border-[#262626] hover:border-indigo-400 dark:hover:border-[#F59E0B]/40'
                           }`}
                         >
                           <div className="font-bold text-xs">{q.label}</div>
                           <div
                             className={`text-[11px] mt-0.5 ${
                               dateFilter.quarter === q.id
-                                ? 'text-indigo-100'
-                                : 'text-slate-500 dark:text-slate-400'
+                                ? 'text-indigo-100 dark:text-[#0A0A0A]/80'
+                                : 'text-slate-500 dark:text-[#A1A1AA]'
                             }`}
                           >
                             {q.sub}
@@ -4426,7 +4441,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   <div className="space-y-3 pt-1 text-xs">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
-                        <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">
+                        <label className="block font-bold text-slate-600 dark:text-[#A1A1AA] mb-1">
                           من تاريخ
                         </label>
                         <input
@@ -4435,11 +4450,11 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                           onChange={(e) =>
                             setDateFilter((prev) => ({ ...prev, fromDate: e.target.value }))
                           }
-                          className="w-full h-10 px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 font-mono font-bold dark:text-white outline-none focus:ring-2 focus:ring-indigo-500"
+                          className="w-full h-10 px-3 rounded-xl bg-white dark:bg-[#1A1A1A] border border-slate-300 dark:border-[#262626] font-mono font-bold dark:text-[#F4F4F5] outline-none focus:ring-2 focus:ring-indigo-500 dark:focus:ring-[#F59E0B]/30 dark:focus:border-[#F59E0B]"
                         />
                       </div>
                       <div>
-                        <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">
+                        <label className="block font-bold text-slate-600 dark:text-[#A1A1AA] mb-1">
                           إلى تاريخ
                         </label>
                         <input
@@ -4448,12 +4463,12 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                           onChange={(e) =>
                             setDateFilter((prev) => ({ ...prev, toDate: e.target.value }))
                           }
-                          className="w-full h-10 px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 font-mono font-bold dark:text-white outline-none focus:ring-2 focus:ring-indigo-500"
+                          className="w-full h-10 px-3 rounded-xl bg-white dark:bg-[#1A1A1A] border border-slate-300 dark:border-[#262626] font-mono font-bold dark:text-[#F4F4F5] outline-none focus:ring-2 focus:ring-indigo-500 dark:focus:ring-[#F59E0B]/30 dark:focus:border-[#F59E0B]"
                         />
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 ml-1">
+                      <span className="text-[11px] font-semibold text-slate-500 dark:text-[#A1A1AA] ml-1">
                         اختصارات سريعة:
                       </span>
                       {(
@@ -4472,7 +4487,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                           key={preset.id}
                           type="button"
                           onClick={() => applyQuickRangePreset(preset.id)}
-                          className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 text-slate-700 dark:text-slate-300 hover:text-indigo-700 dark:hover:text-indigo-300 border border-slate-200 dark:border-slate-700 text-[11px] font-bold cursor-pointer transition-colors"
+                          className="px-2.5 py-1 rounded-lg bg-white dark:bg-[#1A1A1A] hover:bg-indigo-50 dark:hover:bg-[#F59E0B]/10 text-slate-700 dark:text-[#A1A1AA] hover:text-indigo-700 dark:hover:text-[#F59E0B] border border-slate-200 dark:border-[#262626] dark:hover:border-[#F59E0B]/40 text-[11px] font-bold cursor-pointer transition-colors"
                         >
                           {preset.label}
                         </button>
@@ -4482,14 +4497,14 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 )}
 
                 {/* Active Filter Status & Reset Footer */}
-                <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-700/70 flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="text-slate-600 dark:text-slate-300 tabular-nums">
+                <div className="pt-2.5 border-t border-slate-200/80 dark:border-[#262626] flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="text-slate-600 dark:text-[#A1A1AA] tabular-nums">
                     الفترة المعروضة:{' '}
-                    <strong className="text-indigo-700 dark:text-indigo-300">
+                    <strong className="text-indigo-700 dark:text-[#F59E0B]">
                       {activeDateFilterLabel}
                     </strong>
                     {dateTimelineSummary.undatedCount > 0 && !dateFilterActive && (
-                      <span className="text-slate-400 dark:text-slate-500 mr-2">
+                      <span className="text-slate-400 dark:text-[#71717A] mr-2">
                         (يوجد {dateTimelineSummary.undatedCount} بند بدون تاريخ)
                       </span>
                     )}
@@ -4500,7 +4515,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       onClick={() =>
                         setDateFilter((prev) => ({ ...DEFAULT_DATE_FILTER, field: prev.field }))
                       }
-                      className="text-xs font-bold text-rose-600 dark:text-rose-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                      className="text-xs font-bold text-rose-600 dark:text-[#F87171] hover:underline inline-flex items-center gap-1 cursor-pointer"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
                       <span>إلغاء فلتر التاريخ (عرض الكل)</span>
@@ -4510,87 +4525,71 @@ export const AdminExcelLogsView: React.FC<Props> = ({
               </div>
 
               {/* Period KPI Summary Cards */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                <div className="p-3.5 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800">
-                  <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                    إجمالي البنود في الفترة (آخر REV)
-                  </div>
-                  <div className="text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white mt-1">
-                    {workbookAnalysis.totals.totalRows}
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                    عبر {workbookAnalysis.totals.nonEmptySheetsCount} ورقة بها بيانات
-                  </div>
-                </div>
+              <GlassKpiStage columns={4} ariaLabel="ملخص الفترة الزمنية">
+                <GlassKpiCard
+                  tint="blue"
+                  title="إجمالي البنود في الفترة (آخر REV)"
+                  icon={<Layers className="w-[18px] h-[18px]" />}
+                  value={workbookAnalysis.totals.totalRows.toLocaleString('en-US')}
+                  largeNumber
+                  calmGrayNote
+                  note={`عبر ${workbookAnalysis.totals.nonEmptySheetsCount} ورقة بها بيانات`}
+                />
 
-                <div className="p-3.5 rounded-xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200/80 dark:border-emerald-900/60">
-                  <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-                    معتمد (A / B)
-                  </div>
-                  <div className="flex items-baseline gap-2 mt-1">
-                    <span className="text-2xl font-extrabold font-mono tabular-nums text-emerald-700 dark:text-emerald-300">
-                      {workbookAnalysis.totals.approvedCount}
-                    </span>
-                    <span className="text-xs font-mono tabular-nums font-bold text-emerald-600 dark:text-emerald-400">
-                      {workbookAnalysis.totals.approvalRate}%
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-emerald-700/80 dark:text-emerald-400/80 mt-0.5 font-mono tabular-nums">
-                    A: {workbookAnalysis.totals.statusCounts.A} · B:{' '}
-                    {workbookAnalysis.totals.statusCounts.B}
-                  </div>
-                </div>
+                <GlassKpiCard
+                  tint="teal"
+                  title="معتمد (A / B)"
+                  icon={<CheckCircle2 className="w-[18px] h-[18px]" />}
+                  value={workbookAnalysis.totals.approvedCount.toLocaleString('en-US')}
+                  unit={`${workbookAnalysis.totals.approvalRate}%`}
+                  largeNumber
+                  note={`A: ${workbookAnalysis.totals.statusCounts.A} · B: ${workbookAnalysis.totals.statusCounts.B}`}
+                />
 
-                <div className="p-3.5 rounded-xl bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-900/60">
-                  <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
-                    تحت المراجعة (W)
-                  </div>
-                  <div className="text-2xl font-extrabold font-mono tabular-nums text-amber-700 dark:text-amber-300 mt-1">
-                    {workbookAnalysis.totals.pendingCount}
-                  </div>
-                  <div className="text-[11px] text-amber-700/80 dark:text-amber-400/80 mt-0.5">
-                    بانتظار رد الاستشاري
-                  </div>
-                </div>
+                <GlassKpiCard
+                  tint="amber"
+                  title="تحت المراجعة (W)"
+                  icon={<Clock className="w-[18px] h-[18px]" />}
+                  value={workbookAnalysis.totals.pendingCount.toLocaleString('en-US')}
+                  largeNumber
+                  note="بانتظار رد الاستشاري"
+                />
 
-                <div className="p-3.5 rounded-xl bg-rose-50/50 dark:bg-rose-950/20 border border-rose-200/80 dark:border-rose-900/60">
-                  <div className="text-[11px] font-semibold text-rose-700 dark:text-rose-400">
-                    إعادة تقديم / مرفوض (C / D)
-                  </div>
-                  <div className="text-2xl font-extrabold font-mono tabular-nums text-rose-700 dark:text-rose-300 mt-1">
-                    {workbookAnalysis.totals.rejectedCount}
-                  </div>
-                  <div className="text-[11px] text-rose-700/80 dark:text-rose-400/80 mt-0.5 font-mono tabular-nums">
-                    C: {workbookAnalysis.totals.statusCounts.C} · D:{' '}
-                    {workbookAnalysis.totals.statusCounts.D}
-                  </div>
-                </div>
-              </div>
+                <GlassKpiCard
+                  tint="red"
+                  title="إعادة تقديم / مرفوض (C / D)"
+                  icon={<XCircle className="w-[18px] h-[18px]" />}
+                  value={workbookAnalysis.totals.rejectedCount.toLocaleString('en-US')}
+                  largeNumber
+                  tintedNumber
+                  note={`C: ${workbookAnalysis.totals.statusCounts.C} · D: ${workbookAnalysis.totals.statusCounts.D}`}
+                />
+              </GlassKpiStage>
 
               {/* Timeline Chart + Period Breakdown Table */}
               {dateTimelineSummary.buckets.length === 0 ? (
-                <div className="py-10 px-4 text-center rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/30 text-xs font-bold text-slate-500 dark:text-slate-400">
+                <div className="py-10 px-4 text-center rounded-xl border border-dashed border-slate-300 dark:border-[#333333] bg-slate-50/60 dark:bg-[#121212] text-xs font-bold text-slate-500 dark:text-[#A1A1AA]">
                   لا توجد بنود مطابقة للفترة الزمنية المحددة. جرّب توسيع الفترة أو الضغط على «كل الفترات».
                 </div>
               ) : (
                 <>
                   {/* Timeline Chart */}
-                  <div className="space-y-3 pt-2 border-t border-slate-200 dark:border-slate-800">
+                  <div className="space-y-3 pt-2 border-t border-slate-200 dark:border-[#262626] dark:bg-[#121212] dark:p-4 dark:rounded-xl dark:border">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                      <h4 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                        <BarChart3 className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                      <h4 className="text-sm font-bold text-slate-900 dark:text-[#F4F4F5] flex items-center gap-2">
+                        <BarChart3 className="w-4 h-4 text-indigo-600 dark:text-[#F59E0B]" />
                         <span>
                           التوزيع الزمني للتقديمات ({timelineGranularity === 'month' ? 'شهري' : 'سنوي'})
                         </span>
                       </h4>
-                      <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 w-fit">
+                      <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-[#1A1A1A] border border-slate-200 dark:border-[#262626] w-fit">
                         <button
                           type="button"
                           onClick={() => setTimelineGranularity('month')}
                           className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
                             timelineGranularity === 'month'
-                              ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-xs'
-                              : 'text-slate-600 dark:text-slate-400'
+                              ? 'bg-white dark:bg-[#F59E0B] text-indigo-600 dark:text-[#0A0A0A] shadow-xs dark:shadow-none'
+                              : 'text-slate-600 dark:text-[#A1A1AA]'
                           }`}
                         >
                           حسب الشهر
@@ -4600,8 +4599,8 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                           onClick={() => setTimelineGranularity('year')}
                           className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
                             timelineGranularity === 'year'
-                              ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-xs'
-                              : 'text-slate-600 dark:text-slate-400'
+                              ? 'bg-white dark:bg-[#F59E0B] text-indigo-600 dark:text-[#0A0A0A] shadow-xs dark:shadow-none'
+                              : 'text-slate-600 dark:text-[#A1A1AA]'
                           }`}
                         >
                           حسب السنة
@@ -4625,33 +4624,47 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                           }))}
                           margin={{ top: 8, right: 16, left: 0, bottom: 8 }}
                         >
-                          <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" opacity={0.4} />
+                          <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
                           <XAxis
                             dataKey="name"
-                            tick={{ fontSize: 11, fill: '#64748b' }}
+                            tick={{ fontSize: 11, fill: 'var(--chart-tick)' }}
+                            axisLine={{ stroke: 'var(--chart-grid)' }}
+                            tickLine={false}
                             interval="preserveStartEnd"
                           />
-                          <YAxis tick={{ fontSize: 11, fill: '#64748b' }} allowDecimals={false} />
-                          <Tooltip content={<ExcelChartTooltip />} />
-                          <Bar dataKey="معتمد" stackId="t" fill="#10b981" />
-                          <Bar dataKey="تحت المراجعة" stackId="t" fill="#f59e0b" />
-                          <Bar dataKey="تعديل / مرفوض" stackId="t" fill="#f43f5e" />
-                          <Bar dataKey="أخرى" stackId="t" fill="#94a3b8" radius={[4, 4, 0, 0]} />
+                          <YAxis
+                            tick={{
+                              fontSize: 11,
+                              fill: 'var(--chart-tick)',
+                              fontFamily: "'Inter', sans-serif"
+                            }}
+                            axisLine={false}
+                            tickLine={false}
+                            allowDecimals={false}
+                          />
+                          <Tooltip
+                            cursor={{ fill: 'var(--chart-cursor)' }}
+                            content={<ExcelChartTooltip />}
+                          />
+                          <Bar dataKey="معتمد" stackId="t" fill="var(--chart-completed)" />
+                          <Bar dataKey="تحت المراجعة" stackId="t" fill="var(--chart-in-progress)" />
+                          <Bar dataKey="تعديل / مرفوض" stackId="t" fill="var(--chart-overdue)" />
+                          <Bar dataKey="أخرى" stackId="t" fill="#71717A" radius={[4, 4, 0, 0]} />
                         </BarChart>
                       </ResponsiveContainer>
                     </div>
                   </div>
 
                   {/* Period-by-Period Summary Table */}
-                  <div className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-slate-800">
-                    <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                  <div className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-[#262626]">
+                    <h4 className="text-sm font-bold text-slate-900 dark:text-[#F4F4F5]">
                       جدول التحليل {timelineGranularity === 'month' ? 'الشهري' : 'السنوي'} (
                       {dateTimelineSummary.buckets.length} فترة)
                     </h4>
-                    <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+                    <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-[#262626] dark:bg-[#121212]">
                       <table className="w-full text-xs text-right border-collapse">
                         <thead>
-                          <tr className="bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 font-bold border-b border-slate-200 dark:border-slate-700">
+                          <tr className="bg-slate-50 dark:bg-[#161616] text-slate-700 dark:text-[#A1A1AA] font-bold border-b border-slate-200 dark:border-[#262626]">
                             <th className="px-3 py-2.5 whitespace-nowrap">الفترة</th>
                             <th className="px-3 py-2.5 whitespace-nowrap text-center">الإجمالي</th>
                             <th className="px-3 py-2.5 whitespace-nowrap text-center">A</th>
@@ -4663,34 +4676,34 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                             <th className="px-3 py-2.5 whitespace-nowrap text-center">فلترة</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        <tbody className="divide-y divide-slate-100 dark:divide-[#262626]">
                           {dateTimelineSummary.buckets.map((b) => (
                             <tr
                               key={b.key}
-                              className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
+                              className="hover:bg-slate-50/80 dark:hover:bg-[#1A1A1A] transition-colors"
                             >
-                              <td className="px-3 py-2.5 font-bold text-slate-900 dark:text-white whitespace-nowrap">
+                              <td className="px-3 py-2.5 font-bold text-slate-900 dark:text-[#F4F4F5] whitespace-nowrap">
                                 {b.label}
                               </td>
-                              <td className="px-3 py-2.5 font-mono tabular-nums font-bold text-center text-slate-900 dark:text-white">
+                              <td className="px-3 py-2.5 font-mono tabular-nums font-bold text-center text-slate-900 dark:text-[#F4F4F5]">
                                 {b.total}
                               </td>
-                              <td className="px-3 py-2.5 font-mono tabular-nums text-center text-emerald-700 dark:text-emerald-400 font-semibold">
+                              <td className="px-3 py-2.5 font-mono tabular-nums text-center text-emerald-700 dark:text-[#34D399] font-semibold">
                                 {b.statusCounts.A}
                               </td>
-                              <td className="px-3 py-2.5 font-mono tabular-nums text-center text-teal-700 dark:text-teal-400 font-semibold">
+                              <td className="px-3 py-2.5 font-mono tabular-nums text-center text-teal-700 dark:text-[#34D399] font-semibold">
                                 {b.statusCounts.B}
                               </td>
-                              <td className="px-3 py-2.5 font-mono tabular-nums text-center text-amber-700 dark:text-amber-400 font-semibold">
+                              <td className="px-3 py-2.5 font-mono tabular-nums text-center text-amber-700 dark:text-[#FBBF24] font-semibold">
                                 {b.statusCounts.W}
                               </td>
-                              <td className="px-3 py-2.5 font-mono tabular-nums text-center text-rose-700 dark:text-rose-400 font-semibold">
+                              <td className="px-3 py-2.5 font-mono tabular-nums text-center text-rose-700 dark:text-[#F87171] font-semibold">
                                 {b.rejected}
                               </td>
-                              <td className="px-3 py-2.5 font-mono tabular-nums text-center text-purple-700 dark:text-purple-400 font-semibold">
+                              <td className="px-3 py-2.5 font-mono tabular-nums text-center text-purple-700 dark:text-[#FB923C] font-semibold">
                                 {b.statusCounts.H}
                               </td>
-                              <td className="px-3 py-2.5 font-mono tabular-nums text-center font-bold text-slate-800 dark:text-slate-200">
+                              <td className="px-3 py-2.5 font-mono tabular-nums text-center font-bold text-slate-800 dark:text-[#F4F4F5]">
                                 {b.approvalRate}%
                               </td>
                               <td className="px-3 py-2.5 text-center whitespace-nowrap">
@@ -4712,7 +4725,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                                       }));
                                     }
                                   }}
-                                  className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 font-bold cursor-pointer transition-colors"
+                                  className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-[#F59E0B]/10 dark:hover:bg-[#F59E0B]/20 text-indigo-700 dark:text-[#F59E0B] font-bold cursor-pointer transition-colors"
                                 >
                                   تطبيق
                                 </button>
@@ -4725,14 +4738,14 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   </div>
 
                   {/* Per-Sheet Breakdown Inside Selected Period */}
-                  <div className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-slate-800">
-                    <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                  <div className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-[#262626]">
+                    <h4 className="text-sm font-bold text-slate-900 dark:text-[#F4F4F5]">
                       نتائج الأوراق الداخلية ضمن «{activeDateFilterLabel}»
                     </h4>
-                    <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+                    <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-[#262626] dark:bg-[#121212]">
                       <table className="w-full text-xs text-right border-collapse">
                         <thead>
-                          <tr className="bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 font-bold border-b border-slate-200 dark:border-slate-700">
+                          <tr className="bg-slate-50 dark:bg-[#161616] text-slate-700 dark:text-[#A1A1AA] font-bold border-b border-slate-200 dark:border-[#262626]">
                             <th className="px-3 py-2.5 whitespace-nowrap">اسم الورقة</th>
                             <th className="px-3 py-2.5 whitespace-nowrap text-center">
                               العدد في الفترة
@@ -4747,47 +4760,47 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                             <th className="px-3 py-2.5 whitespace-nowrap text-center">عرض</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        <tbody className="divide-y divide-slate-100 dark:divide-[#262626]">
                           {workbookAnalysis.sheets.map((s) => (
                             <tr
                               key={`date-sheet-${s.sheetIndex}`}
-                              className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
+                              className="hover:bg-slate-50/80 dark:hover:bg-[#1A1A1A] transition-colors"
                             >
-                              <td className="px-3 py-2.5 font-bold text-slate-900 dark:text-white whitespace-nowrap">
+                              <td className="px-3 py-2.5 font-bold text-slate-900 dark:text-[#F4F4F5] whitespace-nowrap">
                                 {s.sheetName}
                               </td>
-                              <td className="px-3 py-2.5 font-mono tabular-nums font-bold text-center text-slate-900 dark:text-white">
+                              <td className="px-3 py-2.5 font-mono tabular-nums font-bold text-center text-slate-900 dark:text-[#F4F4F5]">
                                 {s.totalRows}
                               </td>
                               <td
                                 dir="ltr"
-                                className="px-3 py-2.5 font-mono tabular-nums font-bold text-slate-700 dark:text-slate-300 whitespace-nowrap text-right"
+                                className="px-3 py-2.5 font-mono tabular-nums font-bold text-slate-700 dark:text-[#D4D4D8] whitespace-nowrap text-right"
                               >
                                 {s.lastCode || '—'}
                               </td>
-                              <td className="px-3 py-2.5 font-mono tabular-nums text-center text-emerald-700 dark:text-emerald-400 font-semibold">
+                              <td className="px-3 py-2.5 font-mono tabular-nums text-center text-emerald-700 dark:text-[#34D399] font-semibold">
                                 {s.hasStatusColumn ? s.statusCounts.A : '—'}
                               </td>
-                              <td className="px-3 py-2.5 font-mono tabular-nums text-center text-teal-700 dark:text-teal-400 font-semibold">
+                              <td className="px-3 py-2.5 font-mono tabular-nums text-center text-teal-700 dark:text-[#34D399] font-semibold">
                                 {s.hasStatusColumn ? s.statusCounts.B : '—'}
                               </td>
-                              <td className="px-3 py-2.5 font-mono tabular-nums text-center text-amber-700 dark:text-amber-400 font-semibold">
+                              <td className="px-3 py-2.5 font-mono tabular-nums text-center text-amber-700 dark:text-[#FBBF24] font-semibold">
                                 {s.hasStatusColumn ? s.statusCounts.W : '—'}
                               </td>
-                              <td className="px-3 py-2.5 font-mono tabular-nums text-center text-rose-700 dark:text-rose-400 font-semibold">
+                              <td className="px-3 py-2.5 font-mono tabular-nums text-center text-rose-700 dark:text-[#F87171] font-semibold">
                                 {s.hasStatusColumn ? s.rejectedCount : '—'}
                               </td>
-                              <td className="px-3 py-2.5 font-mono tabular-nums text-center text-purple-700 dark:text-purple-400 font-semibold">
+                              <td className="px-3 py-2.5 font-mono tabular-nums text-center text-purple-700 dark:text-[#FB923C] font-semibold">
                                 {s.hasStatusColumn ? s.statusCounts.H : '—'}
                               </td>
-                              <td className="px-3 py-2.5 font-mono tabular-nums text-center font-bold text-slate-800 dark:text-slate-200">
+                              <td className="px-3 py-2.5 font-mono tabular-nums text-center font-bold text-slate-800 dark:text-[#F4F4F5]">
                                 {s.hasStatusColumn ? `${s.approvalRate}%` : '—'}
                               </td>
                               <td className="px-3 py-2.5 text-center whitespace-nowrap">
                                 <button
                                   type="button"
                                   onClick={() => openSheetTab(s.sheetIndex)}
-                                  className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 font-bold cursor-pointer transition-colors"
+                                  className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 dark:bg-[#F59E0B]/10 dark:hover:bg-[#F59E0B]/20 text-blue-700 dark:text-[#F59E0B] font-bold cursor-pointer transition-colors"
                                 >
                                   فتح الورقة
                                 </button>
@@ -4807,19 +4820,19 @@ export const AdminExcelLogsView: React.FC<Props> = ({
               VIEW A: ALL INTERNAL SHEETS OVERVIEW DASHBOARD
               ================================================================= */}
           {activeView === 'overview' && (
-            <div className="p-4 sm:p-6 space-y-6">
+            <div className="p-4 sm:p-6 space-y-6 bg-[#F8FAFC] dark:bg-[#08090C]">
               {workbookAnalysis.sheets.length === 0 ? (
-                <div className="py-12 px-4 text-center rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/30 space-y-3">
-                  <div className="text-sm font-bold text-slate-800 dark:text-slate-200">
+                <div className="py-12 px-4 text-center rounded-xl border border-dashed border-[#E2E8F0] dark:border-[#333333] bg-white dark:bg-[#121212] shadow-sm dark:shadow-none space-y-3">
+                  <div className="text-sm font-bold text-[#0F172A] dark:text-[#F4F4F5]">
                     تم حذف جميع الأوراق الداخلية من هذا الملف
                   </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-[#64748B] dark:text-[#A1A1AA]">
                     يمكنك استعادة أي ورقة من الشريط العلوي أو استعادة جميع الأوراق دفعة واحدة.
                   </p>
                   <button
                     type="button"
                     onClick={handleRestoreAllInternalSheets}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer transition-colors"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#F97316] hover:bg-[#EA580C] dark:bg-[#F59E0B] dark:hover:bg-[#D97706] text-white dark:text-[#0A0A0A] text-xs font-bold cursor-pointer transition-colors shadow-sm dark:shadow-none"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     <span>استعادة جميع الأوراق المحذوفة</span>
@@ -4828,90 +4841,77 @@ export const AdminExcelLogsView: React.FC<Props> = ({
               ) : (
                 <>
                   {/* Global Workbook KPI Strip */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-                <div className="p-3.5 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800">
-                  <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                    الأوراق الداخلية بالملف
-                  </div>
-                  <div className="text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white mt-1">
-                    {workbookAnalysis.totals.sheetsCount}
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                    {workbookAnalysis.totals.nonEmptySheetsCount} ورقة بها بيانات
-                  </div>
-                </div>
+                  <GlassKpiStage columns={5} ariaLabel="ملخص أوراق ملف اللوج">
+                    <GlassKpiCard
+                      tint="blue"
+                      title="الأوراق الداخلية بالملف"
+                      icon={<FileSpreadsheet className="w-[18px] h-[18px]" />}
+                      value={workbookAnalysis.totals.sheetsCount.toLocaleString('en-US')}
+                      largeNumber
+                      calmGrayNote
+                      note={`${workbookAnalysis.totals.nonEmptySheetsCount} ورقة بها بيانات`}
+                    />
 
-                <div className="p-3.5 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800">
-                  <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                    إجمالي البنود (آخر REV)
-                  </div>
-                  <div className="text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white mt-1">
-                    {workbookAnalysis.totals.totalRows}
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                    {workbookAnalysis.totals.totalSupersededRevisions > 0
-                      ? `من ${workbookAnalysis.totals.totalRawRows} صف · مستبعد ${workbookAnalysis.totals.totalSupersededRevisions} مراجعة قديمة`
-                      : `${workbookAnalysis.totals.totalUniqueCodes} كود فريد · ${workbookAnalysis.totals.totalRevisions} بند به مراجعات`}
-                  </div>
-                </div>
+                    <GlassKpiCard
+                      tint="pink"
+                      title="إجمالي البنود (آخر REV)"
+                      icon={<Layers className="w-[18px] h-[18px]" />}
+                      value={workbookAnalysis.totals.totalRows.toLocaleString('en-US')}
+                      largeNumber
+                      calmGrayNote
+                      note={
+                        workbookAnalysis.totals.totalSupersededRevisions > 0
+                          ? `من ${workbookAnalysis.totals.totalRawRows} صف · مستبعد ${workbookAnalysis.totals.totalSupersededRevisions} مراجعة قديمة`
+                          : `${workbookAnalysis.totals.totalUniqueCodes} كود فريد · ${workbookAnalysis.totals.totalRevisions} بند به مراجعات`
+                      }
+                    />
 
-                <div className="p-3.5 rounded-xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200/80 dark:border-emerald-900/60">
-                  <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-                    معتمد (A / B)
-                  </div>
-                  <div className="flex items-baseline gap-2 mt-1">
-                    <span className="text-2xl font-extrabold font-mono tabular-nums text-emerald-700 dark:text-emerald-300">
-                      {workbookAnalysis.totals.approvedCount}
-                    </span>
-                    <span className="text-xs font-mono tabular-nums font-bold text-emerald-600 dark:text-emerald-400">
-                      {workbookAnalysis.totals.approvalRate}%
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-emerald-700/80 dark:text-emerald-400/80 mt-0.5 font-mono tabular-nums">
-                    A: {workbookAnalysis.totals.statusCounts.A} · B: {workbookAnalysis.totals.statusCounts.B}
-                  </div>
-                </div>
+                    <GlassKpiCard
+                      tint="teal"
+                      title="معتمد (A / B)"
+                      icon={<CheckCircle2 className="w-[18px] h-[18px]" />}
+                      value={workbookAnalysis.totals.approvedCount.toLocaleString('en-US')}
+                      unit={`${workbookAnalysis.totals.approvalRate}%`}
+                      largeNumber
+                      note={`A: ${workbookAnalysis.totals.statusCounts.A} · B: ${workbookAnalysis.totals.statusCounts.B}`}
+                    />
 
-                <div className="p-3.5 rounded-xl bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-900/60">
-                  <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
-                    تحت المراجعة (W)
-                  </div>
-                  <div className="text-2xl font-extrabold font-mono tabular-nums text-amber-700 dark:text-amber-300 mt-1">
-                    {workbookAnalysis.totals.pendingCount}
-                  </div>
-                  <div className="text-[11px] text-amber-700/80 dark:text-amber-400/80 mt-0.5">
-                    بانتظار رد الاستشاري
-                  </div>
-                </div>
+                    <GlassKpiCard
+                      tint="amber"
+                      title="تحت المراجعة (W)"
+                      icon={<Clock className="w-[18px] h-[18px]" />}
+                      value={workbookAnalysis.totals.pendingCount.toLocaleString('en-US')}
+                      largeNumber
+                      note="بانتظار رد الاستشاري"
+                    />
 
-                <div className="p-3.5 rounded-xl bg-rose-50/50 dark:bg-rose-950/20 border border-rose-200/80 dark:border-rose-900/60 col-span-2 sm:col-span-1">
-                  <div className="text-[11px] font-semibold text-rose-700 dark:text-rose-400">
-                    إعادة تقديم / مرفوض (C / D)
-                  </div>
-                  <div className="text-2xl font-extrabold font-mono tabular-nums text-rose-700 dark:text-rose-300 mt-1">
-                    {workbookAnalysis.totals.rejectedCount}
-                  </div>
-                  <div className="text-[11px] text-rose-700/80 dark:text-rose-400/80 mt-0.5 font-mono tabular-nums">
-                    C: {workbookAnalysis.totals.statusCounts.C} · D: {workbookAnalysis.totals.statusCounts.D}
-                  </div>
-                </div>
-              </div>
+                    <GlassKpiCard
+                      tint="red"
+                      title="إعادة تقديم / مرفوض (C / D)"
+                      icon={<XCircle className="w-[18px] h-[18px]" />}
+                      value={workbookAnalysis.totals.rejectedCount.toLocaleString('en-US')}
+                      largeNumber
+                      tintedNumber
+                      spanTwoTablet
+                      note={`C: ${workbookAnalysis.totals.statusCounts.C} · D: ${workbookAnalysis.totals.statusCounts.D}`}
+                    />
+                  </GlassKpiStage>
 
               {/* Interactive Recharts Visual Analytics: Status Distribution Donut + Sheets/Files Bar Chart */}
               {(overviewStatusDonutData.items.length > 0 || overviewChartData.length > 0) && (
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch pt-1">
                   {/* Donut Chart: Submittals Status Distribution (or Sheet Share fallback) */}
-                  <div className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/30 p-4 flex flex-col justify-between gap-3">
+                  <div className="lg:col-span-5 rounded-xl border border-[#E2E8F0] dark:border-[#262626] bg-white dark:bg-[#121212] shadow-sm dark:shadow-none p-4 flex flex-col justify-between gap-3">
                     <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                        <PieChartIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <h3 className="text-sm font-bold text-[#0F172A] dark:text-[#F4F4F5] flex items-center gap-2">
+                        <PieChartIcon className="w-4 h-4 text-[#F97316] dark:text-[#F59E0B] shrink-0" />
                         <span>
                           {overviewStatusDonutData.hasStatuses
                             ? 'توزيع حالات التقديمات (Submittals)'
                             : 'توزيع البنود عبر الأوراق الداخلية'}
                         </span>
                       </h3>
-                      <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
+                      <span className="px-2 py-0.5 rounded-md bg-[#FFF7ED] dark:bg-[#F59E0B]/10 border border-[#FED7AA] dark:border-[#F59E0B]/25 text-[#EA580C] dark:text-[#F59E0B] text-[11px] font-mono tabular-nums font-bold shrink-0">
                         {overviewStatusDonutData.total} بند
                       </span>
                     </div>
@@ -4919,6 +4919,14 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                     <div className="relative h-52 w-full" dir="ltr">
                       <ResponsiveContainer width="100%" height="100%">
                         <PieChart>
+                          <circle
+                            cx="50%"
+                            cy="50%"
+                            r={70}
+                            fill="none"
+                            stroke="var(--chart-track)"
+                            strokeWidth={28}
+                          />
                           <Pie
                             data={overviewStatusDonutData.items}
                             dataKey="value"
@@ -4939,34 +4947,34 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       </ResponsiveContainer>
                       {/* Center Summary Metric */}
                       <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-                        <span className="text-xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
+                        <span className="text-xl font-extrabold font-mono tabular-nums text-[#0F172A] dark:text-[#F4F4F5]">
                           {overviewStatusDonutData.hasStatuses
                             ? `${workbookAnalysis.totals.approvalRate}%`
                             : workbookAnalysis.totals.nonEmptySheetsCount}
                         </span>
-                        <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        <span className="text-[11px] font-semibold text-[#64748B] dark:text-[#A1A1AA]">
                           {overviewStatusDonutData.hasStatuses ? 'نسبة الاعتماد' : 'ورقة نشطة'}
                         </span>
                       </div>
                     </div>
 
                     {/* Clean Tabular Legend */}
-                    <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 pt-2 border-t border-slate-200/80 dark:border-slate-800 text-xs">
+                    <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 pt-2.5 border-t border-[#E2E8F0] dark:border-[#262626] text-xs">
                       {overviewStatusDonutData.items.map((item, idx) => (
                         <div
                           key={`lg-${item.name}-${idx}`}
                           className="flex items-center justify-between gap-2 min-w-0"
                         >
-                          <span className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-300 truncate">
+                          <span className="inline-flex items-center gap-1.5 text-[#64748B] dark:text-[#A1A1AA] font-medium truncate">
                             <span
                               className="w-2.5 h-2.5 rounded-xs shrink-0"
                               style={{ backgroundColor: item.fill }}
                             />
                             <span className="truncate">{item.shortLabel}</span>
                           </span>
-                          <span className="font-mono tabular-nums font-bold text-slate-900 dark:text-white shrink-0">
+                          <span className="font-mono tabular-nums font-bold text-[#0F172A] dark:text-[#F4F4F5] shrink-0">
                             {item.value}
-                            <span className="text-[10px] font-normal text-slate-400 dark:text-slate-500 mr-1">
+                            <span className="text-[10px] font-normal text-[#64748B] dark:text-[#71717A] mr-1">
                               ({item.percent}%)
                             </span>
                           </span>
@@ -4976,10 +4984,10 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   </div>
 
                   {/* Bar Chart: Internal Sheets Distribution OR Uploaded Files Comparison */}
-                  <div className="lg:col-span-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/30 p-4 flex flex-col justify-between gap-3">
+                  <div className="lg:col-span-7 rounded-xl border border-[#E2E8F0] dark:border-[#262626] bg-white dark:bg-[#121212] shadow-sm dark:shadow-none p-4 flex flex-col justify-between gap-3">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                        <BarChart3 className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                      <h3 className="text-sm font-bold text-[#0F172A] dark:text-[#F4F4F5] flex items-center gap-2">
+                        <BarChart3 className="w-4 h-4 text-[#F97316] dark:text-[#F59E0B] shrink-0" />
                         <span>
                           {overviewBarScope === 'files' && filesComparisonChartData.length >= 2
                             ? 'مقارنة الملفات المرفوعة (عدد الشيتات والبنود)'
@@ -4989,14 +4997,14 @@ export const AdminExcelLogsView: React.FC<Props> = ({
 
                       <div className="flex items-center gap-1.5 flex-wrap">
                         {filesComparisonChartData.length >= 2 && (
-                          <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-bold">
+                          <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-[#F1F5F9] dark:bg-[#1A1A1A] border border-[#E2E8F0] dark:border-[#262626] text-[11px] font-bold">
                             <button
                               type="button"
                               onClick={() => setOverviewBarScope('sheets')}
                               className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                                 overviewBarScope === 'sheets'
-                                  ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-xs'
-                                  : 'text-slate-600 dark:text-slate-400'
+                                  ? 'bg-[#F97316] dark:bg-[#F59E0B] text-white dark:text-[#0A0A0A] shadow-xs dark:shadow-none'
+                                  : 'bg-[#F1F5F9] dark:bg-transparent text-[#475569] dark:text-[#A1A1AA] hover:text-[#0F172A] dark:hover:text-[#F4F4F5]'
                               }`}
                             >
                               الأوراق الداخلية
@@ -5006,8 +5014,8 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                               onClick={() => setOverviewBarScope('files')}
                               className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                                 overviewBarScope === 'files'
-                                  ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-xs'
-                                  : 'text-slate-600 dark:text-slate-400'
+                                  ? 'bg-[#F97316] dark:bg-[#F59E0B] text-white dark:text-[#0A0A0A] shadow-xs dark:shadow-none'
+                                  : 'bg-[#F1F5F9] dark:bg-transparent text-[#475569] dark:text-[#A1A1AA] hover:text-[#0F172A] dark:hover:text-[#F4F4F5]'
                               }`}
                             >
                               الملفات ({projectUploadedFiles.length})
@@ -5016,14 +5024,14 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                         )}
 
                         {overviewBarScope === 'sheets' && overviewStatusDonutData.hasStatuses && (
-                          <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-bold">
+                          <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-[#F1F5F9] dark:bg-[#1A1A1A] border border-[#E2E8F0] dark:border-[#262626] text-[11px] font-bold">
                             <button
                               type="button"
                               onClick={() => setOverviewBarStyle('status')}
                               className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                                 overviewBarStyle === 'status'
-                                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                                  : 'text-slate-600 dark:text-slate-400'
+                                  ? 'bg-[#F97316] dark:bg-[#F59E0B] text-white dark:text-[#0A0A0A] shadow-xs dark:shadow-none'
+                                  : 'bg-[#F1F5F9] dark:bg-transparent text-[#475569] dark:text-[#A1A1AA] hover:text-[#0F172A] dark:hover:text-[#F4F4F5]'
                               }`}
                             >
                               حسب الحالة
@@ -5033,8 +5041,8 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                               onClick={() => setOverviewBarStyle('total')}
                               className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                                 overviewBarStyle === 'total'
-                                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                                  : 'text-slate-600 dark:text-slate-400'
+                                  ? 'bg-[#F97316] dark:bg-[#F59E0B] text-white dark:text-[#0A0A0A] shadow-xs dark:shadow-none'
+                                  : 'bg-[#F1F5F9] dark:bg-transparent text-[#475569] dark:text-[#A1A1AA] hover:text-[#0F172A] dark:hover:text-[#F4F4F5]'
                               }`}
                             >
                               الإجمالي
@@ -5051,20 +5059,31 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                             data={filesComparisonChartData}
                             margin={{ top: 8, right: 12, left: 0, bottom: 8 }}
                           >
-                            <CartesianGrid strokeDasharray="3 3" stroke="#94a3b8" opacity={0.25} />
+                            <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
                             <XAxis
                               dataKey="name"
-                              tick={{ fontSize: 11, fill: '#64748b' }}
+                              tick={{ fontSize: 11, fill: 'var(--chart-tick)' }}
+                              axisLine={{ stroke: 'var(--chart-grid)' }}
+                              tickLine={false}
                               interval={0}
                             />
                             <YAxis
-                              tick={{ fontSize: 11, fill: '#64748b' }}
+                              tick={{
+                                fontSize: 11,
+                                fill: 'var(--chart-tick)',
+                                fontFamily: "'Inter', sans-serif"
+                              }}
+                              axisLine={false}
+                              tickLine={false}
                               allowDecimals={false}
                             />
-                            <Tooltip content={<ExcelChartTooltip unit="" />} />
+                            <Tooltip
+                              cursor={{ fill: 'var(--chart-cursor)' }}
+                              content={<ExcelChartTooltip unit="" />}
+                            />
                             <Bar
                               dataKey="عدد الشيتات"
-                              fill="#2563eb"
+                              fill="var(--chart-in-progress)"
                               radius={[4, 4, 0, 0]}
                               className="cursor-pointer"
                               onClick={(barData: { payload?: { fileId?: string } }) => {
@@ -5075,7 +5094,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                             />
                             <Bar
                               dataKey="إجمالي البنود"
-                              fill="#16a34a"
+                              fill="var(--chart-completed)"
                               radius={[4, 4, 0, 0]}
                               className="cursor-pointer"
                               onClick={(barData: { payload?: { fileId?: string } }) => {
@@ -5090,21 +5109,32 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                             data={overviewChartData}
                             margin={{ top: 8, right: 12, left: 0, bottom: 8 }}
                           >
-                            <CartesianGrid strokeDasharray="3 3" stroke="#94a3b8" opacity={0.25} />
+                            <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
                             <XAxis
                               dataKey="name"
-                              tick={{ fontSize: 11, fill: '#64748b' }}
+                              tick={{ fontSize: 11, fill: 'var(--chart-tick)' }}
+                              axisLine={{ stroke: 'var(--chart-grid)' }}
+                              tickLine={false}
                               interval="preserveStartEnd"
                             />
                             <YAxis
-                              tick={{ fontSize: 11, fill: '#64748b' }}
+                              tick={{
+                                fontSize: 11,
+                                fill: 'var(--chart-tick)',
+                                fontFamily: "'Inter', sans-serif"
+                              }}
+                              axisLine={false}
+                              tickLine={false}
                               allowDecimals={false}
                             />
-                            <Tooltip content={<ExcelChartTooltip />} />
+                            <Tooltip
+                              cursor={{ fill: 'var(--chart-cursor)' }}
+                              content={<ExcelChartTooltip />}
+                            />
                             {overviewBarStyle === 'total' || !overviewStatusDonutData.hasStatuses ? (
                               <Bar
                                 dataKey="الإجمالي"
-                                fill="#2563eb"
+                                fill="var(--chart-in-progress)"
                                 radius={[6, 6, 0, 0]}
                                 maxBarSize={48}
                                 className="cursor-pointer"
@@ -5118,7 +5148,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                                 <Bar
                                   dataKey="معتمد"
                                   stackId="a"
-                                  fill="#16a34a"
+                                  fill="var(--chart-completed)"
                                   maxBarSize={48}
                                   className="cursor-pointer"
                                   onClick={(barData: { payload?: { sheetIndex?: number }; sheetIndex?: number }) => {
@@ -5129,7 +5159,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                                 <Bar
                                   dataKey="تحت المراجعة"
                                   stackId="a"
-                                  fill="#d97706"
+                                  fill="var(--chart-in-progress)"
                                   maxBarSize={48}
                                   className="cursor-pointer"
                                   onClick={(barData: { payload?: { sheetIndex?: number }; sheetIndex?: number }) => {
@@ -5140,7 +5170,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                                 <Bar
                                   dataKey="تعديل / مرفوض"
                                   stackId="a"
-                                  fill="#dc2626"
+                                  fill="var(--chart-overdue)"
                                   maxBarSize={48}
                                   className="cursor-pointer"
                                   onClick={(barData: { payload?: { sheetIndex?: number }; sheetIndex?: number }) => {
@@ -5151,7 +5181,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                                 <Bar
                                   dataKey="أخرى"
                                   stackId="a"
-                                  fill="#64748b"
+                                  fill="#71717A"
                                   radius={[4, 4, 0, 0]}
                                   maxBarSize={48}
                                   className="cursor-pointer"
@@ -5167,44 +5197,44 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       </ResponsiveContainer>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/80 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-400">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-[#E2E8F0] dark:border-[#262626] text-[11px] text-[#64748B] dark:text-[#A1A1AA]">
                       {overviewBarScope === 'files' && filesComparisonChartData.length >= 2 ? (
                         <div className="flex items-center gap-3">
                           <span className="inline-flex items-center gap-1.5">
-                            <span className="w-2.5 h-2.5 rounded-xs bg-blue-600" />
+                            <span className="w-2.5 h-2.5 rounded-xs bg-[#F97316] dark:bg-[#F59E0B]" />
                             عدد الشيتات
                           </span>
                           <span className="inline-flex items-center gap-1.5">
-                            <span className="w-2.5 h-2.5 rounded-xs bg-emerald-600" />
+                            <span className="w-2.5 h-2.5 rounded-xs bg-[#10B981] dark:bg-[#34D399]" />
                             إجمالي البنود
                           </span>
                         </div>
                       ) : overviewBarStyle === 'status' && overviewStatusDonutData.hasStatuses ? (
                         <div className="flex flex-wrap items-center gap-3">
                           <span className="inline-flex items-center gap-1.5">
-                            <span className="w-2.5 h-2.5 rounded-xs bg-emerald-600" />
+                            <span className="w-2.5 h-2.5 rounded-xs bg-[#10B981] dark:bg-[#34D399]" />
                             معتمد (A/B)
                           </span>
                           <span className="inline-flex items-center gap-1.5">
-                            <span className="w-2.5 h-2.5 rounded-xs bg-amber-600" />
+                            <span className="w-2.5 h-2.5 rounded-xs bg-[#F59E0B] dark:bg-[#FBBF24]" />
                             تحت المراجعة (W)
                           </span>
                           <span className="inline-flex items-center gap-1.5">
-                            <span className="w-2.5 h-2.5 rounded-xs bg-rose-600" />
+                            <span className="w-2.5 h-2.5 rounded-xs bg-[#EF4444] dark:bg-[#F87171]" />
                             تعديل/مرفوض (C/D)
                           </span>
                           <span className="inline-flex items-center gap-1.5">
-                            <span className="w-2.5 h-2.5 rounded-xs bg-slate-500" />
+                            <span className="w-2.5 h-2.5 rounded-xs bg-[#94A3B8] dark:bg-[#71717A]" />
                             أخرى
                           </span>
                         </div>
                       ) : (
                         <span className="inline-flex items-center gap-1.5">
-                          <span className="w-2.5 h-2.5 rounded-xs bg-blue-600" />
+                          <span className="w-2.5 h-2.5 rounded-xs bg-[#F97316] dark:bg-[#F59E0B]" />
                           إجمالي البنود بكل ورقة
                         </span>
                       )}
-                      <span className="text-slate-500 dark:text-slate-400">
+                      <span className="text-[#64748B] dark:text-[#71717A]">
                         {overviewBarScope === 'files' && filesComparisonChartData.length >= 2
                           ? 'اضغط على أي عمود للتبديل إلى الملف'
                           : 'اضغط على أي عمود لفتح الورقة مباشرة'}
@@ -5217,11 +5247,11 @@ export const AdminExcelLogsView: React.FC<Props> = ({
               {/* Per-Sheet Analytical Cards Grid (Each Named by Its Internal Sheet Name) */}
               <div className="space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                    <Layers className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                  <h3 className="text-sm font-bold text-[#0F172A] dark:text-[#F4F4F5] flex items-center gap-2">
+                    <Layers className="w-4 h-4 text-[#F97316] dark:text-[#F59E0B]" />
                     <span>تحليل الأوراق الداخلية حسب الاسم وآخر كود (آخر Revision لكل كود فقط)</span>
                   </h3>
-                  <span className="text-xs text-slate-500 dark:text-slate-400">
+                  <span className="text-xs text-[#64748B] dark:text-[#A1A1AA]">
                     اضغط على أي ورقة لفتح جدولها التفصيلي
                   </span>
                 </div>
@@ -5244,21 +5274,21 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       <div
                         key={`${sheet.sheetIndex}-${sheet.sheetName}`}
                         onClick={() => openSheetTab(sheet.sheetIndex)}
-                        className="group rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-blue-400 dark:hover:border-blue-600 transition-colors p-4 flex flex-col justify-between gap-3.5 cursor-pointer"
+                        className="group rounded-xl border border-[#E2E8F0] dark:border-[#262626] bg-white dark:bg-[#121212] shadow-sm dark:shadow-none hover:border-[#F97316] dark:hover:border-[#F59E0B]/40 hover:shadow-md dark:hover:shadow-none transition-all p-4 flex flex-col justify-between gap-3.5 cursor-pointer"
                       >
                         {/* Top: Exact Internal Sheet Name & Count */}
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <h4
-                              className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white truncate group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors"
+                              className="text-sm sm:text-base font-extrabold text-[#0F172A] dark:text-[#F4F4F5] truncate group-hover:text-[#EA580C] dark:group-hover:text-[#F59E0B] transition-colors"
                               title={sheet.sheetName}
                             >
                               {sheet.sheetName}
                             </h4>
-                            <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums flex flex-wrap items-center gap-x-1.5">
+                            <div className="text-xs text-[#64748B] dark:text-[#A1A1AA] mt-0.5 tabular-nums flex flex-wrap items-center gap-x-1.5">
                               <span>
                                 العدد (آخر REV):{' '}
-                                <strong className="font-mono text-slate-800 dark:text-slate-200">
+                                <strong className="font-mono text-[#0F172A] dark:text-[#F4F4F5]">
                                   {sheet.totalRows}
                                 </strong>
                               </span>
@@ -5267,7 +5297,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                                   <span>·</span>
                                   <span title={`إجمالي الصفوف الخام بالشيت: ${sheet.totalRawRows}`}>
                                     مستبعد{' '}
-                                    <strong className="font-mono text-slate-700 dark:text-slate-300">
+                                    <strong className="font-mono text-[#0F172A] dark:text-[#F4F4F5]">
                                       {sheet.supersededCount}
                                     </strong>{' '}
                                     مراجعة قديمة
@@ -5279,7 +5309,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                                     <span>·</span>
                                     <span>
                                       مراجعات:{' '}
-                                      <strong className="font-mono text-slate-800 dark:text-slate-200">
+                                      <strong className="font-mono text-[#0F172A] dark:text-[#F4F4F5]">
                                         {sheet.revisionsCount}
                                       </strong>
                                     </span>
@@ -5299,12 +5329,12 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                                 }}
                                 title={`حذف الورقة «${sheet.sheetName}»`}
                                 aria-label={`حذف الورقة ${sheet.sheetName}`}
-                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:text-rose-400 dark:hover:bg-rose-950/50 cursor-pointer transition-colors"
+                                className="p-1.5 rounded-lg text-[#94A3B8] dark:text-[#71717A] hover:text-[#EF4444] dark:hover:text-[#F87171] hover:bg-[#FEF2F2] dark:hover:bg-[#DC2626]/15 cursor-pointer transition-colors"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
                             )}
-                            <span className="text-xs font-bold text-blue-600 dark:text-blue-400 inline-flex items-center gap-1">
+                            <span className="text-xs font-bold text-[#EA580C] dark:text-[#F59E0B] inline-flex items-center gap-1">
                               <span>فتح</span>
                               <ArrowLeft className="w-3.5 h-3.5" />
                             </span>
@@ -5312,16 +5342,16 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                         </div>
 
                         {/* Middle: Last Code & Next Suggested Code */}
-                        <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                        <div className="pt-2.5 border-t border-[#F1F5F9] dark:border-[#262626] space-y-2">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 shrink-0">
+                            <span className="text-[11px] font-semibold text-[#64748B] dark:text-[#A1A1AA] shrink-0">
                               آخر كود
                             </span>
                             {sheet.lastCode ? (
                               <div className="flex items-center gap-1.5 min-w-0">
                                 <span
                                   dir="ltr"
-                                  className="font-mono tabular-nums text-xs font-bold text-slate-900 dark:text-white truncate"
+                                  className="font-mono tabular-nums text-xs font-bold text-[#0F172A] dark:text-[#F4F4F5] truncate"
                                   title={sheet.lastCode}
                                 >
                                   {sheet.lastCode}
@@ -5332,30 +5362,30 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                                     e.stopPropagation();
                                     handleCopyCode(sheet.lastCode, copyLastKey);
                                   }}
-                                  className="p-1 rounded-md text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/50 cursor-pointer shrink-0 transition-colors"
+                                  className="p-1 rounded-md text-[#94A3B8] dark:text-[#71717A] hover:text-[#EA580C] dark:hover:text-[#F59E0B] hover:bg-[#FFF7ED] dark:hover:bg-[#F59E0B]/10 cursor-pointer shrink-0 transition-colors"
                                   title="نسخ آخر كود"
                                 >
                                   {copiedCodeKey === copyLastKey ? (
-                                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                    <Check className="w-3.5 h-3.5 text-[#10B981] dark:text-[#34D399]" />
                                   ) : (
                                     <Copy className="w-3.5 h-3.5" />
                                   )}
                                 </button>
                               </div>
                             ) : (
-                              <span className="text-xs text-slate-400">لا يوجد عمود كود</span>
+                              <span className="text-xs text-[#94A3B8] dark:text-[#71717A]">لا يوجد عمود كود</span>
                             )}
                           </div>
 
                           {sheet.nextSuggestedCode && (
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 shrink-0">
+                            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#FFF7ED] dark:bg-[#F59E0B]/10 border border-[#FED7AA] dark:border-[#F59E0B]/25">
+                              <span className="text-[11px] font-bold text-[#EA580C] dark:text-[#F59E0B] shrink-0">
                                 الكود التالي
                               </span>
                               <div className="flex items-center gap-1.5 min-w-0">
                                 <span
                                   dir="ltr"
-                                  className="font-mono tabular-nums text-xs font-bold text-blue-600 dark:text-blue-400 truncate"
+                                  className="font-mono tabular-nums text-xs font-extrabold text-[#EA580C] dark:text-[#F59E0B] truncate"
                                   title={sheet.nextSuggestedCode}
                                 >
                                   {sheet.nextSuggestedCode}
@@ -5366,11 +5396,11 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                                     e.stopPropagation();
                                     handleCopyCode(sheet.nextSuggestedCode, copyNextKey);
                                   }}
-                                  className="p-1 rounded-md text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/50 cursor-pointer shrink-0 transition-colors"
+                                  className="p-1 rounded-md text-[#EA580C] dark:text-[#F59E0B] hover:bg-[#FFEDD5] dark:hover:bg-[#F59E0B]/20 cursor-pointer shrink-0 transition-colors"
                                   title="نسخ الكود التالي المقترح"
                                 >
                                   {copiedCodeKey === copyNextKey ? (
-                                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                    <Check className="w-3.5 h-3.5 text-[#10B981] dark:text-[#34D399]" />
                                   ) : (
                                     <Copy className="w-3.5 h-3.5" />
                                   )}
@@ -5380,9 +5410,9 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                           )}
 
                           {sheet.prefixBreakdown.length > 1 && (
-                            <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-between">
+                            <div className="text-[11px] text-[#64748B] dark:text-[#A1A1AA] flex items-center justify-between">
                               <span>سلاسل الأكواد داخل الورقة</span>
-                              <span className="font-mono tabular-nums font-bold text-slate-700 dark:text-slate-300">
+                              <span className="font-mono tabular-nums font-bold text-[#0F172A] dark:text-[#F4F4F5]">
                                 {sheet.prefixBreakdown.length} سلسلة
                               </span>
                             </div>
@@ -5390,61 +5420,61 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                         </div>
 
                         {/* Bottom: Status Progress Bar & Data Breakdown */}
-                        <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                        <div className="pt-2.5 border-t border-[#F1F5F9] dark:border-[#262626] space-y-2">
                           {sheet.hasStatusColumn && statusBase > 0 ? (
                             <>
-                              <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden flex">
+                              <div className="h-2 w-full rounded-full bg-[#F1F5F9] dark:bg-[#262626] overflow-hidden flex">
                                 {approvedPct > 0 && (
                                   <div
                                     style={{ width: `${approvedPct}%` }}
-                                    className="bg-emerald-500 h-full"
+                                    className="bg-[#10B981] dark:bg-[#34D399] h-full"
                                     title={`معتمد: ${sheet.approvedCount}`}
                                   />
                                 )}
                                 {pendingPct > 0 && (
                                   <div
                                     style={{ width: `${pendingPct}%` }}
-                                    className="bg-amber-400 h-full"
+                                    className="bg-[#F59E0B] dark:bg-[#FBBF24] h-full"
                                     title={`تحت المراجعة: ${sheet.pendingCount}`}
                                   />
                                 )}
                                 {rejectedPct > 0 && (
                                   <div
                                     style={{ width: `${rejectedPct}%` }}
-                                    className="bg-rose-500 h-full"
+                                    className="bg-[#EF4444] dark:bg-[#F87171] h-full"
                                     title={`مرفوض/تعديل: ${sheet.rejectedCount}`}
                                   />
                                 )}
                               </div>
                               <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
-                                <div className="flex items-center gap-2 text-slate-600 dark:text-slate-400">
-                                  <span className="text-emerald-700 dark:text-emerald-400 font-bold">
+                                <div className="flex items-center gap-2 text-[#64748B] dark:text-[#A1A1AA]">
+                                  <span className="text-[#10B981] dark:text-[#34D399] font-bold">
                                     A:{sheet.statusCounts.A}
                                   </span>
-                                  <span className="text-teal-700 dark:text-teal-400 font-bold">
+                                  <span className="text-[#059669] dark:text-[#34D399] font-bold">
                                     B:{sheet.statusCounts.B}
                                   </span>
-                                  <span className="text-amber-700 dark:text-amber-400 font-bold">
+                                  <span className="text-[#F59E0B] dark:text-[#FBBF24] font-bold">
                                     W:{sheet.statusCounts.W}
                                   </span>
-                                  <span className="text-rose-700 dark:text-rose-400 font-bold">
+                                  <span className="text-[#EF4444] dark:text-[#F87171] font-bold">
                                     C/D:{sheet.rejectedCount}
                                   </span>
                                   {sheet.statusCounts.H > 0 && (
-                                    <span className="text-purple-700 dark:text-purple-400 font-bold">
+                                    <span className="text-[#EA580C] dark:text-[#FB923C] font-bold">
                                       H:{sheet.statusCounts.H}
                                     </span>
                                   )}
                                 </div>
-                                <span className="font-bold text-slate-800 dark:text-slate-200">
+                                <span className="font-extrabold text-[#0F172A] dark:text-[#F4F4F5]">
                                   {sheet.approvalRate}%
                                 </span>
                               </div>
                             </>
                           ) : (
-                            <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                            <div className="flex items-center justify-between text-[11px] text-[#64748B] dark:text-[#A1A1AA] tabular-nums">
                               <span>
-                                الأعمدة المقروءة: <strong className="font-mono">{sheet.headers.length}</strong>
+                                الأعمدة المقروءة: <strong className="font-mono text-[#0F172A] dark:text-[#F4F4F5]">{sheet.headers.length}</strong>
                               </span>
                               <span>
                                 {sheet.latestSubmissionDate
@@ -5463,17 +5493,17 @@ export const AdminExcelLogsView: React.FC<Props> = ({
               </div>
 
               {/* Master Summary Table of All Internal Sheets */}
-              <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+              <div className="pt-4 border-t border-slate-200 dark:border-[#262626] space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-[#F4F4F5]">
                       جدول الملخص التنفيذي لجميع الأوراق الداخلية
                     </h3>
-                    <span className="text-[11px] font-mono tabular-nums font-bold px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                    <span className="text-[11px] font-mono tabular-nums font-bold px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-[#1A1A1A] text-slate-600 dark:text-[#D4D4D8] dark:border dark:border-[#262626]">
                       {filteredOverviewSheets.length} / {workbookAnalysis.sheets.length} ورقة
                     </span>
                     {overviewFilterActive && (
-                      <span className="text-[11px] font-mono tabular-nums font-bold px-2 py-0.5 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                      <span className="text-[11px] font-mono tabular-nums font-bold px-2 py-0.5 rounded-lg bg-blue-50 dark:bg-[#F59E0B]/10 text-blue-700 dark:text-[#F59E0B] border border-blue-200 dark:border-[#F59E0B]/30">
                         {overviewMatchedRows.length} سجل مطابق
                       </span>
                     )}
@@ -5482,7 +5512,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={resetOverviewFilters}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer transition-colors"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 dark:bg-[#1A1A1A] dark:hover:bg-[#262626] text-slate-700 dark:text-[#F4F4F5] dark:border dark:border-[#262626] cursor-pointer transition-colors"
                     >
                       <X className="w-3.5 h-3.5" />
                       <span>إعادة ضبط الفلتر</span>
@@ -5493,7 +5523,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 {/* Overview Filters Toolbar (mirrors sub-sheet filters: search, approval status, discipline) */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
                   <div className="relative sm:col-span-1">
-                    <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Search className="w-4 h-4 text-slate-400 dark:text-[#A1A1AA] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="text"
                       value={overviewTableSearch}
@@ -5502,7 +5532,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                         setOverviewMatchedVisibleCount(ROWS_PER_PAGE);
                       }}
                       placeholder="بحث في الأوراق، الأكواد، أو الوصف..."
-                      className="w-full h-10 pr-9 pl-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+                      className="w-full h-10 pr-9 pl-3 bg-slate-50 dark:bg-[#161616] border border-slate-300 dark:border-[#262626] rounded-xl dark:text-[#F4F4F5] dark:placeholder-[#71717A] outline-none focus:ring-2 focus:ring-blue-500 dark:focus:ring-[#F59E0B]"
                     />
                   </div>
 
@@ -5514,7 +5544,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                         setOverviewFilterStatus(e.target.value);
                         setOverviewMatchedVisibleCount(ROWS_PER_PAGE);
                       }}
-                      className="h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-bold dark:text-white outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+                      className="h-10 px-3 bg-slate-50 dark:bg-[#161616] border border-slate-300 dark:border-[#262626] rounded-xl font-bold dark:text-[#F4F4F5] outline-none focus:ring-2 focus:ring-blue-500 dark:focus:ring-[#F59E0B] cursor-pointer"
                     >
                       <option value="all">كل مواقف الاعتماد</option>
                       <option value="A">
@@ -5551,7 +5581,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                         setOverviewFilterDiscipline(e.target.value);
                         setOverviewMatchedVisibleCount(ROWS_PER_PAGE);
                       }}
-                      className="h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-bold dark:text-white outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+                      className="h-10 px-3 bg-slate-50 dark:bg-[#161616] border border-slate-300 dark:border-[#262626] rounded-xl font-bold dark:text-[#F4F4F5] outline-none focus:ring-2 focus:ring-blue-500 dark:focus:ring-[#F59E0B] cursor-pointer"
                     >
                       <option value="all">
                         كل التخصصات ({overviewDisciplines.length})
@@ -5566,21 +5596,21 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 </div>
 
                 {filteredOverviewSheets.length === 0 ? (
-                  <div className="py-10 text-center text-xs font-bold text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 space-y-2.5">
+                  <div className="py-10 text-center text-xs font-bold text-slate-500 dark:text-[#A1A1AA] bg-slate-50 dark:bg-[#121212] rounded-xl border border-dashed border-slate-300 dark:border-[#262626] space-y-2.5">
                     <div>لا توجد أوراق أو بنود مطابقة لمعايير التصفية الحالية.</div>
                     <button
                       type="button"
                       onClick={resetOverviewFilters}
-                      className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold cursor-pointer transition-colors"
+                      className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 dark:bg-[#F59E0B] dark:hover:bg-[#D97706] text-white dark:text-[#0A0A0A] font-bold cursor-pointer transition-colors"
                     >
                       عرض جميع الأوراق
                     </button>
                   </div>
                 ) : (
-                <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+                <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-[#262626]">
                   <table className="w-full text-xs text-right border-collapse">
                     <thead>
-                      <tr className="bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 font-bold border-b border-slate-200 dark:border-slate-700">
+                      <tr className="bg-slate-50 dark:bg-[#161616] text-slate-700 dark:text-[#D4D4D8] font-bold border-b border-slate-200 dark:border-[#262626]">
                         <th className="px-3 py-2.5 whitespace-nowrap">اسم الورقة الداخلية</th>
                         <th className="px-3 py-2.5 whitespace-nowrap text-center">
                           {overviewFilterActive ? 'المطابق / الإجمالي' : 'العدد (آخر REV)'}
@@ -5600,7 +5630,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                         <th className="px-3 py-2.5 whitespace-nowrap text-center">عرض</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    <tbody className="divide-y divide-slate-100 dark:divide-[#262626] dark:bg-[#121212]">
                       {filteredOverviewSheets.map(({ sheet: s, matchedCount }) => {
                         const summaryArchiveMatch = isArchiveUnifiedMode
                           ? matchSheetSummaryToR2Incoming(
@@ -5633,23 +5663,23 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                         return (
                         <tr
                           key={`row-${s.sheetIndex}-${s.sheetName}`}
-                          className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
+                          className="hover:bg-slate-50/80 dark:hover:bg-[#1A1A1A] transition-colors"
                         >
-                          <td className="px-3 py-2.5 font-bold text-slate-900 dark:text-white whitespace-nowrap">
+                          <td className="px-3 py-2.5 font-bold text-slate-900 dark:text-[#F4F4F5] whitespace-nowrap">
                             {s.sheetName}
                           </td>
-                          <td className="px-3 py-2.5 font-mono tabular-nums font-bold text-center text-slate-900 dark:text-white whitespace-nowrap">
+                          <td className="px-3 py-2.5 font-mono tabular-nums font-bold text-center text-slate-900 dark:text-[#F4F4F5] whitespace-nowrap">
                             {overviewFilterActive ? (
                               <span>
-                                <span className="text-blue-600 dark:text-blue-400">{matchedCount}</span>
-                                <span className="text-slate-400 font-normal"> / {s.totalRows}</span>
+                                <span className="text-blue-600 dark:text-[#F59E0B]">{matchedCount}</span>
+                                <span className="text-slate-400 dark:text-[#71717A] font-normal"> / {s.totalRows}</span>
                               </span>
                             ) : (
                               s.totalRows
                             )}
                           </td>
                           <td
-                            className="px-3 py-2.5 font-mono tabular-nums text-center text-slate-600 dark:text-slate-400 whitespace-nowrap"
+                            className="px-3 py-2.5 font-mono tabular-nums text-center text-slate-600 dark:text-[#A1A1AA] whitespace-nowrap"
                             title={
                               s.supersededCount > 0
                                 ? `تم استبعاد ${s.supersededCount} مراجعة قديمة من التحليل`
@@ -5658,7 +5688,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                           >
                             <span>{s.totalRawRows}</span>
                             {s.supersededCount > 0 && (
-                              <span className="text-[10px] text-slate-400 dark:text-slate-500 mr-1">
+                              <span className="text-[10px] text-slate-400 dark:text-[#71717A] mr-1">
                                 (-{s.supersededCount})
                               </span>
                             )}
@@ -5668,25 +5698,25 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                               <div className="inline-flex items-center gap-1.5">
                                 <span
                                   dir="ltr"
-                                  className="font-mono tabular-nums font-bold text-slate-900 dark:text-white"
+                                  className="font-mono tabular-nums font-bold text-slate-900 dark:text-[#F4F4F5]"
                                 >
                                   {s.lastCode}
                                 </span>
                                 <button
                                   type="button"
                                   onClick={() => handleCopyCode(s.lastCode, `tbl-last-${s.sheetIndex}`)}
-                                  className="p-1 text-slate-400 hover:text-blue-600 cursor-pointer"
+                                  className="p-1 text-slate-400 hover:text-blue-600 dark:text-[#A1A1AA] dark:hover:text-[#F59E0B] cursor-pointer"
                                   title="نسخ آخر كود"
                                 >
                                   {copiedCodeKey === `tbl-last-${s.sheetIndex}` ? (
-                                    <Check className="w-3 h-3 text-emerald-600" />
+                                    <Check className="w-3 h-3 text-emerald-600 dark:text-[#34D399]" />
                                   ) : (
                                     <Copy className="w-3 h-3" />
                                   )}
                                 </button>
                               </div>
                             ) : (
-                              <span className="text-slate-400">—</span>
+                              <span className="text-slate-400 dark:text-[#71717A]">—</span>
                             )}
                           </td>
                           <td className="px-3 py-2.5 whitespace-nowrap">
@@ -5694,7 +5724,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                               <div className="inline-flex items-center gap-1.5">
                                 <span
                                   dir="ltr"
-                                  className="font-mono tabular-nums font-bold text-blue-600 dark:text-blue-400"
+                                  className="font-mono tabular-nums font-bold text-blue-600 dark:text-[#F59E0B]"
                                 >
                                   {s.nextSuggestedCode}
                                 </span>
@@ -5703,51 +5733,51 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                                   onClick={() =>
                                     handleCopyCode(s.nextSuggestedCode, `tbl-next-${s.sheetIndex}`)
                                   }
-                                  className="p-1 text-slate-400 hover:text-blue-600 cursor-pointer"
+                                  className="p-1 text-slate-400 hover:text-blue-600 dark:text-[#A1A1AA] dark:hover:text-[#F59E0B] cursor-pointer"
                                   title="نسخ الكود التالي"
                                 >
                                   {copiedCodeKey === `tbl-next-${s.sheetIndex}` ? (
-                                    <Check className="w-3 h-3 text-emerald-600" />
+                                    <Check className="w-3 h-3 text-emerald-600 dark:text-[#34D399]" />
                                   ) : (
                                     <Copy className="w-3 h-3" />
                                   )}
                                 </button>
                               </div>
                             ) : (
-                              <span className="text-slate-400">—</span>
+                              <span className="text-slate-400 dark:text-[#71717A]">—</span>
                             )}
                           </td>
                           <td className="px-3 py-2.5 min-w-[180px] max-w-[280px]">
                             {summaryDescription ? (
                               <div
-                                className="line-clamp-2 font-medium text-slate-700 dark:text-slate-200 leading-relaxed"
+                                className="line-clamp-2 font-medium text-slate-700 dark:text-[#D4D4D8] leading-relaxed"
                                 title={summaryDescription}
                               >
                                 {summaryDescription}
                               </div>
                             ) : (
-                              <span className="text-slate-400">—</span>
+                              <span className="text-slate-400 dark:text-[#71717A]">—</span>
                             )}
                           </td>
-                          <td className="px-3 py-2.5 font-mono tabular-nums text-center text-emerald-700 dark:text-emerald-400 font-semibold">
+                          <td className="px-3 py-2.5 font-mono tabular-nums text-center text-emerald-700 dark:text-[#34D399] font-semibold">
                             {s.hasStatusColumn ? s.statusCounts.A : '—'}
                           </td>
                           <td className="px-3 py-2.5 font-mono tabular-nums text-center text-teal-700 dark:text-teal-400 font-semibold">
                             {s.hasStatusColumn ? s.statusCounts.B : '—'}
                           </td>
-                          <td className="px-3 py-2.5 font-mono tabular-nums text-center text-amber-700 dark:text-amber-400 font-semibold">
+                          <td className="px-3 py-2.5 font-mono tabular-nums text-center text-amber-700 dark:text-[#FBBF24] font-semibold">
                             {s.hasStatusColumn ? s.statusCounts.W : '—'}
                           </td>
-                          <td className="px-3 py-2.5 font-mono tabular-nums text-center text-rose-700 dark:text-rose-400 font-semibold">
+                          <td className="px-3 py-2.5 font-mono tabular-nums text-center text-rose-700 dark:text-[#F87171] font-semibold">
                             {s.hasStatusColumn ? s.rejectedCount : '—'}
                           </td>
-                          <td className="px-3 py-2.5 font-mono tabular-nums text-center text-purple-700 dark:text-purple-400 font-semibold">
+                          <td className="px-3 py-2.5 font-mono tabular-nums text-center text-purple-700 dark:text-[#FB923C] font-semibold">
                             {s.hasStatusColumn ? s.statusCounts.H : '—'}
                           </td>
-                          <td className="px-3 py-2.5 font-mono tabular-nums text-center font-bold text-slate-800 dark:text-slate-200">
+                          <td className="px-3 py-2.5 font-mono tabular-nums text-center font-bold text-slate-800 dark:text-[#F4F4F5]">
                             {s.hasStatusColumn ? `${s.approvalRate}%` : '—'}
                           </td>
-                          <td className="px-3 py-2.5 font-mono tabular-nums text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                          <td className="px-3 py-2.5 font-mono tabular-nums text-slate-600 dark:text-[#A1A1AA] whitespace-nowrap">
                             {s.latestSubmissionDate || '—'}
                           </td>
                           <td className="px-3 py-2.5 text-center whitespace-nowrap">
@@ -5764,7 +5794,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                                   const isLoadingThis = loadingScanSheetIndex === s.sheetIndex;
                                   if (isUploadingThis) {
                                     return (
-                                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold">
+                                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-[#1A1A1A] text-slate-600 dark:text-[#D4D4D8] font-bold">
                                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
                                         <span>جاري الرفع...</span>
                                       </span>
@@ -5779,7 +5809,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                                           void handleOpenScanPdfPreview(s.sheetIndex, s.sheetName, scanMeta)
                                         }
                                         title={`فتح ملف SCAN: ${scanMeta.fileName}`}
-                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200/80 dark:border-rose-800/70 font-bold cursor-pointer transition-colors disabled:opacity-60"
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 dark:bg-[#F87171]/10 dark:hover:bg-[#F87171]/20 text-rose-700 dark:text-[#F87171] border border-rose-200/80 dark:border-[#F87171]/30 font-bold cursor-pointer transition-colors disabled:opacity-60"
                                       >
                                         {isLoadingThis ? (
                                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -5796,14 +5826,14 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                                         type="button"
                                         onClick={() => triggerScanPdfUpload(s.sheetIndex, s.sheetName)}
                                         title={`إضافة ملف SCAN PDF للورقة «${s.sheetName}»`}
-                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-blue-50 dark:bg-slate-800 dark:hover:bg-blue-950/60 text-slate-600 hover:text-blue-700 dark:text-slate-300 dark:hover:text-blue-300 border border-dashed border-slate-300 dark:border-slate-600 font-bold cursor-pointer transition-colors"
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-blue-50 dark:bg-[#1A1A1A] dark:hover:bg-[#F59E0B]/15 text-slate-600 hover:text-blue-700 dark:text-[#D4D4D8] dark:hover:text-[#F59E0B] border border-dashed border-slate-300 dark:border-[#333333] font-bold cursor-pointer transition-colors"
                                       >
                                         <Upload className="w-3 h-3 shrink-0" />
                                         <span>إضافة SCAN</span>
                                       </button>
                                     );
                                   }
-                                  return <span className="text-slate-400">—</span>;
+                                  return <span className="text-slate-400 dark:text-[#71717A]">—</span>;
                                 })()}
                           </td>
                           <td className="px-3 py-2.5 text-center whitespace-nowrap">
@@ -5822,7 +5852,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                                       : undefined
                                   )
                                 }
-                                className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 font-bold cursor-pointer transition-colors"
+                                className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 dark:bg-[#F59E0B]/10 dark:hover:bg-[#F59E0B]/20 text-blue-700 dark:text-[#F59E0B] dark:border dark:border-[#F59E0B]/30 font-bold cursor-pointer transition-colors"
                               >
                                 التفاصيل
                               </button>
@@ -5832,7 +5862,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                                   onClick={() => handleDeleteInternalSheet(s.sheetIndex, s.sheetName)}
                                   title={`حذف الورقة «${s.sheetName}»`}
                                   aria-label={`حذف الورقة ${s.sheetName}`}
-                                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:text-rose-400 dark:hover:bg-rose-950/50 cursor-pointer transition-colors"
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:text-[#A1A1AA] dark:hover:text-[#F87171] dark:hover:bg-[#F87171]/15 cursor-pointer transition-colors"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
@@ -5851,18 +5881,18 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 {overviewFilterActive && overviewMatchedRows.length > 0 && (
                   <div className="pt-3 space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h4 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">
+                      <h4 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-[#F4F4F5]">
                         السجلات المطابقة عبر جميع الأوراق الداخلية
                       </h4>
-                      <span className="text-[11px] font-mono tabular-nums font-bold text-slate-500 dark:text-slate-400">
+                      <span className="text-[11px] font-mono tabular-nums font-bold text-slate-500 dark:text-[#A1A1AA]">
                         عرض {Math.min(overviewMatchedVisibleCount, overviewMatchedRows.length)} من{' '}
                         {overviewMatchedRows.length} سجل
                       </span>
                     </div>
-                    <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+                    <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-[#262626]">
                       <table className="w-full text-xs text-right border-collapse">
                         <thead>
-                          <tr className="bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 font-bold border-b border-slate-200 dark:border-slate-700">
+                          <tr className="bg-slate-50 dark:bg-[#161616] text-slate-700 dark:text-[#D4D4D8] font-bold border-b border-slate-200 dark:border-[#262626]">
                             <th className="px-3 py-2.5 whitespace-nowrap">الورقة</th>
                             <th className="px-3 py-2.5 whitespace-nowrap">الكود / رقم التقديم</th>
                             <th className="px-3 py-2.5 min-w-[200px]">وصف البند</th>
@@ -5875,14 +5905,14 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                             )}
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        <tbody className="divide-y divide-slate-100 dark:divide-[#262626] dark:bg-[#121212]">
                           {overviewMatchedRows
                             .slice(0, overviewMatchedVisibleCount)
                             .map(({ sheetIndex, sheetName, row }) => (
                               <tr
                                 key={`ov-match-${sheetIndex}-${row.rowIndex}`}
                                 onClick={() => setInspectRow(row)}
-                                className="hover:bg-blue-50/50 dark:hover:bg-blue-950/20 cursor-pointer transition-colors"
+                                className="hover:bg-blue-50/50 dark:hover:bg-[#1A1A1A] cursor-pointer transition-colors"
                               >
                                 <td className="px-3 py-2.5 whitespace-nowrap">
                                   <button
@@ -5895,37 +5925,37 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                                         discipline: overviewFilterDiscipline
                                       });
                                     }}
-                                    className="font-bold text-blue-700 dark:text-blue-400 hover:underline cursor-pointer"
+                                    className="font-bold text-blue-700 dark:text-[#F59E0B] hover:underline cursor-pointer"
                                   >
                                     {sheetName}
                                   </button>
                                 </td>
                                 <td
                                   dir="ltr"
-                                  className="px-3 py-2.5 font-mono tabular-nums font-bold text-slate-900 dark:text-white whitespace-nowrap text-right"
+                                  className="px-3 py-2.5 font-mono tabular-nums font-bold text-slate-900 dark:text-[#F4F4F5] whitespace-nowrap text-right"
                                 >
                                   {row.submittalNumber || '—'}
                                 </td>
-                                <td className="px-3 py-2.5 text-slate-800 dark:text-slate-200">
+                                <td className="px-3 py-2.5 text-slate-800 dark:text-[#D4D4D8]">
                                   <div className="font-medium line-clamp-2">
                                     {row.description || '—'}
                                   </div>
                                   {row.discipline && (
-                                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                    <div className="text-[11px] text-slate-500 dark:text-[#A1A1AA] mt-0.5">
                                       التخصص: {row.discipline}
                                     </div>
                                   )}
                                 </td>
-                                <td className="px-3 py-2.5 font-mono tabular-nums font-bold text-center text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                                <td className="px-3 py-2.5 font-mono tabular-nums font-bold text-center text-slate-700 dark:text-[#D4D4D8] whitespace-nowrap">
                                   {row.rev || '—'}
                                 </td>
                                 <td className="px-3 py-2.5 whitespace-nowrap">
                                   {renderStatusText(row.statusCode, row.statusRaw)}
                                 </td>
-                                <td className="px-3 py-2.5 font-mono tabular-nums text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                                <td className="px-3 py-2.5 font-mono tabular-nums text-slate-600 dark:text-[#A1A1AA] whitespace-nowrap">
                                   {row.submissionDate || '—'}
                                 </td>
-                                <td className="px-3 py-2.5 font-mono tabular-nums text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                                <td className="px-3 py-2.5 font-mono tabular-nums text-slate-600 dark:text-[#A1A1AA] whitespace-nowrap">
                                   {row.replyDate || '—'}
                                 </td>
                                 {isArchiveUnifiedMode && (
@@ -5950,7 +5980,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                           onClick={() =>
                             setOverviewMatchedVisibleCount((prev) => prev + ROWS_PER_PAGE)
                           }
-                          className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer transition-colors"
+                          className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#1A1A1A] dark:hover:bg-[#262626] dark:border dark:border-[#262626] text-xs font-bold text-slate-700 dark:text-[#F4F4F5] cursor-pointer transition-colors"
                         >
                           عرض المزيد ({overviewMatchedRows.length - overviewMatchedVisibleCount}{' '}
                           سجل متبقي)
@@ -5969,22 +5999,22 @@ export const AdminExcelLogsView: React.FC<Props> = ({
               VIEW B: INDIVIDUAL INTERNAL SHEET DEEP ANALYSIS & DATA TABLE
               ================================================================= */}
           {typeof activeView === 'number' && activeSheetAnalytics && activeRawSheet && (
-            <div className="p-4 sm:p-6 space-y-5">
+            <div className="p-4 sm:p-6 space-y-5 dark:bg-[#08090C]">
               {/* Collapsible Column Mapping Panel */}
               {showMappingPanel && (
-                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
+                <div className="p-4 rounded-xl bg-slate-50 dark:bg-[#121212] border border-slate-200 dark:border-[#262626] space-y-3">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div className="text-xs font-bold text-slate-800 dark:text-white">
+                    <div className="text-xs font-bold text-slate-800 dark:text-[#F4F4F5]">
                       ضبط صف العناوين وربط الأعمدة لورقة «{activeSheetAnalytics.sheetName}»:
                     </div>
                     <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <label className="font-semibold text-slate-600 dark:text-slate-300">
+                      <label className="font-semibold text-slate-600 dark:text-[#D4D4D8]">
                         صف العناوين:
                       </label>
                       <select
                         value={activeSheetAnalytics.headerRowIndex}
                         onChange={(e) => handleHeaderRowChange(Number(e.target.value))}
-                        className="h-9 px-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 font-mono font-bold dark:text-white"
+                        className="h-9 px-2.5 rounded-lg bg-white dark:bg-[#1A1A1A] border border-slate-300 dark:border-[#262626] font-mono font-bold dark:text-[#F4F4F5]"
                       >
                         {activeRawSheet.rawRows.slice(0, 20).map((r, rIdx) => (
                           <option key={rIdx} value={rIdx}>
@@ -6001,7 +6031,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                         <button
                           type="button"
                           onClick={resetActiveSheetOverride}
-                          className="h-9 px-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 font-bold inline-flex items-center gap-1 cursor-pointer"
+                          className="h-9 px-2.5 rounded-lg bg-white dark:bg-[#1A1A1A] border border-slate-300 dark:border-[#262626] text-slate-700 dark:text-[#D4D4D8] hover:bg-slate-100 dark:hover:bg-[#262626] font-bold inline-flex items-center gap-1 cursor-pointer"
                           title="إعادة الكشف التلقائي"
                         >
                           <RotateCcw className="w-3.5 h-3.5" />
@@ -6014,13 +6044,13 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
                     {MAPPING_FIELD_LABELS.map(({ key, label }) => (
                       <div key={key}>
-                        <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                        <label className="block font-semibold text-slate-600 dark:text-[#D4D4D8] mb-1">
                           {label}
                         </label>
                         <select
                           value={activeSheetAnalytics.mapping[key]}
                           onChange={(e) => handleColumnMappingChange(key, Number(e.target.value))}
-                          className="w-full h-9 px-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-xs dark:text-white"
+                          className="w-full h-9 px-2 rounded-lg bg-white dark:bg-[#1A1A1A] border border-slate-300 dark:border-[#262626] text-xs dark:text-[#F4F4F5]"
                         >
                           <option value={-1}>— غير مرتبط —</option>
                           {populatedMappingOptions.map((opt) => (
@@ -6054,11 +6084,11 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                           e.stopPropagation();
                           handleCopyCode(activeSheetAnalytics.lastCode, 'sheet-hero-last');
                         }}
-                        className="text-[11px] text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-1 cursor-pointer font-bold shrink-0"
+                        className="text-[11px] text-blue-600 dark:text-[#F59E0B] hover:underline inline-flex items-center gap-1 cursor-pointer font-bold shrink-0"
                       >
                         {copiedCodeKey === 'sheet-hero-last' ? (
                           <>
-                            <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                            <Check className="w-3 h-3 text-emerald-600 dark:text-[#34D399]" />
                             <span>تم</span>
                           </>
                         ) : (
@@ -6101,11 +6131,11 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                             'sheet-hero-next'
                           );
                         }}
-                        className="text-[11px] text-indigo-600 dark:text-indigo-300 hover:underline inline-flex items-center gap-1 cursor-pointer font-bold shrink-0"
+                        className="text-[11px] text-indigo-600 dark:text-[#F59E0B] hover:underline inline-flex items-center gap-1 cursor-pointer font-bold shrink-0"
                       >
                         {copiedCodeKey === 'sheet-hero-next' ? (
                           <>
-                            <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                            <Check className="w-3 h-3 text-emerald-600 dark:text-[#34D399]" />
                             <span>تم</span>
                           </>
                         ) : (
@@ -6154,12 +6184,12 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                     activeSheetAnalytics.hasStatusColumn ? (
                       <div className="space-y-1.5">
                         <div className="flex items-baseline gap-1.5" dir="ltr">
-                          <span className="font-mono text-2xl font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                          <span className="font-mono text-2xl font-bold text-emerald-700 dark:text-[#34D399] tabular-nums">
                             {activeSheetSerialSummary?.approvalRate ??
                               activeSheetAnalytics.approvalRate}
                             %
                           </span>
-                          <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                          <span className="text-xs font-semibold text-slate-600 dark:text-[#A1A1AA]">
                             معتمد
                           </span>
                         </div>
@@ -6167,27 +6197,27 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                           dir="ltr"
                           className="flex flex-wrap items-baseline justify-end gap-2 font-mono tabular-nums text-xs font-extrabold"
                         >
-                          <span className="text-emerald-700 dark:text-emerald-300">
+                          <span className="text-emerald-700 dark:text-[#34D399]">
                             A:
                             {activeSheetSerialSummary?.statusCounts.A ??
                               activeSheetAnalytics.statusCounts.A}
                           </span>
-                          <span className="text-teal-700 dark:text-teal-300">
+                          <span className="text-teal-700 dark:text-teal-400">
                             B:
                             {activeSheetSerialSummary?.statusCounts.B ??
                               activeSheetAnalytics.statusCounts.B}
                           </span>
-                          <span className="text-amber-700 dark:text-amber-300">
+                          <span className="text-amber-700 dark:text-[#FBBF24]">
                             W:
                             {activeSheetSerialSummary?.statusCounts.W ??
                               activeSheetAnalytics.statusCounts.W}
                           </span>
-                          <span className="text-rose-700 dark:text-rose-300">
+                          <span className="text-rose-700 dark:text-[#F87171]">
                             C/D:
                             {activeSheetSerialSummary?.rejectedCount ??
                               activeSheetAnalytics.rejectedCount}
                           </span>
-                          <span className="text-purple-700 dark:text-purple-300">
+                          <span className="text-purple-700 dark:text-[#FB923C]">
                             H:
                             {activeSheetSerialSummary?.statusCounts.H ??
                               activeSheetAnalytics.statusCounts.H}
@@ -6196,10 +6226,10 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       </div>
                     ) : (
                       <div className="flex items-baseline gap-2">
-                        <span className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+                        <span className="font-mono text-2xl font-bold text-slate-900 dark:text-[#F4F4F5] tabular-nums">
                           {activeSheetAnalytics.headers.length}
                         </span>
-                        <span className="text-xs text-slate-600 dark:text-slate-300">عمود</span>
+                        <span className="text-xs text-slate-600 dark:text-[#A1A1AA]">عمود</span>
                       </div>
                     )
                   }
@@ -6233,11 +6263,11 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                         <div
                           className={`${
                             activeSheetSecondaryBarData.mode !== 'none' ? 'lg:col-span-5' : ''
-                          } rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/30 p-4 flex flex-col justify-between gap-3`}
+                          } rounded-xl border border-slate-200 dark:border-[#262626] bg-slate-50/40 dark:bg-[#121212] p-4 flex flex-col justify-between gap-3`}
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <h4 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                              <PieChartIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                            <h4 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-[#F4F4F5] flex items-center gap-1.5">
+                              <PieChartIcon className="w-4 h-4 text-emerald-600 dark:text-[#34D399] shrink-0" />
                               <span>توزيع حالات التقديمات بالورقة</span>
                             </h4>
                             {filterStatus !== 'all' ? (
@@ -6247,12 +6277,12 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                                   setFilterStatus('all');
                                   setVisibleCount(ROWS_PER_PAGE);
                                 }}
-                                className="text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                                className="text-[11px] font-bold text-blue-600 dark:text-[#F59E0B] hover:underline cursor-pointer"
                               >
                                 عرض الكل
                               </button>
                             ) : (
-                              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                              <span className="text-[11px] text-slate-500 dark:text-[#A1A1AA]">
                                 اضغط للفلترة
                               </span>
                             )}
@@ -6261,6 +6291,14 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                           <div className="relative h-48 w-full" dir="ltr">
                             <ResponsiveContainer width="100%" height="100%">
                               <PieChart>
+                                <circle
+                                  cx="50%"
+                                  cy="50%"
+                                  r={63}
+                                  fill="none"
+                                  stroke="var(--chart-track)"
+                                  strokeWidth={26}
+                                />
                                 <Pie
                                   data={activeSheetStatusDonutData}
                                   dataKey="value"
@@ -6299,16 +6337,16 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                               </PieChart>
                             </ResponsiveContainer>
                             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-                              <span className="text-lg font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
+                              <span className="text-lg font-extrabold font-mono tabular-nums text-slate-900 dark:text-[#F4F4F5]">
                                 {activeSheetAnalytics.approvalRate}%
                               </span>
-                              <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                              <span className="text-[10px] font-semibold text-slate-500 dark:text-[#A1A1AA]">
                                 نسبة الاعتماد
                               </span>
                             </div>
                           </div>
 
-                          <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-slate-200/80 dark:border-slate-800 text-xs">
+                          <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-slate-200/80 dark:border-[#262626] text-xs">
                             {activeSheetStatusDonutData.map((item) => {
                               const isSelected = filterStatus === item.statusKey;
                               return (
@@ -6321,18 +6359,18 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                                   }}
                                   className={`flex items-center justify-between gap-2 px-2 py-1 rounded-lg transition-colors cursor-pointer text-right ${
                                     isSelected
-                                      ? 'bg-blue-50 dark:bg-blue-950/60 ring-1 ring-blue-400'
-                                      : 'hover:bg-slate-100 dark:hover:bg-slate-800'
+                                      ? 'bg-blue-50 dark:bg-[#F59E0B]/15 ring-1 ring-blue-400 dark:ring-[#F59E0B]/50'
+                                      : 'hover:bg-slate-100 dark:hover:bg-[#1A1A1A]'
                                   }`}
                                 >
-                                  <span className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-300 truncate">
+                                  <span className="inline-flex items-center gap-1.5 text-slate-700 dark:text-[#D4D4D8] truncate">
                                     <span
                                       className="w-2.5 h-2.5 rounded-xs shrink-0"
                                       style={{ backgroundColor: item.fill }}
                                     />
                                     <span className="truncate">{item.shortLabel}</span>
                                   </span>
-                                  <span className="font-mono tabular-nums font-bold text-slate-900 dark:text-white shrink-0">
+                                  <span className="font-mono tabular-nums font-bold text-slate-900 dark:text-[#F4F4F5] shrink-0">
                                     {item.value}
                                   </span>
                                 </button>
@@ -6346,11 +6384,11 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       <div
                         className={`${
                           activeSheetAnalytics.hasStatusColumn ? 'lg:col-span-7' : ''
-                        } rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/30 p-4 flex flex-col justify-between gap-3`}
+                        } rounded-xl border border-slate-200 dark:border-[#262626] bg-slate-50/40 dark:bg-[#121212] p-4 flex flex-col justify-between gap-3`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <h4 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                            <BarChart3 className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                          <h4 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-[#F4F4F5] flex items-center gap-1.5">
+                            <BarChart3 className="w-4 h-4 text-blue-600 dark:text-[#F59E0B] shrink-0" />
                             <span>
                               {activeSheetSecondaryBarData.mode === 'disciplines'
                                 ? 'توزيع التقديمات حسب التخصص'
@@ -6365,7 +6403,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                                   setFilterDiscipline('all');
                                   setVisibleCount(ROWS_PER_PAGE);
                                 }}
-                                className="text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                                className="text-[11px] font-bold text-blue-600 dark:text-[#F59E0B] hover:underline cursor-pointer"
                               >
                                 إلغاء فلتر التخصص
                               </button>
@@ -6378,20 +6416,31 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                               data={activeSheetSecondaryBarData.items}
                               margin={{ top: 8, right: 12, left: 0, bottom: 8 }}
                             >
-                              <CartesianGrid strokeDasharray="3 3" stroke="#94a3b8" opacity={0.25} />
+                              <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
                               <XAxis
                                 dataKey="name"
-                                tick={{ fontSize: 11, fill: '#64748b' }}
+                                tick={{ fontSize: 11, fill: 'var(--chart-tick)' }}
+                                axisLine={{ stroke: 'var(--chart-grid)' }}
+                                tickLine={false}
                                 interval="preserveStartEnd"
                               />
                               <YAxis
-                                tick={{ fontSize: 11, fill: '#64748b' }}
+                                tick={{
+                                  fontSize: 11,
+                                  fill: 'var(--chart-tick)',
+                                  fontFamily: "'Inter', sans-serif"
+                                }}
+                                axisLine={false}
+                                tickLine={false}
                                 allowDecimals={false}
                               />
-                              <Tooltip content={<ExcelChartTooltip />} />
+                              <Tooltip
+                                cursor={{ fill: 'var(--chart-cursor)' }}
+                                content={<ExcelChartTooltip />}
+                              />
                               <Bar
                                 dataKey="البنود"
-                                fill="#2563eb"
+                                fill="var(--chart-in-progress)"
                                 radius={[5, 5, 0, 0]}
                                 maxBarSize={42}
                                 className={
@@ -6419,13 +6468,13 @@ export const AdminExcelLogsView: React.FC<Props> = ({
               {/* Multi-Prefix Last Code Breakdown (Shown when a sheet has multiple code series) */}
               {activeSheetAnalytics.prefixBreakdown.length > 1 && (
                 <div className="space-y-2.5 pt-1">
-                  <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                  <h4 className="text-xs font-bold text-slate-800 dark:text-[#F4F4F5]">
                     آخر كود والعدد حسب سلسلة التكويد داخل «{activeSheetAnalytics.sheetName}»
                   </h4>
-                  <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+                  <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-[#262626]">
                     <table className="w-full text-xs text-right border-collapse">
                       <thead>
-                        <tr className="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 font-bold border-b border-slate-200 dark:border-slate-700">
+                        <tr className="bg-slate-50 dark:bg-[#161616] text-slate-600 dark:text-[#D4D4D8] font-bold border-b border-slate-200 dark:border-[#262626]">
                           <th className="px-3 py-2 whitespace-nowrap">سلسلة / بادئة الكود</th>
                           <th className="px-3 py-2 whitespace-nowrap text-center">العدد</th>
                           <th className="px-3 py-2 whitespace-nowrap text-center">فريد</th>
@@ -6433,37 +6482,37 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                           <th className="px-3 py-2 whitespace-nowrap">الكود التالي</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      <tbody className="divide-y divide-slate-100 dark:divide-[#262626] dark:bg-[#121212]">
                         {activeSheetAnalytics.prefixBreakdown.map((p, idx) => (
                           <tr
                             key={`${p.prefix}-${idx}`}
-                            className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
+                            className="hover:bg-slate-50/80 dark:hover:bg-[#1A1A1A]"
                           >
                             <td
                               dir="ltr"
-                              className="px-3 py-2 font-mono font-bold text-slate-800 dark:text-slate-200 text-right whitespace-nowrap"
+                              className="px-3 py-2 font-mono font-bold text-slate-800 dark:text-[#F4F4F5] text-right whitespace-nowrap"
                             >
                               {p.prefix}
                             </td>
-                            <td className="px-3 py-2 font-mono tabular-nums font-bold text-center text-slate-900 dark:text-white">
+                            <td className="px-3 py-2 font-mono tabular-nums font-bold text-center text-slate-900 dark:text-[#F4F4F5]">
                               {p.count}
                             </td>
-                            <td className="px-3 py-2 font-mono tabular-nums text-center text-slate-500 dark:text-slate-400">
+                            <td className="px-3 py-2 font-mono tabular-nums text-center text-slate-500 dark:text-[#A1A1AA]">
                               {p.uniqueCount}
                             </td>
                             <td className="px-3 py-2 whitespace-nowrap">
                               {p.latestDate ? (
                                 <div className="inline-flex items-center gap-1.5">
-                                  <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
+                                  <Calendar className="w-3 h-3 text-slate-400 dark:text-[#A1A1AA] shrink-0" />
                                   <span
                                     dir="ltr"
-                                    className="font-mono tabular-nums font-bold text-slate-900 dark:text-white"
+                                    className="font-mono tabular-nums font-bold text-slate-900 dark:text-[#F4F4F5]"
                                   >
                                     {p.latestDate}
                                   </span>
                                 </div>
                               ) : (
-                                <span className="text-slate-400">—</span>
+                                <span className="text-slate-400 dark:text-[#71717A]">—</span>
                               )}
                             </td>
                             <td className="px-3 py-2 whitespace-nowrap">
@@ -6471,25 +6520,25 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                                 <div className="inline-flex items-center gap-1.5">
                                   <span
                                     dir="ltr"
-                                    className="font-mono tabular-nums font-bold text-blue-600 dark:text-blue-400"
+                                    className="font-mono tabular-nums font-bold text-blue-600 dark:text-[#F59E0B]"
                                   >
                                     {p.nextCode}
                                   </span>
                                   <button
                                     type="button"
                                     onClick={() => handleCopyCode(p.nextCode, `pfx-next-${idx}`)}
-                                    className="p-1 text-slate-400 hover:text-blue-600 cursor-pointer"
+                                    className="p-1 text-slate-400 hover:text-blue-600 dark:text-[#A1A1AA] dark:hover:text-[#F59E0B] cursor-pointer"
                                     title="نسخ الكود التالي"
                                   >
                                     {copiedCodeKey === `pfx-next-${idx}` ? (
-                                      <Check className="w-3 h-3 text-emerald-600" />
+                                      <Check className="w-3 h-3 text-emerald-600 dark:text-[#34D399]" />
                                     ) : (
                                       <Copy className="w-3 h-3" />
                                     )}
                                   </button>
                                 </div>
                               ) : (
-                                <span className="text-slate-400">—</span>
+                                <span className="text-slate-400 dark:text-[#71717A]">—</span>
                               )}
                             </td>
                           </tr>
@@ -6504,14 +6553,14 @@ export const AdminExcelLogsView: React.FC<Props> = ({
               {activeSheetAnalytics.disciplines.length > 0 && (
                 <div className="space-y-2 pt-1">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-slate-800 dark:text-slate-200">
+                    <span className="font-bold text-slate-800 dark:text-[#F4F4F5]">
                       توزيع التخصصات داخل الورقة ({activeSheetAnalytics.disciplines.length})
                     </span>
                     {filterDiscipline !== 'all' && (
                       <button
                         type="button"
                         onClick={() => setFilterDiscipline('all')}
-                        className="text-blue-600 dark:text-blue-400 font-bold hover:underline cursor-pointer"
+                        className="text-blue-600 dark:text-[#F59E0B] font-bold hover:underline cursor-pointer"
                       >
                         عرض كل التخصصات
                       </button>
@@ -6530,14 +6579,14 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                           }}
                           className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
                             active
-                              ? 'bg-blue-600 text-white border-blue-600'
-                              : 'bg-slate-50 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-blue-400'
+                              ? 'bg-blue-600 dark:bg-[#F59E0B] text-white dark:text-[#0A0A0A] border-blue-600 dark:border-[#F59E0B]'
+                              : 'bg-slate-50 dark:bg-[#161616] text-slate-700 dark:text-[#D4D4D8] border-slate-200 dark:border-[#262626] hover:border-blue-400 dark:hover:border-[#F59E0B]/50'
                           }`}
                         >
                           <span>{d.name}</span>
                           <span
                             className={`mr-1.5 font-mono tabular-nums ${
-                              active ? 'text-blue-100' : 'text-slate-400'
+                              active ? 'text-blue-100 dark:text-[#0A0A0A]/80' : 'text-slate-400 dark:text-[#A1A1AA]'
                             }`}
                           >
                             {d.count}
@@ -6551,13 +6600,13 @@ export const AdminExcelLogsView: React.FC<Props> = ({
 
               {/* Custom Status Values Breakdown (if the sheet uses non-A/B/C/D/W labels) */}
               {activeSheetAnalytics.customStatusBreakdown.length > 0 && (
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-400 border-t border-slate-100 dark:border-slate-800 pt-2.5">
-                  <span className="font-bold text-slate-700 dark:text-slate-300">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-[#A1A1AA] border-t border-slate-100 dark:border-[#262626] pt-2.5">
+                  <span className="font-bold text-slate-700 dark:text-[#D4D4D8]">
                     قيم حالة إضافية بالورقة:
                   </span>
                   {activeSheetAnalytics.customStatusBreakdown.map((item) => (
                     <span key={item.label} className="tabular-nums">
-                      {item.label}: <strong className="font-mono">{item.count}</strong>
+                      {item.label}: <strong className="font-mono dark:text-[#F4F4F5]">{item.count}</strong>
                     </span>
                   ))}
                 </div>
@@ -6565,8 +6614,8 @@ export const AdminExcelLogsView: React.FC<Props> = ({
 
               {/* Revision Deduplication Toggle (Shown when older revisions were excluded) */}
               {activeSheetAnalytics.supersededCount > 0 && (
-                <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                  <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 w-fit">
+                <div className="pt-3 border-t border-slate-200 dark:border-[#262626] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-[#121212] border border-slate-200 dark:border-[#262626] w-fit">
                     <button
                       type="button"
                       onClick={() => {
@@ -6575,8 +6624,8 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       }}
                       className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
                         revisionViewMode === 'latest'
-                          ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-xs'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                          ? 'bg-white dark:bg-[#1A1A1A] text-blue-600 dark:text-[#F59E0B] shadow-xs dark:shadow-none dark:border dark:border-[#F59E0B]/30'
+                          : 'text-slate-600 dark:text-[#A1A1AA] hover:text-slate-900 dark:hover:text-[#F4F4F5]'
                       }`}
                     >
                       آخر Revision فقط ({activeSheetAnalytics.latestRows.length})
@@ -6589,20 +6638,20 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       }}
                       className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
                         revisionViewMode === 'all'
-                          ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-xs'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                          ? 'bg-white dark:bg-[#1A1A1A] text-blue-600 dark:text-[#F59E0B] shadow-xs dark:shadow-none dark:border dark:border-[#F59E0B]/30'
+                          : 'text-slate-600 dark:text-[#A1A1AA] hover:text-slate-900 dark:hover:text-[#F4F4F5]'
                       }`}
                     >
                       كل الصفوف والمراجعات ({activeSheetAnalytics.allRows.length})
                     </button>
                   </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  <div className="text-[11px] text-slate-500 dark:text-[#A1A1AA]">
                     جميع الأرقام والنسب بالأعلى محسوبة على{' '}
-                    <strong className="text-slate-700 dark:text-slate-200">
+                    <strong className="text-slate-700 dark:text-[#F4F4F5]">
                       آخر Revision لكل كود فقط
                     </strong>{' '}
                     (تم استبعاد{' '}
-                    <span className="font-mono tabular-nums font-bold">
+                    <span className="font-mono tabular-nums font-bold dark:text-[#F4F4F5]">
                       {activeSheetAnalytics.supersededCount}
                     </span>{' '}
                     مراجعة قديمة).
@@ -6615,11 +6664,11 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 className={`grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs ${
                   activeSheetAnalytics.supersededCount > 0
                     ? ''
-                    : 'pt-2 border-t border-slate-200 dark:border-slate-800'
+                    : 'pt-2 border-t border-slate-200 dark:border-[#262626]'
                 }`}
               >
                 <div className="relative sm:col-span-1">
-                  <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Search className="w-4 h-4 text-slate-400 dark:text-[#A1A1AA] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     value={tableSearch}
@@ -6628,7 +6677,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       setVisibleCount(ROWS_PER_PAGE);
                     }}
                     placeholder="بحث في كل أعمدة الورقة..."
-                    className="w-full h-10 pr-9 pl-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full h-10 pr-9 pl-3 bg-slate-50 dark:bg-[#161616] border border-slate-300 dark:border-[#262626] rounded-xl dark:text-[#F4F4F5] dark:placeholder-[#71717A] outline-none focus:ring-2 focus:ring-blue-500 dark:focus:ring-[#F59E0B]"
                   />
                 </div>
 
@@ -6639,7 +6688,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       setFilterStatus(e.target.value);
                       setVisibleCount(ROWS_PER_PAGE);
                     }}
-                    className="h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-bold dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+                    className="h-10 px-3 bg-slate-50 dark:bg-[#161616] border border-slate-300 dark:border-[#262626] rounded-xl font-bold dark:text-[#F4F4F5] outline-none focus:ring-2 focus:ring-blue-500 dark:focus:ring-[#F59E0B]"
                   >
                     <option value="all">كل مواقف الاعتماد</option>
                     <option value="A">
@@ -6675,7 +6724,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       setFilterDiscipline(e.target.value);
                       setVisibleCount(ROWS_PER_PAGE);
                     }}
-                    className="h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-bold dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+                    className="h-10 px-3 bg-slate-50 dark:bg-[#161616] border border-slate-300 dark:border-[#262626] rounded-xl font-bold dark:text-[#F4F4F5] outline-none focus:ring-2 focus:ring-blue-500 dark:focus:ring-[#F59E0B]"
                   >
                     <option value="all">
                       كل التخصصات ({activeSheetAnalytics.disciplines.length})
@@ -6691,26 +6740,26 @@ export const AdminExcelLogsView: React.FC<Props> = ({
 
               {/* Sheet Data Table */}
               {filteredRows.length === 0 ? (
-                <div className="py-10 text-center text-xs font-bold text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-dashed border-slate-300 dark:border-slate-700">
+                <div className="py-10 text-center text-xs font-bold text-slate-500 dark:text-[#A1A1AA] bg-slate-50 dark:bg-[#121212] rounded-xl border border-dashed border-slate-300 dark:border-[#262626]">
                   {activeSheetAnalytics.totalRows === 0
                     ? `الورقة «${activeSheetAnalytics.sheetName}» لا تحتوي على صفوف بيانات.`
                     : 'لا توجد صفوف مطابقة لمعايير البحث الحالية. يمكنك تعديل الفلاتر أو ضبط أعمدة الورقة.'}
                 </div>
               ) : (
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                  <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-[#A1A1AA]">
                     <span className="sm:hidden">اسحب الجدول أفقياً لعرض باقي الأعمدة</span>
                     <span className="font-mono tabular-nums font-bold">
                       عرض {Math.min(visibleCount, filteredRows.length)} من {filteredRows.length} سجل
                     </span>
                   </div>
 
-                  <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+                  <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-[#262626]">
                     {useCustomColumnsTable ? (
                       /* Dynamic Raw Columns Table for custom sheets */
                       <table className="w-full text-xs text-right border-collapse">
                         <thead>
-                          <tr className="bg-slate-50 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 font-bold border-b border-slate-200 dark:border-slate-700">
+                          <tr className="bg-slate-50 dark:bg-[#161616] text-slate-700 dark:text-[#D4D4D8] font-bold border-b border-slate-200 dark:border-[#262626]">
                             <th className="px-3 py-2.5 whitespace-nowrap">صف</th>
                             {customVisibleHeaders.map((h) => (
                               <th key={h} className="px-3 py-2.5 whitespace-nowrap">
@@ -6723,19 +6772,19 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                             <th className="px-3 py-2.5 whitespace-nowrap text-center">تفاصيل</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900">
+                        <tbody className="divide-y divide-slate-100 dark:divide-[#262626] bg-white dark:bg-[#121212]">
                           {filteredRows.slice(0, visibleCount).map((row) => (
                             <tr
                               key={row.rowIndex}
-                              className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors"
+                              className="hover:bg-slate-50/80 dark:hover:bg-[#1A1A1A] transition-colors"
                             >
-                              <td className="px-3 py-2.5 font-mono tabular-nums text-slate-400 whitespace-nowrap">
+                              <td className="px-3 py-2.5 font-mono tabular-nums text-slate-400 dark:text-[#71717A] whitespace-nowrap">
                                 {row.rowIndex}
                               </td>
                               {customVisibleHeaders.map((h) => (
                                 <td
                                   key={h}
-                                  className="px-3 py-2.5 text-slate-800 dark:text-slate-200 max-w-xs truncate"
+                                  className="px-3 py-2.5 text-slate-800 dark:text-[#D4D4D8] max-w-xs truncate"
                                   title={row.rawCells[h] || ''}
                                 >
                                   {row.rawCells[h] || '—'}
@@ -6760,7 +6809,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                                   type="button"
                                   onClick={() => setInspectRow(row)}
                                   title="عرض كل أعمدة الصف"
-                                  className="p-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 cursor-pointer transition-colors"
+                                  className="p-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 dark:bg-[#F59E0B]/10 dark:hover:bg-[#F59E0B]/20 text-blue-700 dark:text-[#F59E0B] cursor-pointer transition-colors"
                                 >
                                   <Eye className="w-3.5 h-3.5" />
                                 </button>
@@ -6773,7 +6822,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       /* Standard Structured Log Table */
                       <table className="w-full text-xs text-right border-collapse">
                         <thead>
-                          <tr className="bg-slate-50 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 font-bold border-b border-slate-200 dark:border-slate-700">
+                          <tr className="bg-slate-50 dark:bg-[#161616] text-slate-700 dark:text-[#D4D4D8] font-bold border-b border-slate-200 dark:border-[#262626]">
                             <th className="px-3 py-2.5 whitespace-nowrap">صف</th>
                             {tableColFlags.code && (
                               <th className="px-3 py-2.5 whitespace-nowrap">الكود / رقم التقديم</th>
@@ -6805,31 +6854,31 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                             <th className="px-3 py-2.5 whitespace-nowrap text-center">تفاصيل</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900">
+                        <tbody className="divide-y divide-slate-100 dark:divide-[#262626] bg-white dark:bg-[#121212]">
                           {filteredRows.slice(0, visibleCount).map((row) => {
                             const isSuperseded = !row.isLatestRevision;
                             return (
                               <tr
                                 key={row.rowIndex}
-                                className={`hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors ${
+                                className={`hover:bg-slate-50/80 dark:hover:bg-[#1A1A1A] transition-colors ${
                                   isSuperseded
-                                    ? 'opacity-60 bg-slate-50/60 dark:bg-slate-800/25'
+                                    ? 'opacity-60 bg-slate-50/60 dark:bg-[#161616]/50'
                                     : ''
                                 }`}
                               >
-                                <td className="px-3 py-2.5 font-mono tabular-nums text-slate-400 whitespace-nowrap">
+                                <td className="px-3 py-2.5 font-mono tabular-nums text-slate-400 dark:text-[#71717A] whitespace-nowrap">
                                   {row.rowIndex}
                                 </td>
                                 {tableColFlags.code && (
                                   <td
                                     dir="ltr"
-                                    className="px-3 py-2.5 font-mono tabular-nums font-bold text-slate-900 dark:text-white whitespace-nowrap text-left"
+                                    className="px-3 py-2.5 font-mono tabular-nums font-bold text-slate-900 dark:text-[#F4F4F5] whitespace-nowrap text-left"
                                   >
                                     <div>{row.submittalNumber || '—'}</div>
                                     {isSuperseded && (
                                       <div
                                         dir="rtl"
-                                        className="font-sans text-[10px] font-semibold text-slate-500 dark:text-slate-400 mt-0.5 text-right"
+                                        className="font-sans text-[10px] font-semibold text-slate-500 dark:text-[#A1A1AA] mt-0.5 text-right"
                                       >
                                         مراجعة سابقة (مستبعدة)
                                       </div>
@@ -6837,29 +6886,29 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                                   </td>
                                 )}
                                 {tableColFlags.description && (
-                                  <td className="px-3 py-2.5 text-slate-800 dark:text-slate-200 max-w-md">
+                                  <td className="px-3 py-2.5 text-slate-800 dark:text-[#D4D4D8] max-w-md">
                                     <div className="line-clamp-2 font-medium">
                                       {row.description || '—'}
                                     </div>
                                     {row.location && (
-                                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                                      <div className="text-[11px] text-slate-500 dark:text-[#A1A1AA] mt-0.5 truncate">
                                         الموقع: {row.location}
                                       </div>
                                     )}
                                   </td>
                                 )}
                                 {tableColFlags.discipline && (
-                                  <td className="px-3 py-2.5 text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                                  <td className="px-3 py-2.5 text-slate-700 dark:text-[#D4D4D8] whitespace-nowrap">
                                     {row.discipline || '—'}
                                   </td>
                                 )}
                                 {tableColFlags.rev && (
                                   <td className="px-3 py-2.5 font-mono tabular-nums text-center whitespace-nowrap">
-                                    <div className="font-bold text-slate-800 dark:text-slate-200">
+                                    <div className="font-bold text-slate-800 dark:text-[#F4F4F5]">
                                       {row.rev || '—'}
                                     </div>
                                     {row.revisionHistoryCount > 1 && (
-                                      <div className="font-sans text-[10px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
+                                      <div className="font-sans text-[10px] font-medium text-slate-500 dark:text-[#A1A1AA] mt-0.5">
                                         {isSuperseded
                                           ? 'مستبدل'
                                           : `الأحدث (${row.revisionHistoryCount} مراجعات)`}
@@ -6874,7 +6923,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                                     ) : (
                                       <span
                                         dir="ltr"
-                                        className="font-mono tabular-nums font-bold text-slate-800 dark:text-slate-200"
+                                        className="font-mono tabular-nums font-bold text-slate-800 dark:text-[#F4F4F5]"
                                       >
                                         {row.lastCode || '—'}
                                       </span>
@@ -6887,12 +6936,12 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                                   </td>
                                 )}
                                 {tableColFlags.submissionDate && (
-                                  <td className="px-3 py-2.5 font-mono tabular-nums text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                                  <td className="px-3 py-2.5 font-mono tabular-nums text-slate-600 dark:text-[#A1A1AA] whitespace-nowrap">
                                     {row.submissionDate || '—'}
                                   </td>
                                 )}
                                 {tableColFlags.replyDate && (
-                                  <td className="px-3 py-2.5 font-mono tabular-nums text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                                  <td className="px-3 py-2.5 font-mono tabular-nums text-slate-600 dark:text-[#A1A1AA] whitespace-nowrap">
                                     {row.replyDate || '—'}
                                   </td>
                                 )}
@@ -6919,7 +6968,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                                         ? 'عرض تفاصيل الصف وسجل المراجعات'
                                         : 'عرض كل أعمدة الصف'
                                     }
-                                    className="p-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 cursor-pointer transition-colors"
+                                    className="p-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 dark:bg-[#F59E0B]/10 dark:hover:bg-[#F59E0B]/20 text-blue-700 dark:text-[#F59E0B] cursor-pointer transition-colors"
                                   >
                                     <Eye className="w-3.5 h-3.5" />
                                   </button>
@@ -6933,7 +6982,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   </div>
 
                   {filteredRows.length > visibleCount && (
-                    <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 pt-1">
+                    <div className="flex items-center justify-between text-xs text-slate-500 dark:text-[#A1A1AA] pt-1">
                       <span className="tabular-nums">
                         عرض {Math.min(visibleCount, filteredRows.length)} من أصل{' '}
                         {filteredRows.length} سجل
@@ -6941,7 +6990,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       <button
                         type="button"
                         onClick={() => setVisibleCount((prev) => prev + ROWS_PER_PAGE)}
-                        className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-white font-bold cursor-pointer"
+                        className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#1A1A1A] dark:hover:bg-[#262626] dark:border dark:border-[#262626] text-slate-800 dark:text-[#F4F4F5] font-bold cursor-pointer"
                       >
                         عرض {ROWS_PER_PAGE} صف إضافي
                       </button>
@@ -6957,23 +7006,23 @@ export const AdminExcelLogsView: React.FC<Props> = ({
       {/* Full Row Inspector Modal */}
       {inspectRow && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/60 dark:bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setInspectRow(null)}
         >
           <div
-            className="bg-white dark:bg-slate-900 w-full max-w-2xl max-h-[85vh] rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden"
+            className="bg-white dark:bg-[#121212] w-full max-w-2xl max-h-[85vh] rounded-2xl shadow-2xl border border-slate-200 dark:border-[#262626] flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-[#262626]">
               <div>
-                <h3 className="font-bold text-slate-900 dark:text-white text-sm sm:text-base">
+                <h3 className="font-bold text-slate-900 dark:text-[#F4F4F5] text-sm sm:text-base">
                   تفاصيل الصف رقم {inspectRow.rowIndex}
                   {activeSheetAnalytics ? ` — ${activeSheetAnalytics.sheetName}` : ''}
                 </h3>
                 {inspectRow.submittalNumber && (
                   <div
                     dir="ltr"
-                    className="font-mono text-xs font-bold text-blue-600 dark:text-blue-400 mt-0.5 text-right"
+                    className="font-mono text-xs font-bold text-blue-600 dark:text-[#F59E0B] mt-0.5 text-right"
                   >
                     {inspectRow.submittalNumber}
                   </div>
@@ -6982,7 +7031,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => setInspectRow(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5] cursor-pointer"
                 aria-label="إغلاق"
               >
                 <X className="w-5 h-5" />
@@ -6992,17 +7041,17 @@ export const AdminExcelLogsView: React.FC<Props> = ({
             <div className="p-5 overflow-y-auto space-y-4 text-xs">
               {/* Revision History for Codes with Multiple Revisions */}
               {inspectedCodeRevisions.length > 1 && (
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-3.5 space-y-2.5">
+                <div className="rounded-xl border border-slate-200 dark:border-[#262626] bg-slate-50/70 dark:bg-[#161616] p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                      <GitBranch className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                    <span className="font-bold text-slate-800 dark:text-[#F4F4F5] flex items-center gap-1.5">
+                      <GitBranch className="w-3.5 h-3.5 text-blue-600 dark:text-[#F59E0B]" />
                       <span>سجل المراجعات لهذا الكود ({inspectedCodeRevisions.length})</span>
                     </span>
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    <span className="text-[11px] text-slate-500 dark:text-[#A1A1AA]">
                       التحليل يعتمد آخر مراجعة فقط
                     </span>
                   </div>
-                  <div className="divide-y divide-slate-200/80 dark:divide-slate-700/70">
+                  <div className="divide-y divide-slate-200/80 dark:divide-[#262626]">
                     {inspectedCodeRevisions.map((revRow) => {
                       const isCurrent = revRow.rowIndex === inspectRow.rowIndex;
                       return (
@@ -7012,26 +7061,26 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                           onClick={() => setInspectRow(revRow)}
                           className={`w-full py-2 px-2.5 text-right flex flex-wrap items-center justify-between gap-2 transition-colors cursor-pointer rounded-lg ${
                             isCurrent
-                              ? 'bg-blue-50 dark:bg-blue-950/50'
-                              : 'hover:bg-white dark:hover:bg-slate-800'
+                              ? 'bg-blue-50 dark:bg-[#F59E0B]/15'
+                              : 'hover:bg-white dark:hover:bg-[#1A1A1A]'
                           }`}
                         >
                           <div className="flex items-center gap-2 font-mono tabular-nums">
-                            <span className="font-bold text-slate-900 dark:text-white">
+                            <span className="font-bold text-slate-900 dark:text-[#F4F4F5]">
                               {revRow.rev
                                 ? /^(rev|r)[\s._-]*\d/i.test(revRow.rev.trim())
                                   ? revRow.rev.trim().toUpperCase()
                                   : `REV ${revRow.rev}`
                                 : 'REV 00'}
                             </span>
-                            <span className="text-slate-400">·</span>
-                            <span className="text-slate-500 dark:text-slate-400">
+                            <span className="text-slate-400 dark:text-[#71717A]">·</span>
+                            <span className="text-slate-500 dark:text-[#A1A1AA]">
                               صف {revRow.rowIndex}
                             </span>
                             {revRow.submissionDate && (
                               <>
-                                <span className="text-slate-400">·</span>
-                                <span className="text-slate-500 dark:text-slate-400">
+                                <span className="text-slate-400 dark:text-[#71717A]">·</span>
+                                <span className="text-slate-500 dark:text-[#A1A1AA]">
                                   {revRow.submissionDate}
                                 </span>
                               </>
@@ -7042,8 +7091,8 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                             <span
                               className={`text-[11px] font-bold ${
                                 revRow.isLatestRevision
-                                  ? 'text-emerald-700 dark:text-emerald-400'
-                                  : 'text-slate-400 dark:text-slate-500'
+                                  ? 'text-emerald-700 dark:text-[#34D399]'
+                                  : 'text-slate-400 dark:text-[#71717A]'
                               }`}
                             >
                               {revRow.isLatestRevision ? 'الأحدث (معتمد بالتحليل)' : 'مراجعة سابقة'}
@@ -7056,16 +7105,16 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 </div>
               )}
 
-              <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              <div className="divide-y divide-slate-100 dark:divide-[#262626]">
                 {Object.entries(inspectRow.rawCells).map(([colName, val]) => (
                   <div
                     key={colName}
                     className="py-2.5 flex flex-col sm:flex-row sm:items-start justify-between gap-1.5"
                   >
-                    <span className="font-bold text-slate-500 dark:text-slate-400 sm:w-1/3 shrink-0">
+                    <span className="font-bold text-slate-500 dark:text-[#A1A1AA] sm:w-1/3 shrink-0">
                       {colName}
                     </span>
-                    <span className="font-semibold text-slate-900 dark:text-white sm:w-2/3 break-words">
+                    <span className="font-semibold text-slate-900 dark:text-[#F4F4F5] sm:w-2/3 break-words">
                       {val}
                     </span>
                   </div>
@@ -7078,35 +7127,35 @@ export const AdminExcelLogsView: React.FC<Props> = ({
       {/* Confirm Delete All Uploaded Excel Logs Modal */}
       {confirmClearAllLogs && (
         <div
-          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-950/60 dark:bg-black/75 backdrop-blur-[2px] flex items-center justify-center p-4"
           onClick={() => {
             if (!isClearingAllLogs) setConfirmClearAllLogs(false);
           }}
         >
           <div
-            className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4"
+            className="w-full max-w-md bg-white dark:bg-[#121212] rounded-2xl border border-slate-200 dark:border-[#262626] shadow-2xl p-5 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-red-100 dark:bg-red-950/70 text-red-600 dark:text-red-400 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-red-100 dark:bg-[#F87171]/15 text-red-600 dark:text-[#F87171] dark:border dark:border-[#F87171]/25 flex items-center justify-center shrink-0">
                 <Trash2 className="w-5 h-5" />
               </div>
               <div className="space-y-1">
-                <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
+                <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-[#F4F4F5]">
                   تأكيد حذف جميع شيتات اللوج
                 </h3>
-                <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                  سيتم حذف جميع ملفات Excel المحفوظة سحابياً في تبويب <strong className="font-mono">شيتات اللوج</strong> من التخزين السحابي وقاعدة البيانات بشكل نهائي. لا يمكن التراجع عن هذا الإجراء.
+                <p className="text-xs text-slate-600 dark:text-[#A1A1AA] leading-relaxed">
+                  سيتم حذف جميع ملفات Excel المحفوظة سحابياً في تبويب <strong className="font-mono dark:text-[#F4F4F5]">شيتات اللوج</strong> من التخزين السحابي وقاعدة البيانات بشكل نهائي. لا يمكن التراجع عن هذا الإجراء.
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-[#262626]">
               <button
                 type="button"
                 disabled={isClearingAllLogs}
                 onClick={() => setConfirmClearAllLogs(false)}
-                className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer disabled:opacity-50"
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 dark:bg-[#1A1A1A] dark:hover:bg-[#262626] dark:border dark:border-[#262626] text-slate-700 dark:text-[#F4F4F5] cursor-pointer disabled:opacity-50"
               >
                 إلغاء
               </button>
@@ -7114,7 +7163,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 type="button"
                 disabled={isClearingAllLogs}
                 onClick={() => void handleDeleteAllExcelLogs()}
-                className="px-4 py-2 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-700 text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-700 dark:bg-[#DC2626] dark:hover:bg-[#B91C1C] text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 {isClearingAllLogs ? (
                   <>
@@ -7135,25 +7184,25 @@ export const AdminExcelLogsView: React.FC<Props> = ({
       {/* Active Sheet PDF Export Options Modal */}
       {isSheetPdfModalOpen && activeSheetAnalytics && activeEntry && (
         <div
-          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-950/60 dark:bg-black/75 backdrop-blur-[2px] flex items-center justify-center p-4"
           onClick={() => {
             if (!isExportingPdf) setIsSheetPdfModalOpen(false);
           }}
         >
           <div
-            className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4"
+            className="w-full max-w-lg bg-white dark:bg-[#121212] rounded-2xl border border-slate-200 dark:border-[#262626] shadow-2xl p-5 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 dark:border-[#262626] pb-3">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-rose-100 dark:bg-rose-950/70 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-xl bg-rose-100 dark:bg-[#F87171]/15 text-rose-600 dark:text-[#F87171] dark:border dark:border-[#F87171]/25 flex items-center justify-center shrink-0">
                   <FileDown className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
+                  <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-[#F4F4F5]">
                     تصدير تقرير الورقة إلى PDF
                   </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-slate-500 dark:text-[#A1A1AA]">
                     ورقة «{activeSheetAnalytics.sheetName}» — {activeProject?.name || activeEntry.fileName}
                   </p>
                 </div>
@@ -7162,7 +7211,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 type="button"
                 disabled={isExportingPdf}
                 onClick={() => setIsSheetPdfModalOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
+                className="p-1.5 text-slate-400 hover:text-slate-600 dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5] cursor-pointer"
                 aria-label="إغلاق"
               >
                 <X className="w-5 h-5" />
@@ -7170,7 +7219,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
             </div>
 
             <div className="space-y-2.5">
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+              <label className="block text-xs font-bold text-slate-700 dark:text-[#D4D4D8]">
                 محتوى ملف PDF المطلوب:
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -7180,8 +7229,8 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   onClick={() => setSheetPdfIncludeRows(true)}
                   className={`p-3 rounded-xl border text-right transition-all cursor-pointer disabled:opacity-50 ${
                     sheetPdfIncludeRows
-                      ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-500 text-rose-900 dark:text-rose-100'
-                      : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                      ? 'bg-rose-50 dark:bg-[#F59E0B]/15 border-rose-500 dark:border-[#F59E0B] text-rose-900 dark:text-[#F4F4F5]'
+                      : 'bg-slate-50 dark:bg-[#161616] border-slate-200 dark:border-[#262626] text-slate-700 dark:text-[#D4D4D8]'
                   }`}
                 >
                   <div className="text-xs font-bold">تقرير كامل + جدول البنود</div>
@@ -7195,8 +7244,8 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   onClick={() => setSheetPdfIncludeRows(false)}
                   className={`p-3 rounded-xl border text-right transition-all cursor-pointer disabled:opacity-50 ${
                     !sheetPdfIncludeRows
-                      ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-500 text-rose-900 dark:text-rose-100'
-                      : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                      ? 'bg-rose-50 dark:bg-[#F59E0B]/15 border-rose-500 dark:border-[#F59E0B] text-rose-900 dark:text-[#F4F4F5]'
+                      : 'bg-slate-50 dark:bg-[#161616] border-slate-200 dark:border-[#262626] text-slate-700 dark:text-[#D4D4D8]'
                   }`}
                 >
                   <div className="text-xs font-bold">ملخص تنفيذي سريع</div>
@@ -7205,17 +7254,17 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   </div>
                 </button>
               </div>
-              <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300">
-                <strong>النطاق المطبق:</strong> {buildActiveSheetPdfFilterSummary()}
+              <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#161616] border border-slate-200 dark:border-[#262626] text-[11px] text-slate-600 dark:text-[#A1A1AA]">
+                <strong className="dark:text-[#F4F4F5]">النطاق المطبق:</strong> {buildActiveSheetPdfFilterSummary()}
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-[#262626]">
               <button
                 type="button"
                 disabled={isExportingPdf}
                 onClick={() => void handleExportActiveSheetPdf('print')}
-                className="px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 dark:bg-[#1A1A1A] dark:hover:bg-[#262626] dark:border dark:border-[#262626] text-slate-700 dark:text-[#F4F4F5] flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 <Printer className="w-3.5 h-3.5" />
                 <span>طباعة</span>
@@ -7224,7 +7273,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 type="button"
                 disabled={isExportingPdf}
                 onClick={() => void handleExportActiveSheetPdf('share')}
-                className="px-3.5 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="px-3.5 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 dark:bg-[#F59E0B] dark:hover:bg-[#D97706] text-white dark:text-[#0A0A0A] flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 <Share2 className="w-3.5 h-3.5" />
                 <span>مشاركة PDF</span>
@@ -7233,7 +7282,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 type="button"
                 disabled={isExportingPdf}
                 onClick={() => void handleExportActiveSheetPdf('download')}
-                className="px-4 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-xs"
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 dark:bg-[#DC2626] dark:hover:bg-[#B91C1C] text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-xs"
               >
                 {isExportingPdf ? (
                   <>
@@ -7263,23 +7312,23 @@ export const AdminExcelLogsView: React.FC<Props> = ({
       {/* SCAN PDF Preview Modal */}
       {scanPreviewTarget && scanPreviewBlobUrl && (
         <div
-          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
+          className="fixed inset-0 z-50 bg-slate-950/75 dark:bg-black/80 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
           onClick={handleCloseScanPreview}
         >
           <div
-            className="w-full max-w-5xl h-[90vh] flex flex-col rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden"
+            className="w-full max-w-5xl h-[90vh] flex flex-col rounded-2xl bg-white dark:bg-[#121212] border border-slate-200 dark:border-[#262626] shadow-2xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+            <div className="px-4 py-3 border-b border-slate-200 dark:border-[#262626] flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0 flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-xl bg-rose-50 dark:bg-[#F87171]/15 text-rose-600 dark:text-[#F87171] dark:border dark:border-[#F87171]/25 flex items-center justify-center shrink-0">
                   <FileText className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-[#F4F4F5] truncate">
                     SCAN — {scanPreviewTarget.sheetName}
                   </h3>
-                  <p dir="ltr" className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate text-right">
+                  <p dir="ltr" className="text-[11px] font-mono text-slate-500 dark:text-[#A1A1AA] truncate text-right">
                     {scanPreviewTarget.meta.fileName}
                   </p>
                 </div>
@@ -7297,7 +7346,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                           scanPreviewTarget.sheetName
                         )
                       }
-                      className="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      className="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 dark:bg-[#1A1A1A] dark:hover:bg-[#262626] dark:border dark:border-[#262626] text-slate-700 dark:text-[#F4F4F5] flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
                       <Upload className="w-3.5 h-3.5" />
                       <span>استبدال</span>
@@ -7310,7 +7359,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                           scanPreviewTarget.sheetName
                         )
                       }
-                      className="px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 flex items-center gap-1.5 cursor-pointer"
+                      className="px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-50 hover:bg-rose-100 dark:bg-[#F87171]/15 dark:hover:bg-[#F87171]/25 text-rose-700 dark:text-[#F87171] dark:border dark:border-[#F87171]/30 flex items-center gap-1.5 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       <span>حذف</span>
@@ -7320,7 +7369,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={handleDownloadScanPdf}
-                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1.5 cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 dark:bg-[#F59E0B] dark:hover:bg-[#D97706] text-white dark:text-[#0A0A0A] flex items-center gap-1.5 cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>تحميل PDF</span>
@@ -7329,14 +7378,14 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   type="button"
                   onClick={handleCloseScanPreview}
                   aria-label="إغلاق معاينة الـ SCAN"
-                  className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-800 hover:bg-slate-100 dark:hover:text-white dark:hover:bg-slate-800 cursor-pointer"
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-800 hover:bg-slate-100 dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5] dark:hover:bg-[#1A1A1A] cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
             </div>
 
-            <div className="flex-1 bg-slate-100 dark:bg-slate-950 min-h-0">
+            <div className="flex-1 bg-slate-100 dark:bg-[#0A0A0A] min-h-0">
               <iframe
                 src={scanPreviewBlobUrl}
                 title={`SCAN ${scanPreviewTarget.sheetName}`}

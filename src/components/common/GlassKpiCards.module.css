@@ -9,7 +9,7 @@
   background-color: rgba(255, 255, 255, 0.5);
   border: 1px solid rgba(15, 23, 42, 0.08);
   box-shadow: 0 12px 32px -20px rgba(15, 23, 42, 0.14);
-  font-family: 'IBM Plex Sans Arabic', sans-serif;
+  font-family: 'Inter', 'Alexandria', sans-serif;
   direction: rtl;
   isolation: isolate;
 }
@@ -329,7 +329,7 @@
 }
 
 .number {
-  font-family: 'Space Grotesk', sans-serif;
+  font-family: 'Inter', sans-serif;
   font-weight: 700;
   font-size: 2.35rem;
   line-height: 1.04;
@@ -346,7 +346,7 @@
 }
 
 .numberCode {
-  font-family: 'Space Grotesk', 'JetBrains Mono', monospace;
+  font-family: 'Inter', sans-serif;
   font-weight: 700;
   font-size: 1.1rem;
   line-height: 1.3;
@@ -375,10 +375,11 @@
 }
 
 .unitMono {
-  font-family: 'Space Grotesk', sans-serif;
+  font-family: 'Inter', sans-serif;
   font-size: 0.98rem;
-  font-weight: 600;
+  font-weight: 700;
   color: #475569;
+  font-variant-numeric: tabular-nums;
   direction: ltr;
   unicode-bidi: isolate;
 }
@@ -462,192 +463,217 @@
 }
 
 /* ============================================================================
-   DARK MODE — Crystal Glass Design over Deep #060a18 Base
+   DARK MODE — Architectural Frosted Obsidian Glassmorphism (#08090C)
    ============================================================================ */
 :global(.dark) .stage {
-  padding: 22px 20px;
-  background-color: #060a18;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 22px 48px -20px rgba(3, 7, 18, 0.72);
+  padding: 20px 18px;
+  background-color: #08090c;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.04);
 }
 
+:global(.dark) .blobs {
+  display: block;
+}
+
+:global(.dark) .blob {
+  filter: blur(120px);
+}
+
+/* Subtle desaturated Amber orb (right/top behind primary KPI cards) */
 :global(.dark) .blobBlue {
-  background: #3b6bff;
-  opacity: 0.5;
+  width: 340px;
+  height: 340px;
+  top: -120px;
+  right: 4%;
+  background: #f59e0b;
+  opacity: 0.16;
 }
 
+/* Keep to 3 refined ambient orbs in Dark Mode (hide pink orb) */
 :global(.dark) .blobPink {
-  background: #ff4f8b;
-  opacity: 0.44;
+  display: none;
 }
 
+/* Subtle desaturated Amber orb (center ambient refraction) */
 :global(.dark) .blobOrange {
-  background: #ffa63d;
-  opacity: 0.4;
+  width: 280px;
+  height: 280px;
+  bottom: -130px;
+  left: 38%;
+  background: #f59e0b;
+  opacity: 0.12;
 }
 
+/* Subtle desaturated Emerald orb (left behind resolution speed KPI card) */
 :global(.dark) .blobTeal {
-  background: #19d3a2;
-  opacity: 0.48;
+  width: 340px;
+  height: 340px;
+  top: -100px;
+  left: 2%;
+  background: #10b981;
+  opacity: 0.15;
 }
 
 :global(.dark) .card {
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  background-color: rgba(255, 255, 255, 0.075);
-  background-image: linear-gradient(
-    155deg,
-    rgba(255, 255, 255, 0.16),
-    rgba(255, 255, 255, 0.03) 45%,
-    rgba(255, 255, 255, 0.07)
-  );
-  -webkit-backdrop-filter: blur(26px) saturate(170%);
-  backdrop-filter: blur(26px) saturate(170%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background-color: rgba(255, 255, 255, 0.035);
+  background-image: none;
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.42),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.06),
-    inset 0 0 28px rgba(255, 255, 255, 0.04),
-    0 18px 40px -14px rgba(0, 0, 0, 0.55);
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.12),
+    0 8px 32px rgba(0, 0, 0, 0.35);
+  transition:
+    background-color 0.25s ease,
+    border-color 0.25s ease,
+    box-shadow 0.25s ease;
 }
 
 :global(.dark) .cardTiltWrap:hover .card {
-  border-color: rgba(255, 255, 255, 0.34);
+  background-color: rgba(255, 255, 255, 0.055);
+  border-color: rgba(255, 255, 255, 0.16);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.54),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.08),
-    inset 0 0 32px rgba(var(--tint-rgb), 0.12),
-    0 24px 48px -16px rgba(0, 0, 0, 0.7),
-    0 0 28px -8px rgba(var(--tint-rgb), 0.32);
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.15),
+    0 12px 36px rgba(0, 0, 0, 0.42);
 }
 
 :global(.dark) .cardSelected,
 :global(.dark) .cardTiltWrapInteractive:focus-visible .card {
-  border-color: rgba(var(--tint-rgb), 0.7);
+  background-color: rgba(255, 255, 255, 0.055);
+  border-color: rgba(var(--tint-rgb), 0.38);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.52),
-    0 20px 42px -14px rgba(0, 0, 0, 0.7),
-    0 0 30px -6px rgba(var(--tint-rgb), 0.38);
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.15),
+    0 8px 32px rgba(0, 0, 0, 0.38);
 }
 
+/* Subtle 2px semantic top-edge accent gradient fading cleanly at the corners */
 :global(.dark) .card::before {
-  background: radial-gradient(
-    220px circle at var(--mx) var(--my),
-    rgba(var(--tint-rgb), 0.3),
-    transparent 68%
-  );
-}
-
-:global(.dark) .card::after {
+  display: block;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: auto;
+  height: 2px;
+  opacity: 0.92;
   background: linear-gradient(
     90deg,
-    transparent 32%,
-    rgba(255, 255, 255, 0.1) 50%,
-    transparent 68%
+    transparent 0%,
+    rgba(var(--tint-rgb), 0.28) 16%,
+    var(--tint-hex) 50%,
+    rgba(var(--tint-rgb), 0.28) 84%,
+    transparent 100%
   );
+  transition: opacity 0.25s ease;
+}
+
+:global(.dark) .cardTiltWrap:hover .card::before {
+  opacity: 1;
+}
+
+/* Disable slanted bright sheen in Dark Mode for crisp architectural glass */
+:global(.dark) .card::after {
+  display: none;
 }
 
 :global(.dark) .title {
-  color: rgba(241, 245, 249, 0.88);
+  color: #a1a1aa;
 }
 
 :global(.dark) .iconBox {
-  background: rgba(var(--tint-rgb), 0.2);
-  border: 1px solid rgba(var(--tint-rgb), 0.45);
-  box-shadow:
-    0 0 18px rgba(var(--tint-rgb), 0.34),
-    inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(var(--tint-rgb), 0.2);
+  color: var(--tint-hex);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
 }
 
 :global(.dark) .cardTiltWrap:hover .iconBox {
-  box-shadow:
-    0 0 24px rgba(var(--tint-rgb), 0.48),
-    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.075);
+  border-color: rgba(var(--tint-rgb), 0.34);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.12);
 }
 
-:global(.dark) .number {
-  color: #f8fafc;
-  text-shadow: 0 0 24px rgba(var(--tint-rgb), 0.48);
-}
-
-:global(.dark) .numberCode {
-  color: #f8fafc;
-}
-
+:global(.dark) .number,
+:global(.dark) .numberCode,
 :global(.dark) .numberTinted {
-  color: var(--tint-hex);
+  color: #f4f4f5;
+  text-shadow: none;
 }
 
-:global(.dark) .unit {
-  color: rgba(203, 213, 225, 0.78);
-}
-
+:global(.dark) .unit,
 :global(.dark) .unitMono {
-  color: rgba(203, 213, 225, 0.76);
+  color: #a1a1aa;
 }
 
 :global(.dark) .noteRow {
   font-weight: 500;
-  color: var(--tint-hex);
+  color: var(--note-color);
 }
 
 :global(.dark) .noteCalmGray {
-  color: #94a3b8;
+  color: #a1a1aa;
 }
 
 :global(.dark) .noteDot {
-  box-shadow: 0 0 10px rgba(var(--tint-rgb), 0.85);
+  box-shadow: none;
 }
 
 :global(.dark) .noteDotCalmGray {
-  background-color: #94a3b8;
-  box-shadow: 0 0 8px rgba(148, 163, 184, 0.55);
+  background-color: #a1a1aa;
+  box-shadow: none;
 }
 
+/* Reports / Primary: Warm Amber #F59E0B */
 :global(.dark) .tintBlue {
-  --tint-rgb: 59, 107, 255;
-  --tint-hex: #699bff;
-  --note-color: #699bff;
+  --tint-rgb: 245, 158, 11;
+  --tint-hex: #f59e0b;
+  --note-color: #f59e0b;
 }
 
+/* Urgent Issues: Muted Coral Red #F87171 */
 :global(.dark) .tintRed {
-  --tint-rgb: 255, 77, 109;
-  --tint-hex: #ff6b81;
-  --note-color: #ff6b81;
+  --tint-rgb: 248, 113, 113;
+  --tint-hex: #f87171;
+  --note-color: #f87171;
 }
 
+/* Total Blockers: Muted Amber #FBBF24 */
 :global(.dark) .tintAmber {
-  --tint-rgb: 255, 166, 61;
-  --tint-hex: #ffb454;
-  --note-color: #ffb454;
+  --tint-rgb: 251, 191, 36;
+  --tint-hex: #fbbf24;
+  --note-color: #fbbf24;
 }
 
+/* Overdue Tasks: Muted Rose/Orange #FB923C */
 :global(.dark) .tintPink {
-  --tint-rgb: 255, 79, 139;
-  --tint-hex: #ff77a8;
-  --note-color: #ff77a8;
+  --tint-rgb: 251, 146, 60;
+  --tint-hex: #fb923c;
+  --note-color: #fb923c;
 }
 
+/* Resolution Speed: Muted Emerald #34D399 */
 :global(.dark) .tintTeal {
-  --tint-rgb: 25, 211, 162;
-  --tint-hex: #2ee6b7;
-  --note-color: #2ee6b7;
+  --tint-rgb: 52, 211, 153;
+  --tint-hex: #34d399;
+  --note-color: #34d399;
 }
 
 :global(.dark) .tintEmerald {
-  --tint-rgb: 16, 185, 129;
+  --tint-rgb: 52, 211, 153;
   --tint-hex: #34d399;
   --note-color: #34d399;
 }
 
 :global(.dark) .tintIndigo {
-  --tint-rgb: 129, 140, 248;
-  --tint-hex: #a5b4fc;
-  --note-color: #a5b4fc;
+  --tint-rgb: 161, 161, 170;
+  --tint-hex: #a1a1aa;
+  --note-color: #a1a1aa;
 }
 
 :global(.dark) .tintSlate {
-  --tint-rgb: 148, 163, 184;
-  --tint-hex: #cbd5e1;
-  --note-color: #94a3b8;
+  --tint-rgb: 161, 161, 170;
+  --tint-hex: #a1a1aa;
+  --note-color: #a1a1aa;
 }
 
 @media (min-width: 640px) and (max-width: 1023px) {
@@ -664,3 +690,4 @@
     transition: none;
   }
 }
+

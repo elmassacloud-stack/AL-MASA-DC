@@ -28,7 +28,7 @@ export const StatusBadge: React.FC<Props> = ({ status, showDescription = false, 
       className={`inline-flex items-center gap-1.5 font-medium border rounded-md whitespace-nowrap shadow-xs transition-colors ${meta.badgeClass} ${sizeClasses}`}
       title={meta.description}
     >
-      <span className="font-mono font-bold tracking-wider">{meta.code}</span>
+      <span dir="ltr" className="font-mono font-bold tracking-wider">{meta.code}</span>
       <span className="opacity-80">·</span>
       <span>{meta.labelAr.split('(')[0].trim()}</span>
       {showDescription && meta.description && (

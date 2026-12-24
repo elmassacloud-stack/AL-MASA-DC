@@ -9,6 +9,7 @@ export type AppTabId =
   | 'submittal-tracker'
   | 'my-submissions'
   | 'excel-logs'
+  | 'excel-logs-dashboard'
   | 'project-archive'
   | 'project-reviews'
   | 'dashboard'

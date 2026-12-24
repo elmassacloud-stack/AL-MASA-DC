@@ -1313,7 +1313,7 @@ export const AdminUsersView: React.FC<Props> = ({
                               <span className="font-bold text-slate-800 dark:text-slate-200 block text-xs">
                                 {p.name}
                               </span>
-                              <span className="text-[11px] text-slate-500 font-mono">{p.code}</span>
+                              <span dir="ltr" className="text-[11px] text-slate-500 font-mono inline-block">{p.code}</span>
                             </div>
                           </label>
                         );
