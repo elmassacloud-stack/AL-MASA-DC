@@ -26,6 +26,7 @@ import {
   compareSubmittalCurrentStatus,
   SubmittalSourceType
 } from '../../utils/submittalTracking';
+import { ChartAxisTick, useIsCompactChart } from '../common/ChartAxisTick';
 
 interface Props {
   projects: Project[];
@@ -258,6 +259,7 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
   const [taskChartMode, setTaskChartMode] = useState<'rate' | 'breakdown'>('rate');
   const [submittalChartMode, setSubmittalChartMode] = useState<'byProject' | 'ratio'>('byProject');
   const [statusPieProjectFilter, setStatusPieProjectFilter] = useState<string>('all');
+  const isCompactChart = useIsCompactChart(640);
   const todayStr = getTodayDateStr();
 
   // 0. Daily Task Status Distribution Pie Chart (Completed, In Progress, Overdue)
@@ -812,12 +814,17 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
                 </p>
               </div>
             ) : (
-              <div dir="ltr" className="w-full h-48 sm:h-72 pt-1 sm:pt-2">
+              <div dir="ltr" className="w-full h-56 sm:h-72 pt-1 sm:pt-2">
                 <ResponsiveContainer width="100%" height="100%">
                   {taskChartMode === 'rate' ? (
                     <BarChart
                       data={taskChartData}
-                      margin={{ top: 10, right: 12, left: -12, bottom: 16 }}
+                      margin={{
+                        top: 10,
+                        right: 12,
+                        left: isCompactChart ? -4 : -8,
+                        bottom: (isCompactChart ? taskChartData.length >= 3 : taskChartData.length >= 5) ? 4 : 8
+                      }}
                     >
                       <CartesianGrid
                         strokeDasharray="3 3"
@@ -826,25 +833,40 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
                       />
                       <XAxis
                         dataKey="shortName"
-                        tick={{
-                          fontSize: 11,
-                          fill: 'var(--chart-tick)',
-                          fontFamily: "'Inter', 'Alexandria', sans-serif"
-                        }}
+                        tick={
+                          <ChartAxisTick
+                            angled={
+                              isCompactChart
+                                ? taskChartData.length >= 3
+                                : taskChartData.length >= 5
+                            }
+                            isCompact={isCompactChart}
+                          />
+                        }
                         axisLine={false}
                         tickLine={false}
                         interval={0}
+                        height={
+                          (isCompactChart
+                            ? taskChartData.length >= 3
+                            : taskChartData.length >= 5)
+                            ? isCompactChart
+                              ? 64
+                              : 68
+                            : 30
+                        }
                       />
                       <YAxis
                         domain={[0, 100]}
                         tickFormatter={(v) => `${v}%`}
                         tick={{
-                          fontSize: 11,
+                          fontSize: isCompactChart ? 10 : 11,
                           fill: 'var(--chart-tick)',
                           fontFamily: "'Inter', sans-serif"
                         }}
                         axisLine={false}
                         tickLine={false}
+                        width={isCompactChart ? 40 : 46}
                       />
                       <Tooltip
                         content={<TaskChartTooltip />}
@@ -867,7 +889,12 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
                   ) : (
                     <BarChart
                       data={taskChartData}
-                      margin={{ top: 10, right: 12, left: -12, bottom: 16 }}
+                      margin={{
+                        top: 10,
+                        right: 12,
+                        left: isCompactChart ? -4 : -8,
+                        bottom: (isCompactChart ? taskChartData.length >= 3 : taskChartData.length >= 5) ? 4 : 8
+                      }}
                     >
                       <CartesianGrid
                         strokeDasharray="3 3"
@@ -876,24 +903,39 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
                       />
                       <XAxis
                         dataKey="shortName"
-                        tick={{
-                          fontSize: 11,
-                          fill: 'var(--chart-tick)',
-                          fontFamily: "'Inter', 'Alexandria', sans-serif"
-                        }}
+                        tick={
+                          <ChartAxisTick
+                            angled={
+                              isCompactChart
+                                ? taskChartData.length >= 3
+                                : taskChartData.length >= 5
+                            }
+                            isCompact={isCompactChart}
+                          />
+                        }
                         axisLine={false}
                         tickLine={false}
                         interval={0}
+                        height={
+                          (isCompactChart
+                            ? taskChartData.length >= 3
+                            : taskChartData.length >= 5)
+                            ? isCompactChart
+                              ? 64
+                              : 68
+                            : 30
+                        }
                       />
                       <YAxis
                         allowDecimals={false}
                         tick={{
-                          fontSize: 11,
+                          fontSize: isCompactChart ? 10 : 11,
                           fill: 'var(--chart-tick)',
                           fontFamily: "'Inter', sans-serif"
                         }}
                         axisLine={false}
                         tickLine={false}
+                        width={isCompactChart ? 34 : 42}
                       />
                       <Tooltip
                         content={<TaskChartTooltip />}
@@ -1050,11 +1092,16 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
                 </p>
               </div>
             ) : submittalChartMode === 'byProject' ? (
-              <div dir="ltr" className="w-full h-48 sm:h-72 pt-1 sm:pt-2">
+              <div dir="ltr" className="w-full h-56 sm:h-72 pt-1 sm:pt-2">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart
                     data={submittalChartData}
-                    margin={{ top: 10, right: 12, left: -12, bottom: 16 }}
+                    margin={{
+                      top: 10,
+                      right: 12,
+                      left: isCompactChart ? -4 : -8,
+                      bottom: (isCompactChart ? submittalChartData.length >= 3 : submittalChartData.length >= 5) ? 4 : 8
+                    }}
                     barGap={4}
                   >
                     <CartesianGrid
@@ -1064,24 +1111,39 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
                     />
                     <XAxis
                       dataKey="shortName"
-                      tick={{
-                        fontSize: 11,
-                        fill: 'var(--chart-tick)',
-                        fontFamily: "'Inter', 'Alexandria', sans-serif"
-                      }}
+                      tick={
+                        <ChartAxisTick
+                          angled={
+                            isCompactChart
+                              ? submittalChartData.length >= 3
+                              : submittalChartData.length >= 5
+                          }
+                          isCompact={isCompactChart}
+                        />
+                      }
                       axisLine={false}
                       tickLine={false}
                       interval={0}
+                      height={
+                        (isCompactChart
+                          ? submittalChartData.length >= 3
+                          : submittalChartData.length >= 5)
+                          ? isCompactChart
+                            ? 64
+                            : 68
+                          : 30
+                      }
                     />
                     <YAxis
                       allowDecimals={false}
                       tick={{
-                        fontSize: 11,
+                        fontSize: isCompactChart ? 10 : 11,
                         fill: 'var(--chart-tick)',
                         fontFamily: "'Inter', sans-serif"
                       }}
                       axisLine={false}
                       tickLine={false}
+                      width={isCompactChart ? 34 : 42}
                     />
                     <Tooltip
                       content={<SubmittalChartTooltip />}

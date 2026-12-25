@@ -46,6 +46,7 @@ import {
   ExecutedWork
 } from '../../types';
 import { GlassKpiStage, GlassKpiCard } from '../common/GlassKpiCards';
+import { ChartAxisTick, useIsCompactChart } from '../common/ChartAxisTick';
 import { WORK_DISCIPLINE_CONFIG } from '../../config';
 import { dataService, formatFirestoreError } from '../../services/dataService';
 import {
@@ -80,6 +81,7 @@ export const AdminProjectsView: React.FC<Props> = ({
   onNavigateTab
 }) => {
   const canEdit = currentUser ? canUserEdit(currentUser) : true;
+  const isCompactChart = useIsCompactChart(640);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'completed'>('all');
   const [disciplineFilter, setDisciplineFilter] = useState<string>('all');
@@ -815,10 +817,30 @@ export const AdminProjectsView: React.FC<Props> = ({
                       />
                       <XAxis
                         dataKey="shortName"
-                        tick={{ fontSize: 11, fill: '#64748b', fontWeight: 700 }}
+                        tick={
+                          <ChartAxisTick
+                            angled={
+                              isCompactChart
+                                ? progressChartData.length >= 3
+                                : progressChartData.length >= 5
+                            }
+                            isCompact={isCompactChart}
+                            fill="#64748b"
+                            fontWeight={700}
+                          />
+                        }
                         axisLine={{ stroke: 'rgba(148, 163, 184, 0.35)' }}
                         tickLine={false}
                         interval={0}
+                        height={
+                          (isCompactChart
+                            ? progressChartData.length >= 3
+                            : progressChartData.length >= 5)
+                            ? isCompactChart
+                              ? 64
+                              : 68
+                            : 32
+                        }
                       />
                       <YAxis
                         domain={[0, 100]}
@@ -942,10 +964,30 @@ export const AdminProjectsView: React.FC<Props> = ({
                       />
                       <XAxis
                         dataKey="shortName"
-                        tick={{ fontSize: 11, fill: '#64748b', fontWeight: 700 }}
+                        tick={
+                          <ChartAxisTick
+                            angled={
+                              isCompactChart
+                                ? progressChartData.length >= 3
+                                : progressChartData.length >= 5
+                            }
+                            isCompact={isCompactChart}
+                            fill="#64748b"
+                            fontWeight={700}
+                          />
+                        }
                         axisLine={{ stroke: 'rgba(148, 163, 184, 0.35)' }}
                         tickLine={false}
                         interval={0}
+                        height={
+                          (isCompactChart
+                            ? progressChartData.length >= 3
+                            : progressChartData.length >= 5)
+                            ? isCompactChart
+                              ? 64
+                              : 68
+                            : 32
+                        }
                       />
                       <YAxis
                         allowDecimals={false}

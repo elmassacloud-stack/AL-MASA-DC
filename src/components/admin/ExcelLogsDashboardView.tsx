@@ -49,6 +49,7 @@ import {
   triggerPdfDownload
 } from '../../utils/pdfReportExporter';
 import { GlassKpiStage, GlassKpiCard } from '../common/GlassKpiCards';
+import { ChartAxisTick, useIsCompactChart } from '../common/ChartAxisTick';
 
 interface ExcelLogsDashboardViewProps {
   currentUser: UserProfile;
@@ -97,6 +98,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
   projects,
   onOpenProjectExcelLog
 }) => {
+  const isCompactChart = useIsCompactChart(640);
   const accessibleProjects = useMemo(
     () =>
       getAccessibleProjects(currentUser, projects).sort((a, b) => {
@@ -938,11 +940,11 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                 </div>
               </div>
 
-              <div className="w-full h-72 sm:h-80" dir="ltr">
+              <div className="w-full h-64 sm:h-80" dir="ltr">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart
                     data={chartData}
-                    margin={{ top: 8, right: 12, left: 0, bottom: 20 }}
+                    margin={{ top: 8, right: 12, left: 0, bottom: 8 }}
                     barSize={chartData.length > 6 ? 26 : 38}
                   >
                     <CartesianGrid
@@ -952,28 +954,32 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                     />
                     <XAxis
                       dataKey="name"
-                      tick={{
-                        fontSize: 11,
-                        fill: 'var(--chart-tick)',
-                        fontWeight: 600,
-                        fontFamily: "'Inter', 'Alexandria', sans-serif"
-                      }}
+                      tick={
+                        <ChartAxisTick
+                          angled={isCompactChart ? chartData.length >= 3 : chartData.length >= 5}
+                          isCompact={isCompactChart}
+                        />
+                      }
                       axisLine={{ stroke: 'var(--chart-grid)' }}
                       tickLine={false}
                       interval={0}
-                      angle={chartData.length > 5 ? -16 : 0}
-                      textAnchor={chartData.length > 5 ? 'end' : 'middle'}
-                      height={chartData.length > 5 ? 56 : 32}
+                      height={
+                        (isCompactChart ? chartData.length >= 3 : chartData.length >= 5)
+                          ? isCompactChart
+                            ? 64
+                            : 68
+                          : 32
+                      }
                     />
                     <YAxis
                       tick={{
-                        fontSize: 11,
+                        fontSize: isCompactChart ? 10 : 11,
                         fill: 'var(--chart-tick)',
                         fontFamily: "'Inter', sans-serif"
                       }}
                       axisLine={false}
                       tickLine={false}
-                      width={46}
+                      width={isCompactChart ? 40 : 46}
                     />
                     <Tooltip
                       cursor={{ fill: 'var(--chart-cursor)' }}
