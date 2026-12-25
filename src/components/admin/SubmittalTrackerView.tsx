@@ -33,6 +33,7 @@ import {
   compareSubmittalCurrentStatus,
   compareSubmittalTimeline
 } from '../../utils/submittalTracking';
+import { matchesSmartSearch, prepareSmartSearchQuery } from '../../utils/smartSearch';
 
 interface Props {
   reports: DailyReport[];
@@ -335,18 +336,19 @@ export const SubmittalTrackerView: React.FC<Props> = ({
 
   // Filtered by project, status, and search query
   const filteredSubmittals = useMemo(() => {
+    const pq = prepareSmartSearchQuery(searchQuery);
     return projectScopedSubmittals.filter((s) => {
       if (filterStatus === 'stalled' && !s.isStalled) return false;
       if (filterStatus !== 'all' && filterStatus !== 'stalled' && s.latestEntry.status !== filterStatus) {
         return false;
       }
-      if (!searchQuery.trim()) return true;
-      const q = searchQuery.toLowerCase();
-      return (
-        s.submittalNumber.toLowerCase().includes(q) ||
-        s.itemDescription.toLowerCase().includes(q) ||
-        s.projectName.toLowerCase().includes(q)
-      );
+      if (!pq.norm) return true;
+      return matchesSmartSearch(pq, [
+        s.submittalNumber,
+        s.itemDescription,
+        s.projectName,
+        s.latestEntry.senderName
+      ]);
     });
   }, [projectScopedSubmittals, searchQuery, filterStatus]);
 

@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useRef } from 'react';
+import { matchesSmartSearch, prepareSmartSearchQuery } from '../../utils/smartSearch';
 import {
   Plus,
   Search,
@@ -417,7 +418,7 @@ export const BoqProgressSection: React.FC<BoqProgressSectionProps> = ({
 
   // Apply filters
   const filteredRows = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const pq = prepareSmartSearchQuery(searchQuery);
     return computedRows.filter((row) => {
       const { item, completionPercent, overrunQuantity, periodChangesCount } = row;
       if (filterProjectId !== 'all' && item.projectId !== filterProjectId) return false;
@@ -432,18 +433,16 @@ export const BoqProgressSection: React.FC<BoqProgressSectionProps> = ({
         return false;
       }
 
-      if (q) {
-        const hay = [
+      if (pq.norm) {
+        const matched = matchesSmartSearch(pq, [
           item.itemName,
           item.projectName,
           item.unit,
-          item.obstacles || '',
-          WORK_DISCIPLINE_CONFIG[item.discipline]?.labelAr || '',
+          item.obstacles,
+          WORK_DISCIPLINE_CONFIG[item.discipline]?.labelAr,
           ...row.periodContributors
-        ]
-          .join(' ')
-          .toLowerCase();
-        if (!hay.includes(q)) return false;
+        ]);
+        if (!matched) return false;
       }
 
       return true;

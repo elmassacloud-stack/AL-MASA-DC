@@ -43,6 +43,7 @@ import { getReportIdentityAudit } from '../../utils/identityAudit';
 import { dataService, formatFirestoreError } from '../../services/dataService';
 import { EditDailyReportModal } from '../site/EditDailyReportModal';
 import { LoadOlderButton } from '../common/LoadOlderButton';
+import { matchesSmartSearch, prepareSmartSearchQuery } from '../../utils/smartSearch';
 import { GlassKpiStage, GlassKpiCard } from '../common/GlassKpiCards';
 import { canUserEdit } from '../../utils/accessControl';
 import { normalizeSubmittalNumberKey } from '../../utils/submittalTracking';
@@ -490,11 +491,10 @@ export const AdminReportsView: React.FC<Props> = ({
   }, [users, reports]);
 
   const filteredEngineerOptions = useMemo(() => {
-    const q = engineerSearch.trim().toLowerCase();
-    if (!q) return engineerOptions;
-    return engineerOptions.filter(
-      (eng) =>
-        eng.name.toLowerCase().includes(q) || eng.email.toLowerCase().includes(q)
+    const pq = prepareSmartSearchQuery(engineerSearch);
+    if (!pq.norm) return engineerOptions;
+    return engineerOptions.filter((eng) =>
+      matchesSmartSearch(pq, [eng.name, eng.email])
     );
   }, [engineerOptions, engineerSearch]);
 
@@ -918,6 +918,8 @@ export const AdminReportsView: React.FC<Props> = ({
         ? [filterToDate, filterFromDate]
         : [filterFromDate, filterToDate];
 
+    const pq = prepareSmartSearchQuery(searchQuery);
+
     return reports.filter((report) => {
       if (filterProjectId !== 'all' && report.projectId !== filterProjectId) return false;
       if (normalizedStart && report.reportDate < normalizedStart) return false;
@@ -944,29 +946,32 @@ export const AdminReportsView: React.FC<Props> = ({
         }
       }
 
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
+      if (pq.norm) {
         const audit = getReportIdentityAudit(report, users);
-        const inProject = report.projectName.toLowerCase().includes(q);
-        const inSender =
-          audit.currentName.toLowerCase().includes(q) ||
-          audit.currentEmail.toLowerCase().includes(q) ||
-          report.senderName.toLowerCase().includes(q) ||
-          report.senderEmail.toLowerCase().includes(q) ||
-          (report.originalSenderName || '').toLowerCase().includes(q) ||
-          (report.originalSenderEmail || '').toLowerCase().includes(q);
-        const inNotes = (report.notes || '').toLowerCase().includes(q);
-        const inSubmitted = report.submittedWorks.some(
-          (s) =>
-            s.itemDescription.toLowerCase().includes(q) ||
-            s.submittalNumber.toLowerCase().includes(q)
-        );
-        const inReceived = report.receivedWorks.some(
-          (r) =>
-            r.itemDescription.toLowerCase().includes(q) ||
-            r.submittalNumber.toLowerCase().includes(q)
-        );
-        if (!inProject && !inSender && !inNotes && !inSubmitted && !inReceived) return false;
+        const fields: Array<string | null | undefined> = [
+          report.projectName,
+          report.reportDate,
+          audit.currentName,
+          audit.currentEmail,
+          report.senderName,
+          report.senderEmail,
+          report.originalSenderName,
+          report.originalSenderEmail,
+          report.notes,
+          report.adminFeedback
+        ];
+        for (const s of report.submittedWorks) {
+          fields.push(s.submittalNumber, s.itemDescription, s.status);
+        }
+        for (const r of report.receivedWorks) {
+          fields.push(r.submittalNumber, r.itemDescription, r.status);
+        }
+        if (report.attachments) {
+          for (const att of report.attachments) {
+            fields.push(att.name);
+          }
+        }
+        if (!matchesSmartSearch(pq, fields)) return false;
       }
 
       return true;

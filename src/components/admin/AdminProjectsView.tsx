@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { matchesSmartSearch, prepareSmartSearchQuery } from '../../utils/smartSearch';
 import {
   Building2,
   Plus,
@@ -353,7 +354,7 @@ export const AdminProjectsView: React.FC<Props> = ({
   };
 
   const filteredProjects = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const pq = prepareSmartSearchQuery(searchQuery);
     return projects
       .filter((p) => {
         const matchesStatus = statusFilter === 'all' || p.status === statusFilter;
@@ -361,13 +362,15 @@ export const AdminProjectsView: React.FC<Props> = ({
           disciplineFilter === 'all' ||
           Boolean(p.scopeDisciplines?.includes(disciplineFilter as WorkDiscipline));
         const matchesQuery =
-          !q ||
-          p.name.toLowerCase().includes(q) ||
-          p.code.toLowerCase().includes(q) ||
-          (p.location || '').toLowerCase().includes(q) ||
-          (p.clientName || '').toLowerCase().includes(q) ||
-          (p.workScope || '').toLowerCase().includes(q) ||
-          (p.description || '').toLowerCase().includes(q);
+          !pq.norm ||
+          matchesSmartSearch(pq, [
+            p.name,
+            p.code,
+            p.location,
+            p.clientName,
+            p.workScope,
+            p.description
+          ]);
         return matchesStatus && matchesDiscipline && matchesQuery;
       })
       .sort((a, b) => {

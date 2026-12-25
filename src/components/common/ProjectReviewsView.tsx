@@ -1,4 +1,5 @@
 import React, { useMemo, useState, useRef, useEffect } from 'react';
+import { matchesSmartSearch, prepareSmartSearchQuery } from '../../utils/smartSearch';
 import {
   CheckCircle2,
   Clock,
@@ -475,16 +476,12 @@ export const ProjectReviewsView: React.FC<ProjectReviewsViewProps> = ({
   }, [accessibleProjects, reviewItems, todayIso]);
 
   const filteredSwitchProjects = useMemo(() => {
-    const q = projectSearch.trim().toLowerCase();
+    const pq = prepareSmartSearchQuery(projectSearch);
     return accessibleProjects.filter((p) => {
       if (projectTypeFilter === 'app' && p.isReviewOnly) return false;
       if (projectTypeFilter === 'review_only' && !p.isReviewOnly) return false;
-      if (!q) return true;
-      return (
-        p.name.toLowerCase().includes(q) ||
-        (p.code || '').toLowerCase().includes(q) ||
-        (p.clientName || '').toLowerCase().includes(q)
-      );
+      if (!pq.norm) return true;
+      return matchesSmartSearch(pq, [p.name, p.code, p.clientName]);
     });
   }, [accessibleProjects, projectSearch, projectTypeFilter]);
 
@@ -873,7 +870,7 @@ export const ProjectReviewsView: React.FC<ProjectReviewsViewProps> = ({
 
   // Filtered rows
   const filteredRows = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const pq = prepareSmartSearchQuery(searchQuery);
     return mergedRows.filter((row) => {
       if (categoryFilter !== 'all' && row.category !== categoryFilter) return false;
       if (statusFilter === 'overdue') {
@@ -883,8 +880,8 @@ export const ProjectReviewsView: React.FC<ProjectReviewsViewProps> = ({
       }
       if (attachmentFilter === 'with' && !row.reportAttachment) return false;
       if (attachmentFilter === 'without' && row.reportAttachment) return false;
-      if (q) {
-        const hay = [
+      if (pq.norm) {
+        const matched = matchesSmartSearch(pq, [
           row.category,
           row.itemName,
           row.currentStatus,
@@ -892,11 +889,9 @@ export const ProjectReviewsView: React.FC<ProjectReviewsViewProps> = ({
           row.startDate,
           row.endDate,
           EXECUTION_STATUS_LABELS[row.executionStatus],
-          row.reportAttachment?.name || ''
-        ]
-          .join(' ')
-          .toLowerCase();
-        if (!hay.includes(q)) return false;
+          row.reportAttachment?.name
+        ]);
+        if (!matched) return false;
       }
       return true;
     });

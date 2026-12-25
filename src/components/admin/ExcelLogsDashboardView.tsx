@@ -60,6 +60,7 @@ import {
   ExcelLogActiveItemChips,
   ExcelLogItemFilterPopover
 } from './ExcelLogItemFilter';
+import { matchesSmartSearch, prepareSmartSearchQuery } from '../../utils/smartSearch';
 
 interface ExcelLogsDashboardViewProps {
   currentUser: UserProfile;
@@ -350,7 +351,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
 
   // Filtered & sorted rows for the Projects Comparison Table
   const displayedProjectRows = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const pq = prepareSmartSearchQuery(searchQuery);
     const filtered = includedProjectRows.filter((row) => {
       if (hasActiveItemFilter) {
         if (projectFilter === 'missing') {
@@ -368,12 +369,12 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
       ) {
         return false;
       }
-      if (!q) return true;
-      return (
-        row.project.name.toLowerCase().includes(q) ||
-        (row.project.code || '').toLowerCase().includes(q) ||
-        (row.latestLog?.fileName || '').toLowerCase().includes(q)
-      );
+      if (!pq.norm) return true;
+      return matchesSmartSearch(pq, [
+        row.project.name,
+        row.project.code,
+        row.latestLog?.fileName
+      ]);
     });
 
     const sorted = [...filtered].sort((a, b) => {

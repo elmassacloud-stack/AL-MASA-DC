@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
+import { matchesSmartSearch, prepareSmartSearchQuery } from '../../utils/smartSearch';
 import {
   FileSpreadsheet,
   Upload,
@@ -1191,13 +1192,9 @@ export const AdminExcelLogsView: React.FC<Props> = ({
 
   // Visible projects in tab bar (filtered by optional quick search when many projects exist)
   const visibleProjectTabs = useMemo(() => {
-    const q = projectTabSearch.trim().toLowerCase();
-    if (!q) return sortedProjects;
-    return sortedProjects.filter(
-      (p) =>
-        p.name.toLowerCase().includes(q) ||
-        p.code.toLowerCase().includes(q)
-    );
+    const pq = prepareSmartSearchQuery(projectTabSearch);
+    if (!pq.norm) return sortedProjects;
+    return sortedProjects.filter((p) => matchesSmartSearch(pq, [p.name, p.code]));
   }, [sortedProjects, projectTabSearch]);
 
   // Files count map per project (combines loaded workbooks + cloud-saved Firestore logs)
@@ -2369,13 +2366,22 @@ export const AdminExcelLogsView: React.FC<Props> = ({
       revisionViewMode === 'latest'
         ? activeSheetSerialSummary?.latestRows || activeSheetAnalytics.latestRows
         : activeSheetAnalytics.allRows;
-    const q = tableSearch.trim().toLowerCase();
+    const pq = prepareSmartSearchQuery(tableSearch);
     return sourceRows.filter((row) => {
       if (filterStatus !== 'all' && row.statusCode !== filterStatus) return false;
       if (filterDiscipline !== 'all' && row.discipline !== filterDiscipline) return false;
-      if (q) {
-        const rawText = Object.values(row.rawCells).join(' ').toLowerCase();
-        if (!rawText.includes(q)) return false;
+      if (pq.norm) {
+        const matched = matchesSmartSearch(pq, [
+          row.submittalNumber,
+          row.lastCode,
+          row.description,
+          row.discipline,
+          row.location,
+          row.statusRaw,
+          row.remarks,
+          ...Object.values(row.rawCells)
+        ]);
+        if (!matched) return false;
       }
       return true;
     });
@@ -2568,7 +2574,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
       };
     }
 
-    const q = overviewTableSearch.trim().toLowerCase();
+    const pq = prepareSmartSearchQuery(overviewTableSearch);
     const sheetsOut: Array<{ sheet: SheetAnalytics; matchedCount: number }> = [];
     const matchedRowsOut: Array<{
       sheetIndex: number;
@@ -2583,10 +2589,8 @@ export const AdminExcelLogsView: React.FC<Props> = ({
       }
 
       const sheetHeaderMatchesSearch =
-        Boolean(q) &&
-        (s.sheetName.toLowerCase().includes(q) ||
-          (s.lastCode && s.lastCode.toLowerCase().includes(q)) ||
-          (s.nextSuggestedCode && s.nextSuggestedCode.toLowerCase().includes(q)));
+        Boolean(pq.norm) &&
+        matchesSmartSearch(pq, [s.sheetName, s.lastCode, s.nextSuggestedCode]);
 
       const matched = s.latestRows.filter((row) => {
         if (overviewFilterStatus !== 'all' && row.statusCode !== overviewFilterStatus) {
@@ -2595,21 +2599,18 @@ export const AdminExcelLogsView: React.FC<Props> = ({
         if (overviewFilterDiscipline !== 'all' && row.discipline !== overviewFilterDiscipline) {
           return false;
         }
-        if (q && !sheetHeaderMatchesSearch) {
-          const inCore =
-            row.submittalNumber.toLowerCase().includes(q) ||
-            row.lastCode.toLowerCase().includes(q) ||
-            row.description.toLowerCase().includes(q) ||
-            row.discipline.toLowerCase().includes(q) ||
-            row.location.toLowerCase().includes(q) ||
-            row.statusRaw.toLowerCase().includes(q) ||
-            row.remarks.toLowerCase().includes(q);
-          if (!inCore) {
-            const inRaw = Object.values(row.rawCells).some((v) =>
-              v.toLowerCase().includes(q)
-            );
-            if (!inRaw) return false;
-          }
+        if (pq.norm && !sheetHeaderMatchesSearch) {
+          const isMatch = matchesSmartSearch(pq, [
+            row.submittalNumber,
+            row.lastCode,
+            row.description,
+            row.discipline,
+            row.location,
+            row.statusRaw,
+            row.remarks,
+            ...Object.values(row.rawCells)
+          ]);
+          if (!isMatch) return false;
         }
         return true;
       });

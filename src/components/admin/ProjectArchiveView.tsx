@@ -43,6 +43,7 @@ import {
 } from '../../utils/accessControl';
 import { formatFileSize } from '../../utils/pdfUtils';
 import { UploadProgressCard } from '../common/UploadProgressCard';
+import { matchesSmartSearch, prepareSmartSearchQuery } from '../../utils/smartSearch';
 import { ProjectArchiveSmartLogTable } from './ProjectArchiveSmartLogTable';
 import { ArchiveFilePreviewModal } from './ArchiveFilePreviewModal';
 import {
@@ -628,8 +629,8 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
 
   // Filtered files for the table
   const filteredFiles = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const hasGlobalSearch = q.length > 0 || typeFilter !== 'ALL' || disciplineFilter !== 'ALL';
+    const pq = prepareSmartSearchQuery(searchQuery);
+    const hasGlobalSearch = pq.norm.length > 0 || typeFilter !== 'ALL' || disciplineFilter !== 'ALL';
 
     return enrichedFiles
       .filter(({ file, parsed }) => {
@@ -656,19 +657,17 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
         }
 
         // Search query (serial, filename, discipline, rev, type, folder path)
-        if (q) {
-          const haystack = [
+        if (pq.norm) {
+          const matched = matchesSmartSearch(pq, [
             file.fileName,
             file.folderPath,
-            parsed.type || '',
-            parsed.discipline || '',
-            parsed.serial || '',
+            parsed.type,
+            parsed.discipline,
+            parsed.serial,
             parsed.rev ? `rev ${parsed.rev} rev${parsed.rev} r${parsed.rev} ${parsed.rev}` : ''
-          ]
-            .join(' ')
-            .toLowerCase();
+          ]);
 
-          if (!haystack.includes(q)) return false;
+          if (!matched) return false;
         }
 
         return true;

@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { matchesSmartSearch, prepareSmartSearchQuery } from '../../utils/smartSearch';
 import {
   Hammer,
   Plus,
@@ -241,7 +242,7 @@ export const ExecutedWorksView: React.FC<Props> = ({
   }, [users, scopedWorks]);
 
   const filteredWorks = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const pq = prepareSmartSearchQuery(searchQuery);
     const rawFrom = filterDateFrom.trim();
     const rawTo = filterDateTo.trim();
     const rangeFrom = rawFrom && rawTo && rawFrom > rawTo ? rawTo : rawFrom;
@@ -255,20 +256,18 @@ export const ExecutedWorksView: React.FC<Props> = ({
       if (filterReviewStatus !== 'all' && w.reviewStatus !== filterReviewStatus) return false;
       if (rangeFrom && w.workDate < rangeFrom) return false;
       if (rangeTo && w.workDate > rangeTo) return false;
-      if (q) {
-        const hay = [
+      if (pq.norm) {
+        const matched = matchesSmartSearch(pq, [
           w.workDescription,
           w.projectName,
-          w.boqItemName || '',
-          w.locationArea || '',
-          w.relatedSubmittalNumber || '',
-          w.notes || '',
+          w.boqItemName,
+          w.locationArea,
+          w.relatedSubmittalNumber,
+          w.notes,
           w.authorName,
           ...(w.attachments || []).map((a) => a.name)
-        ]
-          .join(' ')
-          .toLowerCase();
-        if (!hay.includes(q)) return false;
+        ]);
+        if (!matched) return false;
       }
       return true;
     });

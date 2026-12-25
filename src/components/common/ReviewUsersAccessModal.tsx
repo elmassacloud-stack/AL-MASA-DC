@@ -16,6 +16,7 @@ import {
 import { AppTabId, UserProfile } from '../../types';
 import { dataService, formatFirestoreError } from '../../services/dataService';
 import { canAccessTab, getTabOptionsForRole } from '../../utils/accessControl';
+import { matchesSmartSearch, prepareSmartSearchQuery } from '../../utils/smartSearch';
 
 export interface ReviewAccessProjectSummary {
   id: string;
@@ -131,31 +132,31 @@ export const ReviewUsersAccessModal: React.FC<ReviewUsersAccessModalProps> = ({
     return changed;
   }, [siteUsers, drafts]);
 
+  const preparedUserQuery = useMemo(
+    () => prepareSmartSearchQuery(userSearch),
+    [userSearch]
+  );
+
   const filteredSiteUsers = useMemo(() => {
-    const q = userSearch.trim().toLowerCase();
     return siteUsers.filter((u) => {
       const d = drafts[u.id] || buildInitialDraft(u);
       const hasAnyAccess =
         d.tabEnabled && (d.reviewAllProjects || d.reviewAssignedProjects.length > 0);
       if (userFilter === 'assigned' && !hasAnyAccess) return false;
       if (userFilter === 'unassigned' && hasAnyAccess) return false;
-      if (!q) return true;
-      return (
-        (u.displayName || '').toLowerCase().includes(q) ||
-        (u.email || '').toLowerCase().includes(q) ||
-        (u.jobTitle || '').toLowerCase().includes(q)
-      );
+      if (!preparedUserQuery.norm) return true;
+      return matchesSmartSearch(preparedUserQuery, [
+        u.displayName,
+        u.email,
+        u.jobTitle
+      ]);
     });
-  }, [siteUsers, drafts, userSearch, userFilter]);
+  }, [siteUsers, drafts, preparedUserQuery, userFilter]);
 
   const filteredProjects = useMemo(() => {
-    const q = projectSearch.trim().toLowerCase();
-    if (!q) return projects;
-    return projects.filter(
-      (p) =>
-        p.name.toLowerCase().includes(q) ||
-        (p.code || '').toLowerCase().includes(q)
-    );
+    const pq = prepareSmartSearchQuery(projectSearch);
+    if (!pq.norm) return projects;
+    return projects.filter((p) => matchesSmartSearch(pq, [p.name, p.code]));
   }, [projects, projectSearch]);
 
   if (!isOpen) return null;
@@ -834,13 +835,12 @@ export const ReviewUsersAccessModal: React.FC<ReviewUsersAccessModalProps> = ({
                   <div className="flex-1 overflow-y-auto p-4 space-y-2">
                     {siteUsers
                       .filter((u) => {
-                        const q = userSearch.trim().toLowerCase();
-                        if (!q) return true;
-                        return (
-                          (u.displayName || '').toLowerCase().includes(q) ||
-                          (u.email || '').toLowerCase().includes(q) ||
-                          (u.jobTitle || '').toLowerCase().includes(q)
-                        );
+                        if (!preparedUserQuery.norm) return true;
+                        return matchesSmartSearch(preparedUserQuery, [
+                          u.displayName,
+                          u.email,
+                          u.jobTitle
+                        ]);
                       })
                       .map((u) => {
                         const d = drafts[u.id] || buildInitialDraft(u);

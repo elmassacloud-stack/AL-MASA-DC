@@ -50,6 +50,7 @@ import {
 import { formatFileSize } from '../../utils/pdfUtils';
 import { UploadProgressCard } from '../common/UploadProgressCard';
 import { GlassKpiCard, GlassKpiStage } from '../common/GlassKpiCards';
+import { matchesSmartSearch, prepareSmartSearchQuery } from '../../utils/smartSearch';
 
 interface ExcelLogsUploadCenterViewProps {
   currentUser: UserProfile;
@@ -281,16 +282,16 @@ export const ExcelLogsUploadCenterView: React.FC<ExcelLogsUploadCenterViewProps>
   }, [allManagedEntries, accessibleAppProjects.length]);
 
   const filteredEntries = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const pq = prepareSmartSearchQuery(searchQuery);
     return allManagedEntries.filter((entry) => {
       if (scopeFilter === 'standalone' && !entry.isStandalone) return false;
       if (scopeFilter === 'app' && entry.isStandalone) return false;
-      if (!q) return true;
-      return (
-        entry.projectName.toLowerCase().includes(q) ||
-        entry.projectCode.toLowerCase().includes(q) ||
-        (entry.latestLog?.fileName || '').toLowerCase().includes(q)
-      );
+      if (!pq.norm) return true;
+      return matchesSmartSearch(pq, [
+        entry.projectName,
+        entry.projectCode,
+        entry.latestLog?.fileName
+      ]);
     });
   }, [allManagedEntries, scopeFilter, searchQuery]);
 

@@ -29,6 +29,7 @@ import {
 } from '../../types';
 import { getTodayDateStr } from '../../seedData';
 import { GlassKpiStage, GlassKpiCard } from '../common/GlassKpiCards';
+import { matchesSmartSearch, prepareSmartSearchQuery } from '../../utils/smartSearch';
 
 interface Props {
   activityLogs: ActivityLogEntry[];
@@ -225,7 +226,7 @@ export const AdminActivityLogView: React.FC<Props> = ({
 
   // Filtered entries
   const filteredLogs = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const pq = prepareSmartSearchQuery(searchQuery);
     const nowMs = Date.now();
     const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
     const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
@@ -249,19 +250,17 @@ export const AdminActivityLogView: React.FC<Props> = ({
         if (dateRange === 'custom' && customDate && logDay !== customDate) return false;
       }
 
-      if (q) {
-        const haystack = [
+      if (pq.norm) {
+        const matched = matchesSmartSearch(pq, [
           log.entityTitle,
           log.projectName,
           log.actorName,
-          log.actorEmail || '',
+          log.actorEmail,
           log.summary,
-          log.details || '',
-          ACTION_META[log.action]?.label || ''
-        ]
-          .join(' ')
-          .toLowerCase();
-        if (!haystack.includes(q)) return false;
+          log.details,
+          ACTION_META[log.action]?.label
+        ]);
+        if (!matched) return false;
       }
 
       return true;

@@ -15,6 +15,7 @@ import {
   LogItemFilterCounts,
   LogItemFilterGroup
 } from '../../utils/excelLogAnalytics';
+import { matchesSmartSearch, prepareSmartSearchQuery } from '../../utils/smartSearch';
 
 interface IndeterminateCheckboxProps {
   checked: boolean;
@@ -93,10 +94,13 @@ export const ExcelLogItemFilterPopover: React.FC<ExcelLogItemFilterPopoverProps>
     };
   }, [isOpen]);
 
-  const normalizedQuery = searchQuery.trim().toLowerCase().replace(/[\s_-]+/g, '');
+  const preparedQuery = useMemo(
+    () => prepareSmartSearchQuery(searchQuery),
+    [searchQuery]
+  );
 
   const filteredTree = useMemo(() => {
-    if (!normalizedQuery) {
+    if (!preparedQuery.norm) {
       return LOG_ITEM_FILTER_TREE.map((group) => ({
         group,
         matchingChildren: group.children,
@@ -111,19 +115,19 @@ export const ExcelLogItemFilterPopover: React.FC<ExcelLogItemFilterPopoverProps>
     }> = [];
 
     for (const group of LOG_ITEM_FILTER_TREE) {
-      const parentHaystack = [group.code, group.englishName, group.arabicName]
-        .join(' ')
-        .toLowerCase()
-        .replace(/[\s_-]+/g, '');
-      const parentMatches = parentHaystack.includes(normalizedQuery);
+      const parentMatches = matchesSmartSearch(preparedQuery, [
+        group.code,
+        group.englishName,
+        group.arabicName
+      ]);
 
-      const matchingChildren = group.children.filter((child) => {
-        const childHaystack = [child.id, child.label, ...child.searchAliases]
-          .join(' ')
-          .toLowerCase()
-          .replace(/[\s_-]+/g, '');
-        return childHaystack.includes(normalizedQuery);
-      });
+      const matchingChildren = group.children.filter((child) =>
+        matchesSmartSearch(preparedQuery, [
+          child.id,
+          child.label,
+          ...child.searchAliases
+        ])
+      );
 
       if (parentMatches) {
         result.push({
@@ -141,7 +145,7 @@ export const ExcelLogItemFilterPopover: React.FC<ExcelLogItemFilterPopoverProps>
     }
 
     return result;
-  }, [normalizedQuery]);
+  }, [preparedQuery]);
 
   const toggleExpandParent = (parentId: string) => {
     setExpandedParents((prev) => {

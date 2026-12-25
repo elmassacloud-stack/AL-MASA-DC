@@ -42,6 +42,7 @@ import {
 } from '../../utils/pdfUtils';
 import { GlassKpiStage, GlassKpiCard } from './GlassKpiCards';
 import { UploadProgressCard } from './UploadProgressCard';
+import { matchesSmartSearch, prepareSmartSearchQuery } from '../../utils/smartSearch';
 
 interface MyExpensesViewProps {
   currentUser: UserProfile;
@@ -168,7 +169,7 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
 
   // Filtered expenses
   const filteredExpenses = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const pq = prepareSmartSearchQuery(searchQuery);
     return visibleBaseExpenses.filter((exp) => {
       const status = getExpenseStatus(exp);
       if (isAdmin && selectedUserId === 'mine' && exp.userId !== currentUser.id) {
@@ -180,9 +181,14 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
       if (dateFrom && exp.expenseDate < dateFrom) return false;
       if (dateTo && exp.expenseDate > dateTo) return false;
       if (statusFilter !== 'all' && status !== statusFilter) return false;
-      if (q) {
-        const haystack = `${exp.description} ${exp.userName} ${exp.expenseDate} ${exp.reviewNote || ''}`.toLowerCase();
-        if (!haystack.includes(q)) return false;
+      if (pq.norm) {
+        const matched = matchesSmartSearch(pq, [
+          exp.description,
+          exp.userName,
+          exp.expenseDate,
+          exp.reviewNote
+        ]);
+        if (!matched) return false;
       }
       return true;
     });

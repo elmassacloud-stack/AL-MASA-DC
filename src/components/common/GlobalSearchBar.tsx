@@ -42,6 +42,13 @@ import {
   syncExcelLogSearchIndexes
 } from '../../utils/excelLogSearchIndex';
 import { dataService } from '../../services/dataService';
+import {
+  buildSmartSearchTarget,
+  PrecomputedSmartTarget,
+  prepareSmartSearchQuery,
+  scorePrecomputedSmartTarget,
+  scoreSmartSearch
+} from '../../utils/smartSearch';
 
 export type GlobalSearchScope = 'all' | 'excel-logs' | 'daily-reports';
 
@@ -109,90 +116,13 @@ interface PreparedLogRowEntry {
   row: IndexedExcelLogRow;
   projectName: string;
   isStandalone: boolean;
-  normPrimary: string[];
-  normSecondary: string[];
-  fastHaystack: string;
-  compactHaystack: string;
+  target: PrecomputedSmartTarget;
 }
 
 const MAX_PER_GROUP = 7;
 const MAX_SCORED_LOG_ROWS_CANDIDATES = 400;
 const RECENT_SEARCHES_KEY = 'almasa_global_search_recent_v1';
 const MAX_RECENT_SEARCHES = 6;
-
-const ARABIC_DIACRITICS_RE = /[\u064B-\u065F\u0670\u0640]/g;
-const INVISIBLE_CHARS_RE = /[\u200B-\u200F\u202A-\u202E\uFEFF]/g;
-const ARABIC_INDIC_DIGITS = '٠١٢٣٤٥٦٧٨٩';
-const CODE_SEPARATORS_RE = /[\s_\-./\\]+/g;
-
-function normalizeSearchText(value?: string | null): string {
-  if (!value) return '';
-  let out = String(value)
-    .replace(INVISIBLE_CHARS_RE, '')
-    .replace(ARABIC_DIACRITICS_RE, '')
-    .replace(/\u00A0/g, ' ');
-  out = out.replace(/[٠-٩]/g, (d) => String(ARABIC_INDIC_DIGITS.indexOf(d)));
-  out = out
-    .replace(/[أإآٱ]/g, 'ا')
-    .replace(/ة/g, 'ه')
-    .replace(/[ىيیئ]/g, 'ي')
-    .replace(/ؤ/g, 'و')
-    .replace(/ء/g, '')
-    .replace(/ك|ک/g, 'ك')
-    .replace(/[ڤڥ]/g, 'ف')
-    .replace(/پ/g, 'ب')
-    .replace(/گ/g, 'ك')
-    .replace(/[\u2010-\u2015\u2212]/g, '-')
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim();
-  return out;
-}
-
-function stripArabicPrefixesFromWord(word: string): string {
-  if (word.length >= 5 && /^(?:وال|بال|كال|فال)/.test(word)) {
-    return word.slice(3);
-  }
-  if (word.length >= 4 && /^(?:ال|لل)/.test(word)) {
-    return word.slice(2);
-  }
-  return word;
-}
-
-function stripArabicPrefixes(normalized: string): string {
-  if (!normalized) return '';
-  return normalized
-    .split(' ')
-    .map((w) => stripArabicPrefixesFromWord(w))
-    .join(' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function foldArabicDots(normalized: string): string {
-  return normalized
-    .replace(/ث/g, 'ت')
-    .replace(/[خ]/g, 'ح')
-    .replace(/ذ/g, 'د')
-    .replace(/ز/g, 'ر')
-    .replace(/ش/g, 'س')
-    .replace(/ض/g, 'ص')
-    .replace(/ظ/g, 'ط')
-    .replace(/غ/g, 'ع')
-    .replace(/ق/g, 'ف');
-}
-
-const ARABIC_TO_EN_KEY_MAP: Record<string, string> = {
-  ض: 'q', ص: 'w', ث: 'e', ق: 'r', ف: 't', غ: 'y', ع: 'u', ه: 'i', خ: 'o', ح: 'p', ج: '[', د: ']',
-  ش: 'a', س: 's', ي: 'd', ب: 'f', ل: 'g', ا: 'h', أ: 'h', إ: 'y', آ: 'n', ت: 'j', ن: 'k', م: 'l', ك: ';', ط: "'",
-  ئ: 'z', ء: 'x', ؤ: 'c', ر: 'v', ى: 'n', ة: 'm', و: ',', ز: '.', ظ: '/', ذ: '`'
-};
-
-const EN_TO_ARABIC_KEY_MAP: Record<string, string> = {
-  q: 'ض', w: 'ص', e: 'ث', r: 'ق', t: 'ف', y: 'غ', u: 'ع', i: 'ه', o: 'خ', p: 'ح', '[': 'ج', ']': 'د',
-  a: 'ش', s: 'س', d: 'ي', f: 'ب', g: 'ل', h: 'ا', j: 'ت', k: 'ن', l: 'م', ';': 'ك', "'": 'ط',
-  z: 'ئ', x: 'ء', c: 'ؤ', v: 'ر', b: 'لا', n: 'ى', m: 'ة', ',': 'و', '.': 'ز', '/': 'ظ', '`': 'ذ'
-};
 
 const ARABIC_MONTH_KEYWORDS: Record<string, string> = {
   '01': 'يناير jan january',
@@ -208,25 +138,6 @@ const ARABIC_MONTH_KEYWORDS: Record<string, string> = {
   '11': 'نوفمبر nov november',
   '12': 'ديسمبر dec december'
 };
-
-function swapKeyboardLayout(raw: string): string {
-  const input = (raw || '').trim();
-  if (!input) return '';
-  const hasArabic = /[\u0600-\u06FF]/.test(input);
-  const hasLatin = /[a-zA-Z]/.test(input);
-  if (hasArabic && !hasLatin) {
-    const replacedLamAlif = input.replace(/لا/g, 'b');
-    return Array.from(replacedLamAlif)
-      .map((ch) => ARABIC_TO_EN_KEY_MAP[ch] ?? ch)
-      .join('');
-  }
-  if (hasLatin && !hasArabic) {
-    return Array.from(input.toLowerCase())
-      .map((ch) => EN_TO_ARABIC_KEY_MAP[ch] ?? ch)
-      .join('');
-  }
-  return '';
-}
 
 function getLocalIsoDateOffset(offsetDays: number): string {
   const d = new Date();
@@ -375,256 +286,6 @@ function saveRecentSearches(items: string[]): void {
   } catch {
     // ignore storage errors
   }
-}
-
-function compactSearchCode(value?: string | null): string {
-  return normalizeSearchText(value).replace(CODE_SEPARATORS_RE, '');
-}
-
-function scoreFieldList(
-  normQuery: string,
-  compactQuery: string,
-  strippedQuery: string,
-  compactStrippedQuery: string,
-  dotFoldedQuery: string,
-  normFields: string[],
-  allowCompactCode: boolean,
-  isPrimary: boolean
-): number {
-  if (!normQuery || normFields.length === 0) return 0;
-
-  let best = 0;
-  const isArabicQuery = /[\u0600-\u06FF]/.test(normQuery);
-
-  const exactScore = isPrimary ? 1000 : 340;
-  const exactCompactScore = isPrimary ? 950 : 320;
-  const prefixScore = isPrimary ? 800 : 300;
-  const prefixCompactScore = isPrimary ? 760 : 285;
-  const wordStartScore = isPrimary ? 640 : 270;
-  const substrScore = isPrimary ? 580 : 255;
-  const strippedExactScore = isPrimary ? 560 : 240;
-  const strippedPrefixScore = isPrimary ? 520 : 230;
-  const strippedSubstrScore = isPrimary ? 480 : 220;
-  const compactSubstrScore = isPrimary ? 440 : 200;
-  const dotFoldedScore = isPrimary ? 360 : 160;
-
-  const canCompact =
-    compactQuery.length >= 2 && (allowCompactCode || normQuery.includes(' ') || isArabicQuery);
-
-  for (const norm of normFields) {
-    if (norm === normQuery) return exactScore;
-    if (canCompact) {
-      const compactNorm = norm.replace(CODE_SEPARATORS_RE, '');
-      if (compactNorm === compactQuery) {
-        if (exactCompactScore > best) best = exactCompactScore;
-        continue;
-      }
-      if (compactNorm.startsWith(compactQuery) && prefixCompactScore > best) {
-        best = prefixCompactScore;
-      }
-    }
-    if (norm.startsWith(normQuery)) {
-      if (prefixScore > best) best = prefixScore;
-      continue;
-    }
-
-    const idx = norm.indexOf(normQuery);
-    if (idx !== -1) {
-      const prevChar = idx > 0 ? norm[idx - 1] : ' ';
-      const isWordStart = /[\s_\-./\\]/.test(prevChar);
-      const candidate = isWordStart ? wordStartScore : substrScore;
-      if (candidate > best) best = candidate;
-      continue;
-    }
-
-    const strippedNorm = stripArabicPrefixes(norm);
-    if (strippedQuery.length >= 2) {
-      if (strippedNorm === strippedQuery && strippedExactScore > best) {
-        best = strippedExactScore;
-        continue;
-      }
-      if (strippedNorm.startsWith(strippedQuery) && strippedPrefixScore > best) {
-        best = strippedPrefixScore;
-        continue;
-      }
-      if (strippedNorm.includes(strippedQuery) && strippedSubstrScore > best) {
-        best = strippedSubstrScore;
-        continue;
-      }
-    }
-
-    if (canCompact) {
-      const compactNorm = norm.replace(CODE_SEPARATORS_RE, '');
-      if (compactNorm.includes(compactQuery) && compactSubstrScore > best) {
-        best = compactSubstrScore;
-        continue;
-      }
-      const compactStrippedNorm = strippedNorm.replace(CODE_SEPARATORS_RE, '');
-      if (
-        compactStrippedQuery.length >= 2 &&
-        compactStrippedNorm.includes(compactStrippedQuery) &&
-        compactSubstrScore > best
-      ) {
-        best = compactSubstrScore;
-        continue;
-      }
-    }
-
-    if (dotFoldedQuery.length >= 3 && isArabicQuery) {
-      const dotFoldedNorm = foldArabicDots(strippedNorm);
-      if (dotFoldedNorm.includes(dotFoldedQuery) && dotFoldedScore > best) {
-        best = dotFoldedScore;
-      }
-    }
-  }
-
-  return best;
-}
-
-function scoreSingleQuery(
-  normQuery: string,
-  compactQuery: string,
-  normPrimary: string[],
-  normSecondary: string[],
-  allowCompactCode = false
-): number {
-  if (!normQuery) return 0;
-
-  const strippedQuery = stripArabicPrefixes(normQuery);
-  const compactStrippedQuery = strippedQuery.replace(CODE_SEPARATORS_RE, '');
-  const dotFoldedQuery = foldArabicDots(strippedQuery);
-
-  let best = scoreFieldList(
-    normQuery,
-    compactQuery,
-    strippedQuery,
-    compactStrippedQuery,
-    dotFoldedQuery,
-    normPrimary,
-    allowCompactCode,
-    true
-  );
-
-  if (best < 360 && normSecondary.length > 0) {
-    const secScore = scoreFieldList(
-      normQuery,
-      compactQuery,
-      strippedQuery,
-      compactStrippedQuery,
-      dotFoldedQuery,
-      normSecondary,
-      allowCompactCode,
-      false
-    );
-    if (secScore > best) best = secScore;
-  }
-
-  if (best === 0) {
-    const queryTokens = normQuery.split(' ').filter(Boolean);
-    if (queryTokens.length >= 2) {
-      const checkAllTokens = (fields: string[]): boolean => {
-        if (fields.length === 0) return false;
-        const combined = fields.join(' ');
-        const combinedStripped = stripArabicPrefixes(combined);
-        const combinedCompact = combinedStripped.replace(CODE_SEPARATORS_RE, '');
-        const combinedDotFolded = foldArabicDots(combinedStripped);
-
-        return queryTokens.every((token) => {
-          if (combined.includes(token)) return true;
-          const st = stripArabicPrefixesFromWord(token);
-          if (st.length >= 2 && combinedStripped.includes(st)) return true;
-          if (st.length >= 2 && combinedCompact.includes(st.replace(CODE_SEPARATORS_RE, ''))) {
-            return true;
-          }
-          if (st.length >= 3 && /[\u0600-\u06FF]/.test(st)) {
-            if (combinedDotFolded.includes(foldArabicDots(st))) return true;
-          }
-          return false;
-        });
-      };
-
-      if (checkAllTokens(normPrimary)) {
-        best = 250;
-      } else if (checkAllTokens([...normPrimary, ...normSecondary])) {
-        best = 180;
-      }
-    }
-  }
-
-  return best;
-}
-
-function scoreNormalizedFields(
-  normQuery: string,
-  compactQuery: string,
-  normPrimary: string[],
-  normSecondary: string[] = [],
-  allowCompactCode = false,
-  swappedQuery?: { norm: string; compact: string } | null
-): number {
-  if (!normQuery || (normPrimary.length === 0 && normSecondary.length === 0)) return 0;
-
-  const directScore = scoreSingleQuery(
-    normQuery,
-    compactQuery,
-    normPrimary,
-    normSecondary,
-    allowCompactCode
-  );
-  if (directScore > 0) return directScore;
-
-  if (
-    swappedQuery &&
-    swappedQuery.compact.length >= 2 &&
-    swappedQuery.norm !== normQuery
-  ) {
-    const rawSwapped = scoreSingleQuery(
-      swappedQuery.norm,
-      swappedQuery.compact,
-      normPrimary,
-      normSecondary,
-      true
-    );
-    if (rawSwapped > 0) {
-      return Math.max(10, Math.floor(rawSwapped * 0.14));
-    }
-  }
-
-  return 0;
-}
-
-function scoreMatch(
-  normQuery: string,
-  compactQuery: string,
-  primaryFields: Array<string | undefined | null>,
-  secondaryFields: Array<string | undefined | null> = [],
-  allowCompactCode = false,
-  swappedQuery?: { norm: string; compact: string } | null
-): number {
-  if (!normQuery) return 0;
-
-  const normPrimary: string[] = [];
-  for (const raw of primaryFields) {
-    if (!raw) continue;
-    const norm = normalizeSearchText(raw);
-    if (norm) normPrimary.push(norm);
-  }
-
-  const normSecondary: string[] = [];
-  for (const raw of secondaryFields) {
-    if (!raw) continue;
-    const norm = normalizeSearchText(raw);
-    if (norm) normSecondary.push(norm);
-  }
-
-  return scoreNormalizedFields(
-    normQuery,
-    compactQuery,
-    normPrimary,
-    normSecondary,
-    allowCompactCode,
-    swappedQuery
-  );
 }
 
 function getCategoryIcon(category: GlobalSearchCategoryId) {
@@ -783,7 +444,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
     };
   }, []);
 
-  // Pre-normalize indexed Excel log rows once per index update for instant (<5ms) search
+  // Pre-build SmartSearchTargets for indexed Excel log rows once per index update (instant bilingual + phonetic + fuzzy search)
   const preparedLogRows = useMemo<PreparedLogRowEntry[]>(() => {
     if (!canSearchExcelLogs || accessibleLogs.length === 0) return [];
     const entries: PreparedLogRowEntry[] = [];
@@ -797,49 +458,29 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
         wb.projectName ||
         'مشروع';
       const standalone = isStandaloneLogProjectId(log.projectId);
-      const normProject = normalizeSearchText(resolvedProjectName);
-      const normFile = normalizeSearchText(log.fileName);
 
       for (const row of wb.rows) {
-        const normPrimary: string[] = [];
-        const pCode = normalizeSearchText(row.code);
-        const pDesc = normalizeSearchText(row.description);
-        if (pCode) normPrimary.push(pCode);
-        if (pDesc) normPrimary.push(pDesc);
-
-        const normSecondary: string[] = [];
-        const sSheet = normalizeSearchText(row.sheetName);
-        const sDisc = normalizeSearchText(row.discipline);
-        const sRev = normalizeSearchText(row.rev ? `rev ${row.rev} ${row.rev}` : '');
-        const sStatus = normalizeSearchText(
-          `${getSubmittalStatusSearchAliases(row.statusCode)} ${row.statusRaw}`
+        const target = buildSmartSearchTarget(
+          [row.code, row.description],
+          [
+            row.sheetName,
+            resolvedProjectName,
+            row.discipline,
+            row.rev ? `rev ${row.rev} ${row.rev}` : '',
+            `${getSubmittalStatusSearchAliases(row.statusCode)} ${row.statusRaw}`,
+            `${row.submissionDate} ${row.replyDate}`,
+            row.location,
+            row.remarks,
+            log.fileName
+          ]
         );
-        const sDates = normalizeSearchText(`${row.submissionDate} ${row.replyDate}`);
-        const sLoc = normalizeSearchText(row.location);
-        const sRemarks = normalizeSearchText(row.remarks);
-
-        if (sSheet) normSecondary.push(sSheet);
-        if (normProject) normSecondary.push(normProject);
-        if (sDisc) normSecondary.push(sDisc);
-        if (sRev) normSecondary.push(sRev);
-        if (sStatus) normSecondary.push(sStatus);
-        if (sDates) normSecondary.push(sDates);
-        if (sLoc) normSecondary.push(sLoc);
-        if (sRemarks) normSecondary.push(sRemarks);
-        if (normFile) normSecondary.push(normFile);
-
-        const fastHaystack = `${normPrimary.join(' ')} ${normSecondary.join(' ')}`;
-        const compactHaystack = fastHaystack.replace(CODE_SEPARATORS_RE, '');
 
         entries.push({
           log,
           row,
           projectName: resolvedProjectName,
           isStandalone: standalone,
-          normPrimary,
-          normSecondary,
-          fastHaystack,
-          compactHaystack
+          target
         });
       }
     }
@@ -866,15 +507,8 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
     };
   }, [accessibleLogs, indexedWorkbooks]);
 
-  const normQuery = useMemo(() => normalizeSearchText(query), [query]);
-  const compactQuery = useMemo(() => compactSearchCode(query), [query]);
-  const swappedQuery = useMemo(() => {
-    const swappedRaw = swapKeyboardLayout(query);
-    if (!swappedRaw) return null;
-    const norm = normalizeSearchText(swappedRaw);
-    const compact = norm.replace(CODE_SEPARATORS_RE, '');
-    return norm ? { norm, compact } : null;
-  }, [query]);
+  const preparedQuery = useMemo(() => prepareSmartSearchQuery(query), [query]);
+  const normQuery = preparedQuery.norm;
 
   const recordRecentSearch = useCallback((term: string) => {
     const cleaned = term.trim();
@@ -917,55 +551,13 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
     const dailyReportsAll: SearchResultItem[] = [];
     const reportAttachmentsAll: SearchResultItem[] = [];
 
-    // 1. Uploaded Excel Log Rows (Deep Row-Level Search across all indexed sheets)
+    // 1. Uploaded Excel Log Rows (Deep Row-Level Bilingual + Phonetic + Fuzzy Search)
     if (canSearchExcelLogs && preparedLogRows.length > 0) {
-      const queryTokens = normQuery.split(' ').filter(Boolean);
-      const isArabicQuery = /[\u0600-\u06FF]/.test(normQuery);
-      const strippedFirst = queryTokens[0] ? stripArabicPrefixesFromWord(queryTokens[0]) : '';
-      const compactSwapped = swappedQuery?.compact || '';
       let scoredCandidates = 0;
 
       for (let i = 0; i < preparedLogRows.length; i++) {
         const entry = preparedLogRows[i];
-
-        // Ultra-fast pre-filter before full fuzzy scoring
-        let passesFastGate = false;
-        if (entry.fastHaystack.includes(normQuery)) {
-          passesFastGate = true;
-        } else if (compactQuery.length >= 2 && entry.compactHaystack.includes(compactQuery)) {
-          passesFastGate = true;
-        } else if (
-          queryTokens.length >= 2 &&
-          queryTokens.every(
-            (tok) =>
-              entry.fastHaystack.includes(tok) ||
-              entry.compactHaystack.includes(tok.replace(CODE_SEPARATORS_RE, '')) ||
-              (isArabicQuery && stripArabicPrefixesFromWord(tok).length >= 2 && entry.fastHaystack.includes(stripArabicPrefixesFromWord(tok)))
-          )
-        ) {
-          passesFastGate = true;
-        } else if (isArabicQuery && strippedFirst.length >= 2 && entry.fastHaystack.includes(strippedFirst)) {
-          passesFastGate = true;
-        } else if (compactSwapped.length >= 2 && entry.compactHaystack.includes(compactSwapped)) {
-          passesFastGate = true;
-        } else if (isArabicQuery && normQuery.length >= 3) {
-          // Allow dot-folded Arabic fallback
-          const folded = foldArabicDots(stripArabicPrefixes(normQuery));
-          if (folded.length >= 3 && foldArabicDots(entry.fastHaystack).includes(folded)) {
-            passesFastGate = true;
-          }
-        }
-
-        if (!passesFastGate) continue;
-
-        const rowScore = scoreNormalizedFields(
-          normQuery,
-          compactQuery,
-          entry.normPrimary,
-          entry.normSecondary,
-          true,
-          swappedQuery
-        );
+        const rowScore = scorePrecomputedSmartTarget(preparedQuery, entry.target, true);
 
         if (rowScore > 0) {
           scoredCandidates += 1;
@@ -1025,13 +617,11 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
         const summary = parseExcelLogAnalysisSummary(log.analysisSummaryJson);
 
         // File / Project log match
-        const fileScore = scoreMatch(
-          normQuery,
-          compactQuery,
+        const fileScore = scoreSmartSearch(
+          preparedQuery,
           [log.fileName, resolvedProjectName, log.sourceLabel],
           [log.uploaderName, summary ? summary.sheetNames.join(' ') : ''],
-          true,
-          swappedQuery
+          true
         );
         if (fileScore > 0) {
           const targetTab: AppTabId | null = canDeepLinkToExcelTab
@@ -1075,13 +665,11 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
         // Individual internal sheet names & lastCode match
         if (summary?.sheets?.length) {
           for (const sheet of summary.sheets) {
-            const sheetScore = scoreMatch(
-              normQuery,
-              compactQuery,
+            const sheetScore = scoreSmartSearch(
+              preparedQuery,
               [sheet.sheetName, sheet.lastCode],
               [resolvedProjectName, log.fileName],
-              true,
-              swappedQuery
+              true
             );
             if (sheetScore > 0) {
               const targetTab: AppTabId | null = canDeepLinkToExcelTab
@@ -1141,13 +729,11 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
         const reportStatusAliases = getReportStatusSearchAliases(r.status);
 
         // Daily Report match
-        const reportScore = scoreMatch(
-          normQuery,
-          compactQuery,
+        const reportScore = scoreSmartSearch(
+          preparedQuery,
           [r.reportDate, r.projectName],
           [reportDateAliases, reportStatusAliases, r.senderName, r.senderEmail, r.notes],
-          false,
-          swappedQuery
+          true
         );
         if (reportScore > 0) {
           dailyReportsAll.push({
@@ -1178,13 +764,11 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
           if (!code && !desc) continue;
           const dedupKey = `${(code || '').toLowerCase()}::${item.rev ?? ''}::${(desc || '').slice(0, 30)}`;
           if (seenSub.has(dedupKey)) continue;
-          const subScore = scoreMatch(
-            normQuery,
-            compactQuery,
+          const subScore = scoreSmartSearch(
+            preparedQuery,
             [code, desc],
             [r.projectName, getSubmittalStatusSearchAliases(item.status), reportDateAliases, r.senderName],
-            true,
-            swappedQuery
+            true
           );
           if (subScore > 0) {
             seenSub.add(dedupKey);
@@ -1212,13 +796,11 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
         // Daily Report Attachments
         for (const att of r.attachments || []) {
           if (!att?.name) continue;
-          const attScore = scoreMatch(
-            normQuery,
-            compactQuery,
+          const attScore = scoreSmartSearch(
+            preparedQuery,
             [att.name],
             [r.projectName, reportDateAliases],
-            true,
-            swappedQuery
+            true
           );
           if (attScore > 0) {
             reportAttachmentsAll.push({
@@ -1279,8 +861,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
     };
   }, [
     normQuery,
-    compactQuery,
-    swappedQuery,
+    preparedQuery,
     canSearchExcelLogs,
     canSearchReports,
     canExcelLogsTab,

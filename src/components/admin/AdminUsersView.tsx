@@ -37,6 +37,7 @@ import {
   getTabLabel
 } from '../../utils/accessControl';
 import { GlassKpiStage, GlassKpiCard } from '../common/GlassKpiCards';
+import { matchesSmartSearch, prepareSmartSearchQuery } from '../../utils/smartSearch';
 
 interface TabPermissionsPickerProps {
   role: UserRole;
@@ -594,14 +595,15 @@ export const AdminUsersView: React.FC<Props> = ({
     setEditingUser({ ...editingUser, reviewAssignedProjects: updated });
   };
 
+  const preparedUserSearch = prepareSmartSearchQuery(searchQuery);
   const filteredUsers = users.filter((u) => {
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.toLowerCase();
-    return (
-      u.displayName.toLowerCase().includes(q) ||
-      u.email.toLowerCase().includes(q) ||
-      (u.jobTitle || '').toLowerCase().includes(q)
-    );
+    if (!preparedUserSearch.norm) return true;
+    return matchesSmartSearch(preparedUserSearch, [
+      u.displayName,
+      u.email,
+      u.jobTitle,
+      u.phone
+    ]);
   });
 
   const activeCount = users.filter((u) => u.status === 'active').length;

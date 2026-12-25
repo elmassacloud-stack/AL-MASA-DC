@@ -43,6 +43,7 @@ import {
   StoredProjectExcelFile
 } from '../../utils/excelLogsStorage';
 import { isExcelFile, isExcelFileName } from '../../utils/pdfUtils';
+import { matchesSmartSearch, prepareSmartSearchQuery } from '../../utils/smartSearch';
 import {
   buildLinkedPdfFileName,
   getRowIncomingExpectation,
@@ -516,7 +517,7 @@ export const ProjectArchiveSmartLogTable: React.FC<ProjectArchiveSmartLogTablePr
 
   // Apply search + status + linkage filters
   const filteredRows = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const pq = prepareSmartSearchQuery(searchQuery);
     return allSmartRows.filter(({ sheetName, row, match, expectation, isMissingIncoming }) => {
       if (statusFilter !== 'ALL') {
         if (statusFilter === 'W') {
@@ -540,8 +541,8 @@ export const ProjectArchiveSmartLogTable: React.FC<ProjectArchiveSmartLogTablePr
         return false;
       }
 
-      if (q) {
-        const haystack = [
+      if (pq.norm) {
+        const matched = matchesSmartSearch(pq, [
           match.code,
           row.baseCode,
           row.description,
@@ -553,11 +554,9 @@ export const ProjectArchiveSmartLogTable: React.FC<ProjectArchiveSmartLogTablePr
           row.replyDate,
           row.rev,
           sheetName,
-          match.inFile?.fileName || ''
-        ]
-          .join(' ')
-          .toLowerCase();
-        if (!haystack.includes(q)) return false;
+          match.inFile?.fileName
+        ]);
+        if (!matched) return false;
       }
 
       return true;

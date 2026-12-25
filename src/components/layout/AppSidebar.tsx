@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { Project, UserProfile, UserRole } from '../../types';
 import { canAccessTab, isArchivePilotProject } from '../../utils/accessControl';
+import { matchesSmartSearch, prepareSmartSearchQuery } from '../../utils/smartSearch';
 
 export type ProjectScopedTabId =
   | 'reports'
@@ -144,12 +145,10 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
   }, [projects]);
 
   const filteredProjects = useMemo(() => {
-    const q = projectSearch.trim().toLowerCase();
-    if (!q) return sortedProjects;
-    return sortedProjects.filter(
-      (p) =>
-        p.name.toLowerCase().includes(q) ||
-        (p.code || '').toLowerCase().includes(q)
+    const pq = prepareSmartSearchQuery(projectSearch);
+    if (!pq.norm) return sortedProjects;
+    return sortedProjects.filter((p) =>
+      matchesSmartSearch(pq, [p.name, p.code, p.clientName])
     );
   }, [sortedProjects, projectSearch]);
 

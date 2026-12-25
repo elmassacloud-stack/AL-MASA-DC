@@ -40,6 +40,7 @@ import {
 } from '../../services/dataService';
 import { isR2UploadAbortedError } from '../../services/r2Storage';
 import { getAccessibleProjects, canAccessProject, canUserEdit } from '../../utils/accessControl';
+import { matchesSmartSearch, prepareSmartSearchQuery } from '../../utils/smartSearch';
 import { GlassKpiStage, GlassKpiCard } from './GlassKpiCards';
 import { UploadProgressCard } from './UploadProgressCard';
 import {
@@ -397,18 +398,19 @@ export const SiteDeliverablesView: React.FC<Props> = ({
   }, [scopedDeliverables, filterProjectId]);
 
   const filteredDeliverables = useMemo(() => {
+    const pq = prepareSmartSearchQuery(searchQuery);
     return projectScopedDeliverables.filter((d) => {
       if (filterSenderId !== 'all' && d.senderId !== filterSenderId) return false;
       if (filterStatus !== 'all' && d.status !== filterStatus) return false;
       if (filterType !== 'all' && d.deliverableType !== filterType) return false;
-      if (searchQuery.trim()) {
-        const q = searchQuery.trim().toLowerCase();
-        const hit =
-          d.title.toLowerCase().includes(q) ||
-          d.fileName.toLowerCase().includes(q) ||
-          d.projectName.toLowerCase().includes(q) ||
-          d.senderName.toLowerCase().includes(q) ||
-          (d.submittalNumber || '').toLowerCase().includes(q);
+      if (pq.norm) {
+        const hit = matchesSmartSearch(pq, [
+          d.title,
+          d.fileName,
+          d.projectName,
+          d.senderName,
+          d.submittalNumber
+        ]);
         if (!hit) return false;
       }
       return true;
