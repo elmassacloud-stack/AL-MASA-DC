@@ -546,18 +546,18 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
   const totalSubmittalsCount = totalApproved + totalRejected + totalUnderReview;
 
   return (
-    <section aria-label="التحليلات والرسوم البيانية للأداء" className="space-y-4">
+    <section aria-label="التحليلات والرسوم البيانية للأداء" className="space-y-2.5 sm:space-y-4">
       {/* Section Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-[#F59E0B]/10 text-blue-600 dark:text-[#F59E0B] flex items-center justify-center border border-blue-200/70 dark:border-[#F59E0B]/30 shrink-0">
-            <BarChart3 className="w-5 h-5" />
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2">
+        <div className="flex items-center gap-2 sm:gap-2.5">
+          <div className="w-6 h-6 sm:w-9 sm:h-9 rounded-md sm:rounded-xl bg-blue-50 dark:bg-[#F59E0B]/10 text-blue-600 dark:text-[#F59E0B] flex items-center justify-center border border-blue-200/70 dark:border-[#F59E0B]/30 shrink-0">
+            <BarChart3 className="w-3.5 h-3.5 sm:w-5 sm:h-5" />
           </div>
-          <div>
-            <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-[#F4F4F5]">
+          <div className="min-w-0">
+            <h3 className="text-xs sm:text-lg font-bold text-slate-900 dark:text-[#F4F4F5] leading-tight">
               تحليلات الأداء والمؤشرات البيانية للمشاريع
             </h3>
-            <p className="text-xs text-slate-600 dark:text-[#A1A1AA] font-medium">
+            <p className="text-[10px] sm:text-xs text-slate-600 dark:text-[#A1A1AA] font-medium line-clamp-1 sm:line-clamp-none">
               مقارنة فورية لمعدلات إنجاز المهام ونسب قبول ورفض التقديمات الهندسية عبر جميع المواقع
             </p>
           </div>
@@ -565,19 +565,19 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
       </div>
 
       {/* Row 1: Task Status Pie Chart (5 cols) + Task Completion Per Project (7 cols) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 sm:gap-5">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 sm:gap-5">
         {/* =====================================================================
             CHART 0 (NEW): Task Status Distribution Pie Chart (Completed / In Progress / Overdue)
             ===================================================================== */}
-        <div className="xl:col-span-5 bg-white dark:bg-[#121212] rounded-2xl p-3.5 sm:p-5 border border-slate-200 dark:border-[#262626] shadow-xs dark:shadow-none flex flex-col justify-between gap-3 sm:gap-4">
-          <div className="space-y-3">
+        <div className="xl:col-span-5 bg-white dark:bg-[#121212] rounded-xl sm:rounded-2xl p-3 sm:p-5 border border-slate-200 dark:border-[#262626] shadow-xs dark:shadow-none flex flex-col justify-between gap-2.5 sm:gap-4">
+          <div className="space-y-2 sm:space-y-3">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <h4 className="font-bold text-sm sm:text-base text-slate-900 dark:text-[#F4F4F5] flex items-center gap-1.5 sm:gap-2">
-                  <PieChartIcon className="w-4 h-4 text-blue-600 dark:text-[#F59E0B] shrink-0" />
+                <h4 className="font-bold text-[13px] sm:text-base text-slate-900 dark:text-[#F4F4F5] flex items-center gap-1.5 sm:gap-2">
+                  <PieChartIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-blue-600 dark:text-[#F59E0B] shrink-0" />
                   <span className="truncate">توزيع المهام حسب الحالة</span>
                 </h4>
-                <div className="flex items-center gap-2 text-[11px] sm:text-xs text-slate-600 dark:text-[#A1A1AA] mt-0.5 sm:mt-1">
+                <div className="flex items-center gap-1.5 sm:gap-2 text-[10.5px] sm:text-xs text-slate-600 dark:text-[#A1A1AA] mt-0.5 sm:mt-1">
                   <span>
                     إجمالي المهام:{' '}
                     <span className="font-mono tabular-nums text-slate-900 dark:text-[#F4F4F5] font-semibold">
@@ -600,7 +600,7 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
                 value={statusPieProjectFilter}
                 onChange={(e) => setStatusPieProjectFilter(e.target.value)}
                 aria-label="تصفية المهام حسب المشروع"
-                className="h-8 px-2 sm:px-2.5 rounded-xl bg-slate-100 dark:bg-[#1A1A1A] border border-slate-200/80 dark:border-[#262626] text-[11px] sm:text-xs font-semibold text-slate-700 dark:text-[#F4F4F5] focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:focus:ring-[#F59E0B]/30 cursor-pointer max-w-[130px] sm:max-w-[165px] shrink-0"
+                className="h-7 sm:h-8 px-2 sm:px-2.5 rounded-lg sm:rounded-xl bg-slate-100 dark:bg-[#1A1A1A] border border-slate-200/80 dark:border-[#262626] text-[10.5px] sm:text-xs font-semibold text-slate-700 dark:text-[#F4F4F5] focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:focus:ring-[#F59E0B]/30 cursor-pointer max-w-[120px] sm:max-w-[165px] shrink-0"
               >
                 <option value="all">جميع المشاريع</option>
                 {projects.map((p) => (
@@ -612,19 +612,19 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
             </div>
 
             {filteredPieTotal === 0 ? (
-              <div className="h-44 sm:h-72 flex flex-col items-center justify-center text-center bg-slate-50/70 dark:bg-[#0F0F0F] rounded-xl border border-dashed border-slate-200 dark:border-[#262626] p-5 sm:p-6">
-                <PieChartIcon className="w-7 h-7 sm:w-8 sm:h-8 text-slate-300 dark:text-[#52525B] mb-2" />
+              <div className="h-36 sm:h-72 flex flex-col items-center justify-center text-center bg-slate-50/70 dark:bg-[#0F0F0F] rounded-xl border border-dashed border-slate-200 dark:border-[#262626] p-4 sm:p-6">
+                <PieChartIcon className="w-6 h-6 sm:w-8 sm:h-8 text-slate-300 dark:text-[#52525B] mb-1.5 sm:mb-2" />
                 <p className="text-xs sm:text-sm font-bold text-slate-600 dark:text-[#F4F4F5]">
                   لا توجد مهام في النطاق المحدد
                 </p>
-                <p className="text-[11px] sm:text-xs text-slate-500 dark:text-[#A1A1AA] mt-1">
+                <p className="text-[10.5px] sm:text-xs text-slate-500 dark:text-[#A1A1AA] mt-0.5 sm:mt-1">
                   سيظهر توزيع الحالات (مكتملة، قيد التنفيذ، متأخرة) تلقائياً عند إضافة مهام.
                 </p>
               </div>
             ) : (
-              <div className="sm:min-h-72 grid grid-cols-12 items-center gap-3 sm:gap-4 pt-0.5 sm:pt-1">
+              <div className="sm:min-h-72 grid grid-cols-12 items-center gap-2.5 sm:gap-4 pt-0.5 sm:pt-1">
                 {/* Donut Pie Chart (Compact side-by-side on mobile, full on sm+) */}
-                <div dir="ltr" className="col-span-5 sm:col-span-6 w-full h-36 sm:h-56 relative">
+                <div dir="ltr" className="col-span-5 sm:col-span-6 w-full h-28 sm:h-56 relative">
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                       <Pie
@@ -657,22 +657,22 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
                     </PieChart>
                   </ResponsiveContainer>
                   <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                    <span className="text-lg sm:text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-[#F4F4F5] leading-none">
+                    <span className="text-base sm:text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-[#F4F4F5] leading-none">
                       {pieCompletionRate}%
                     </span>
-                    <span className="text-[10px] sm:text-[11px] font-semibold text-slate-500 dark:text-[#A1A1AA] mt-0.5">
+                    <span className="text-[9.5px] sm:text-[11px] font-semibold text-slate-500 dark:text-[#A1A1AA] mt-0.5">
                       مكتملة
                     </span>
                   </div>
                 </div>
 
                 {/* Status Breakdown Rows (Sleek compact rows on mobile, boxed cards on sm+) */}
-                <div className="col-span-7 sm:col-span-6 space-y-2 sm:space-y-2.5 text-xs">
+                <div className="col-span-7 sm:col-span-6 space-y-1.5 sm:space-y-2.5 text-[11px] sm:text-xs">
                   {/* Completed */}
-                  <div className="py-1.5 px-2.5 sm:p-3 rounded-xl bg-emerald-50/70 dark:bg-[#161616] border border-emerald-200/70 dark:border-[#262626]">
+                  <div className="py-1 px-2 sm:p-3 rounded-lg sm:rounded-xl bg-emerald-50/70 dark:bg-[#161616] border border-emerald-200/70 dark:border-[#262626]">
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 sm:gap-2 font-bold text-emerald-900 dark:text-[#F4F4F5]">
-                        <span className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full sm:rounded-xs bg-emerald-500 dark:bg-[#34D399] shrink-0" />
+                        <span className="w-1.5 h-1.5 sm:w-2.5 sm:h-2.5 rounded-full sm:rounded-xs bg-emerald-500 dark:bg-[#34D399] shrink-0" />
                         <span>مكتملة</span>
                       </span>
                       <span className="font-mono tabular-nums font-extrabold text-emerald-700 dark:text-[#34D399]">
@@ -685,10 +685,10 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
                   </div>
 
                   {/* In Progress */}
-                  <div className="py-1.5 px-2.5 sm:p-3 rounded-xl bg-blue-50/70 dark:bg-[#161616] border border-blue-200/70 dark:border-[#262626]">
+                  <div className="py-1 px-2 sm:p-3 rounded-lg sm:rounded-xl bg-blue-50/70 dark:bg-[#161616] border border-blue-200/70 dark:border-[#262626]">
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 sm:gap-2 font-bold text-blue-900 dark:text-[#F4F4F5]">
-                        <span className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full sm:rounded-xs bg-blue-500 dark:bg-[#F59E0B] shrink-0" />
+                        <span className="w-1.5 h-1.5 sm:w-2.5 sm:h-2.5 rounded-full sm:rounded-xs bg-blue-500 dark:bg-[#F59E0B] shrink-0" />
                         <span>قيد التنفيذ</span>
                       </span>
                       <span className="font-mono tabular-nums font-extrabold text-blue-700 dark:text-[#F59E0B]">
@@ -707,10 +707,10 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
                   </div>
 
                   {/* Overdue */}
-                  <div className="py-1.5 px-2.5 sm:p-3 rounded-xl bg-rose-50/70 dark:bg-[#161616] border border-rose-200/70 dark:border-[#262626]">
+                  <div className="py-1 px-2 sm:p-3 rounded-lg sm:rounded-xl bg-rose-50/70 dark:bg-[#161616] border border-rose-200/70 dark:border-[#262626]">
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 sm:gap-2 font-bold text-rose-900 dark:text-[#F4F4F5]">
-                        <span className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full sm:rounded-xs bg-rose-500 dark:bg-[#F87171] shrink-0" />
+                        <span className="w-1.5 h-1.5 sm:w-2.5 sm:h-2.5 rounded-full sm:rounded-xs bg-rose-500 dark:bg-[#F87171] shrink-0" />
                         <span>متأخرة</span>
                       </span>
                       <span className="font-mono tabular-nums font-extrabold text-rose-700 dark:text-[#F87171]">
@@ -727,9 +727,9 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
           </div>
 
           {/* Footer Action */}
-          <div className="pt-2.5 sm:pt-3 border-t border-slate-100 dark:border-[#262626] flex items-center justify-between gap-2 text-xs">
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-500 dark:text-[#A1A1AA] truncate">
-              <Clock className="w-3.5 h-3.5 text-slate-400 dark:text-[#71717A] shrink-0" />
+          <div className="pt-2 sm:pt-3 border-t border-slate-100 dark:border-[#262626] flex items-center justify-between gap-2 text-[11px] sm:text-xs">
+            <span className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-medium text-slate-500 dark:text-[#A1A1AA] truncate">
+              <Clock className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-400 dark:text-[#71717A] shrink-0" />
               <span className="truncate">
                 تحديث <span className="hidden sm:inline">لحظي حسب موعد اليوم </span>(
                 <span className="font-mono tabular-nums">{todayStr}</span>)
@@ -739,10 +739,10 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => onNavigateTab('tasks')}
-              className="text-xs font-bold text-blue-600 dark:text-[#F59E0B] hover:underline inline-flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
+              className="text-[11px] sm:text-xs font-bold text-blue-600 dark:text-[#F59E0B] hover:underline inline-flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
             >
               <span>متابعة المهام</span>
-              <ArrowUpLeft className="w-3.5 h-3.5" />
+              <ArrowUpLeft className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
             </button>
           </div>
         </div>
@@ -750,15 +750,15 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
         {/* =====================================================================
             CHART 1: Task Completion Rates Across Projects
             ===================================================================== */}
-        <div className="xl:col-span-7 bg-white dark:bg-[#121212] rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-[#262626] shadow-xs dark:shadow-none flex flex-col justify-between gap-4">
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="xl:col-span-7 bg-white dark:bg-[#121212] rounded-xl sm:rounded-2xl p-3 sm:p-5 border border-slate-200 dark:border-[#262626] shadow-xs dark:shadow-none flex flex-col justify-between gap-2.5 sm:gap-4">
+          <div className="space-y-2 sm:space-y-3">
+            <div className="flex flex-wrap items-start justify-between gap-2 sm:gap-3">
               <div>
-                <h4 className="font-bold text-sm sm:text-base text-slate-900 dark:text-[#F4F4F5] flex items-center gap-2">
-                  <CheckSquare className="w-4 h-4 text-emerald-600 dark:text-[#34D399] shrink-0" />
+                <h4 className="font-bold text-[13px] sm:text-base text-slate-900 dark:text-[#F4F4F5] flex items-center gap-1.5 sm:gap-2">
+                  <CheckSquare className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-600 dark:text-[#34D399] shrink-0" />
                   <span>معدلات إنجاز المهام عبر المشاريع</span>
                 </h4>
-                <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-[#A1A1AA] mt-1">
+                <div className="flex items-center gap-1.5 sm:gap-2 text-[10.5px] sm:text-xs text-slate-600 dark:text-[#A1A1AA] mt-0.5 sm:mt-1">
                   <span>
                     الإنجاز العام:{' '}
                     <strong className="font-mono tabular-nums text-emerald-600 dark:text-[#34D399]">
@@ -774,11 +774,11 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
               </div>
 
               {/* Mode Switcher */}
-              <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#1A1A1A] text-xs">
+              <div className="inline-flex items-center gap-1 p-0.5 sm:p-1 rounded-lg sm:rounded-xl bg-slate-100 dark:bg-[#1A1A1A] text-[10.5px] sm:text-xs">
                 <button
                   type="button"
                   onClick={() => setTaskChartMode('rate')}
-                  className={`px-2.5 py-1.5 rounded-lg font-bold transition-colors cursor-pointer ${
+                  className={`px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-md sm:rounded-lg font-bold transition-colors cursor-pointer ${
                     taskChartMode === 'rate'
                       ? 'bg-white dark:bg-[#F59E0B] text-slate-900 dark:text-[#0A0A0A] shadow-2xs dark:shadow-none'
                       : 'text-slate-600 dark:text-[#A1A1AA] hover:text-slate-900 dark:hover:text-[#F4F4F5]'
@@ -789,7 +789,7 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => setTaskChartMode('breakdown')}
-                  className={`px-2.5 py-1.5 rounded-lg font-bold transition-colors cursor-pointer ${
+                  className={`px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-md sm:rounded-lg font-bold transition-colors cursor-pointer ${
                     taskChartMode === 'breakdown'
                       ? 'bg-white dark:bg-[#F59E0B] text-slate-900 dark:text-[#0A0A0A] shadow-2xs dark:shadow-none'
                       : 'text-slate-600 dark:text-[#A1A1AA] hover:text-slate-900 dark:hover:text-[#F4F4F5]'
@@ -802,17 +802,17 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
 
             {/* Chart Area */}
             {taskChartData.length === 0 || totalTasksCount === 0 ? (
-              <div className="h-52 sm:h-72 flex flex-col items-center justify-center text-center bg-slate-50/70 dark:bg-[#0F0F0F] rounded-xl border border-dashed border-slate-200 dark:border-[#262626] p-5 sm:p-6">
-                <CheckSquare className="w-7 h-7 sm:w-8 sm:h-8 text-slate-300 dark:text-[#52525B] mb-2" />
+              <div className="h-44 sm:h-72 flex flex-col items-center justify-center text-center bg-slate-50/70 dark:bg-[#0F0F0F] rounded-xl border border-dashed border-slate-200 dark:border-[#262626] p-4 sm:p-6">
+                <CheckSquare className="w-6 h-6 sm:w-8 sm:h-8 text-slate-300 dark:text-[#52525B] mb-1.5 sm:mb-2" />
                 <p className="text-xs sm:text-sm font-bold text-slate-600 dark:text-[#F4F4F5]">
                   لا توجد مهام مسجلة لعرض الرسم البياني بعد
                 </p>
-                <p className="text-[11px] sm:text-xs text-slate-500 dark:text-[#A1A1AA] mt-1">
+                <p className="text-[10.5px] sm:text-xs text-slate-500 dark:text-[#A1A1AA] mt-0.5 sm:mt-1">
                   سيظهر معدل الإنجاز تلقائياً بمجرد إسناد مهام للمشاريع.
                 </p>
               </div>
             ) : (
-              <div dir="ltr" className="w-full h-56 sm:h-72 pt-2">
+              <div dir="ltr" className="w-full h-48 sm:h-72 pt-1 sm:pt-2">
                 <ResponsiveContainer width="100%" height="100%">
                   {taskChartMode === 'rate' ? (
                     <BarChart
@@ -984,15 +984,15 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
         {/* =====================================================================
             CHART 2: Approved (A/B) vs Rejected (C/D) Submittals Across Projects
             ===================================================================== */}
-        <div className="xl:col-span-12 bg-white dark:bg-[#121212] rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-[#262626] shadow-xs dark:shadow-none flex flex-col justify-between gap-4">
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="xl:col-span-12 bg-white dark:bg-[#121212] rounded-xl sm:rounded-2xl p-3 sm:p-5 border border-slate-200 dark:border-[#262626] shadow-xs dark:shadow-none flex flex-col justify-between gap-2.5 sm:gap-4">
+          <div className="space-y-2 sm:space-y-3">
+            <div className="flex flex-wrap items-start justify-between gap-2 sm:gap-3">
               <div>
-                <h4 className="font-bold text-sm sm:text-base text-slate-900 dark:text-[#F4F4F5] flex items-center gap-2">
-                  <FileCheck2 className="w-4 h-4 text-blue-600 dark:text-[#F59E0B] shrink-0" />
+                <h4 className="font-bold text-[13px] sm:text-base text-slate-900 dark:text-[#F4F4F5] flex items-center gap-1.5 sm:gap-2">
+                  <FileCheck2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-blue-600 dark:text-[#F59E0B] shrink-0" />
                   <span>التقديمات المقبولة مقابل المرفوضة</span>
                 </h4>
-                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-[#A1A1AA] mt-1">
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-[10.5px] sm:text-xs text-slate-600 dark:text-[#A1A1AA] mt-0.5 sm:mt-1">
                   <span>
                     نسبة القبول:{' '}
                     <strong className="font-mono tabular-nums text-emerald-600 dark:text-[#34D399]">
@@ -1011,11 +1011,11 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
               </div>
 
               {/* Mode Switcher */}
-              <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#1A1A1A] text-xs">
+              <div className="inline-flex items-center gap-1 p-0.5 sm:p-1 rounded-lg sm:rounded-xl bg-slate-100 dark:bg-[#1A1A1A] text-[10.5px] sm:text-xs">
                 <button
                   type="button"
                   onClick={() => setSubmittalChartMode('byProject')}
-                  className={`px-2.5 py-1.5 rounded-lg font-bold transition-colors cursor-pointer ${
+                  className={`px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-md sm:rounded-lg font-bold transition-colors cursor-pointer ${
                     submittalChartMode === 'byProject'
                       ? 'bg-white dark:bg-[#F59E0B] text-slate-900 dark:text-[#0A0A0A] shadow-2xs dark:shadow-none'
                       : 'text-slate-600 dark:text-[#A1A1AA] hover:text-slate-900 dark:hover:text-[#F4F4F5]'
@@ -1026,13 +1026,13 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => setSubmittalChartMode('ratio')}
-                  className={`px-2.5 py-1.5 rounded-lg font-bold transition-colors cursor-pointer inline-flex items-center gap-1 ${
+                  className={`px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-md sm:rounded-lg font-bold transition-colors cursor-pointer inline-flex items-center gap-1 ${
                     submittalChartMode === 'ratio'
                       ? 'bg-white dark:bg-[#F59E0B] text-slate-900 dark:text-[#0A0A0A] shadow-2xs dark:shadow-none'
                       : 'text-slate-600 dark:text-[#A1A1AA] hover:text-slate-900 dark:hover:text-[#F4F4F5]'
                   }`}
                 >
-                  <PieChartIcon className="w-3.5 h-3.5" />
+                  <PieChartIcon className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                   <span>النسبة الإجمالية</span>
                 </button>
               </div>
@@ -1040,17 +1040,17 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
 
             {/* Chart Area */}
             {totalSubmittalsCount === 0 ? (
-              <div className="h-52 sm:h-72 flex flex-col items-center justify-center text-center bg-slate-50/70 dark:bg-[#0F0F0F] rounded-xl border border-dashed border-slate-200 dark:border-[#262626] p-5 sm:p-6">
-                <FileCheck2 className="w-7 h-7 sm:w-8 sm:h-8 text-slate-300 dark:text-[#52525B] mb-2" />
+              <div className="h-44 sm:h-72 flex flex-col items-center justify-center text-center bg-slate-50/70 dark:bg-[#0F0F0F] rounded-xl border border-dashed border-slate-200 dark:border-[#262626] p-4 sm:p-6">
+                <FileCheck2 className="w-6 h-6 sm:w-8 sm:h-8 text-slate-300 dark:text-[#52525B] mb-1.5 sm:mb-2" />
                 <p className="text-xs sm:text-sm font-bold text-slate-600 dark:text-[#F4F4F5]">
                   لا توجد تقديمات هندسية مسجلة بعد
                 </p>
-                <p className="text-[11px] sm:text-xs text-slate-500 dark:text-[#A1A1AA] mt-1">
+                <p className="text-[10.5px] sm:text-xs text-slate-500 dark:text-[#A1A1AA] mt-0.5 sm:mt-1">
                   سيتم احتساب نسب القبول (A/B) والرفض (C/D) تلقائياً من التقارير اليومية.
                 </p>
               </div>
             ) : submittalChartMode === 'byProject' ? (
-              <div dir="ltr" className="w-full h-56 sm:h-72 pt-2">
+              <div dir="ltr" className="w-full h-48 sm:h-72 pt-1 sm:pt-2">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart
                     data={submittalChartData}
@@ -1112,8 +1112,8 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
                 </ResponsiveContainer>
               </div>
             ) : (
-              <div className="sm:h-72 grid grid-cols-12 sm:grid-cols-2 items-center gap-3 sm:gap-4 pt-1 sm:pt-2">
-                <div dir="ltr" className="col-span-5 sm:col-span-1 w-full h-36 sm:h-60 relative">
+              <div className="sm:h-72 grid grid-cols-12 sm:grid-cols-2 items-center gap-2.5 sm:gap-4 pt-0.5 sm:pt-2">
+                <div dir="ltr" className="col-span-5 sm:col-span-1 w-full h-28 sm:h-60 relative">
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                       <Pie
@@ -1146,17 +1146,17 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
                     </PieChart>
                   </ResponsiveContainer>
                   <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                    <span className="text-lg sm:text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-[#F4F4F5] leading-none">
+                    <span className="text-base sm:text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-[#F4F4F5] leading-none">
                       {totalApproved + totalRejected > 0 ? `${overallAcceptanceRate}%` : '—'}
                     </span>
-                    <span className="text-[10px] sm:text-[11px] font-semibold text-slate-500 dark:text-[#A1A1AA] mt-0.5">
+                    <span className="text-[9.5px] sm:text-[11px] font-semibold text-slate-500 dark:text-[#A1A1AA] mt-0.5">
                       معدل القبول
                     </span>
                   </div>
                 </div>
 
-                <div className="col-span-7 sm:col-span-1 space-y-2 sm:space-y-3 text-xs">
-                  <div className="py-1.5 px-2.5 sm:p-3 rounded-xl bg-emerald-50/70 dark:bg-[#161616] border border-emerald-200/70 dark:border-[#262626] flex items-center justify-between gap-2">
+                <div className="col-span-7 sm:col-span-1 space-y-1.5 sm:space-y-3 text-[11px] sm:text-xs">
+                  <div className="py-1 px-2 sm:p-3 rounded-lg sm:rounded-xl bg-emerald-50/70 dark:bg-[#161616] border border-emerald-200/70 dark:border-[#262626] flex items-center justify-between gap-2">
                     <span className="font-bold text-emerald-900 dark:text-[#F4F4F5] truncate">
                       مقبولة (A / B)
                     </span>
@@ -1164,7 +1164,7 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
                       {totalApproved}
                     </span>
                   </div>
-                  <div className="py-1.5 px-2.5 sm:p-3 rounded-xl bg-rose-50/70 dark:bg-[#161616] border border-rose-200/70 dark:border-[#262626] flex items-center justify-between gap-2">
+                  <div className="py-1 px-2 sm:p-3 rounded-lg sm:rounded-xl bg-rose-50/70 dark:bg-[#161616] border border-rose-200/70 dark:border-[#262626] flex items-center justify-between gap-2">
                     <span className="font-bold text-rose-900 dark:text-[#F4F4F5] truncate">
                       مرفوضة (C / D)
                     </span>
@@ -1172,7 +1172,7 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
                       {totalRejected}
                     </span>
                   </div>
-                  <div className="py-1.5 px-2.5 sm:p-3 rounded-xl bg-amber-50/70 dark:bg-[#161616] border border-amber-200/70 dark:border-[#262626] flex items-center justify-between gap-2">
+                  <div className="py-1 px-2 sm:p-3 rounded-lg sm:rounded-xl bg-amber-50/70 dark:bg-[#161616] border border-amber-200/70 dark:border-[#262626] flex items-center justify-between gap-2">
                     <span className="font-bold text-amber-900 dark:text-[#F4F4F5] truncate">
                       مراجعة (W)
                     </span>

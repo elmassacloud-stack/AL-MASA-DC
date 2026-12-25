@@ -848,7 +848,7 @@ export default function App() {
         )}
 
         {/* Main Content Area */}
-        <main className="flex-1 w-full px-2.5 py-3 sm:px-5 sm:py-5 lg:px-6 lg:py-6 transition-all pb-12 dc-main-fluid">
+        <main className="flex-1 w-full px-2 py-2.5 sm:px-5 sm:py-5 lg:px-6 lg:py-6 transition-all pb-10 sm:pb-12 dc-main-fluid">
           <Suspense
             fallback={
               <div className="flex flex-col items-center justify-center py-20 gap-3 text-slate-600 dark:text-slate-300">

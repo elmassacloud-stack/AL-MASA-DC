@@ -1399,11 +1399,11 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
       <button
         type="button"
         onClick={() => setIsMobileModalOpen(true)}
-        className="md:hidden w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:bg-slate-200 dark:active:bg-slate-700 transition-colors touch-manipulation shrink-0 cursor-pointer"
+        className="md:hidden w-7 h-7 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg sm:rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:bg-slate-200 dark:active:bg-slate-700 transition-colors touch-manipulation shrink-0 cursor-pointer"
         aria-label="بحث شامل"
         title="بحث شامل في التطبيق"
       >
-        <Search className="w-[18px] h-[18px] sm:w-5 sm:h-5" />
+        <Search className="w-4 h-4 sm:w-5 sm:h-5" />
       </button>
 
       {/* Mobile Full-Width Search Overlay */}

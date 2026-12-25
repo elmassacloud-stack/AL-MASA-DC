@@ -2813,16 +2813,16 @@ export const AdminExcelLogsView: React.FC<Props> = ({
       )}
 
       {/* Page Header */}
-      <div className="bg-white dark:bg-[#141414] rounded-xl sm:rounded-2xl p-3.5 sm:p-5 border border-[#E2E8F0] dark:border-[#2E2E2E] dark:border-r-4 dark:border-r-[#F59E0B] shadow-sm dark:shadow-none flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-start sm:items-center gap-2.5 sm:gap-3 min-w-0">
-          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#FFF7ED] dark:bg-[#F59E0B]/10 text-[#EA580C] dark:text-[#F59E0B] border border-[#FED7AA] dark:border-[#F59E0B]/25 flex items-center justify-center shrink-0">
-            <FileSpreadsheet className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
+      <div className="bg-white dark:bg-[#141414] rounded-xl sm:rounded-2xl p-2.5 sm:p-5 border border-[#E2E8F0] dark:border-[#2E2E2E] dark:border-r-4 dark:border-r-[#F59E0B] shadow-sm dark:shadow-none flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          <div className="w-6 h-6 sm:w-10 sm:h-10 rounded-md sm:rounded-xl bg-[#FFF7ED] dark:bg-[#F59E0B]/10 text-[#EA580C] dark:text-[#F59E0B] border border-[#FED7AA] dark:border-[#F59E0B]/25 flex items-center justify-center shrink-0">
+            <FileSpreadsheet className="w-3.5 h-3.5 sm:w-5 sm:h-5" />
           </div>
           <div className="min-w-0">
-            <h2 className="text-sm sm:text-lg font-bold text-[#0F172A] dark:text-[#F4F4F5] leading-snug flex flex-wrap items-center gap-2">
+            <h2 className="text-xs sm:text-lg font-bold text-[#0F172A] dark:text-[#F4F4F5] leading-tight flex flex-wrap items-center gap-2">
               <span>شيتات اللوج حسب المواقع والمشاريع (Excel Logs)</span>
             </h2>
-            <p className="text-[11px] sm:text-sm text-[#64748B] dark:text-[#A1A1AA] mt-0.5 leading-relaxed">
+            <p className="text-[10px] sm:text-sm text-[#64748B] dark:text-[#A1A1AA] mt-0.5 leading-tight sm:leading-relaxed line-clamp-1 sm:line-clamp-none">
               تحليل واستعراض أوراق اللوج وحالات التقديمات على آخر Revision لكل مشروع
             </p>
           </div>
@@ -2835,12 +2835,12 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 type="button"
                 disabled={isClearingAllLogs || isParsing}
                 onClick={() => setConfirmClearAllLogs(true)}
-                className="flex-1 sm:flex-none min-h-[38px] sm:min-h-[44px] px-2.5 sm:px-3.5 py-2 bg-[#FEF2F2] hover:bg-red-100 dark:bg-[#DC2626]/12 dark:hover:bg-[#DC2626]/22 border border-[#FECACA] dark:border-[#F87171]/30 disabled:opacity-50 text-[#DC2626] dark:text-[#F87171] rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation"
+                className="flex-1 sm:flex-none min-h-[30px] sm:min-h-[44px] px-2 sm:px-3.5 py-1 sm:py-2 bg-[#FEF2F2] hover:bg-red-100 dark:bg-[#DC2626]/12 dark:hover:bg-[#DC2626]/22 border border-[#FECACA] dark:border-[#F87171]/30 disabled:opacity-50 text-[#DC2626] dark:text-[#F87171] rounded-md sm:rounded-xl text-[10px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation"
               >
                 {isClearingAllLogs ? (
-                  <Loader2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin" />
+                  <Loader2 className="w-3 h-3 sm:w-4 sm:h-4 animate-spin" />
                 ) : (
-                  <Trash2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                  <Trash2 className="w-3 h-3 sm:w-4 sm:h-4" />
                 )}
                 <span>حذف كل شيتات اللوج</span>
               </button>
@@ -2852,12 +2852,12 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   type="button"
                   disabled={isParsing || sortedProjects.length === 0}
                   onClick={() => triggerReplaceUploadForProject(activeProject.id, activeEntry?.id)}
-                  className="flex-1 sm:flex-none min-h-[38px] sm:min-h-[44px] px-3 sm:px-4 py-2 bg-[#F97316] hover:bg-[#EA580C] active:bg-[#C2410C] dark:bg-[#F59E0B] dark:hover:bg-[#D97706] dark:active:bg-[#B45309] disabled:opacity-50 disabled:cursor-not-allowed text-white dark:text-[#0A0A0A] rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation shadow-sm dark:shadow-none"
+                  className="flex-1 sm:flex-none min-h-[30px] sm:min-h-[44px] px-2 sm:px-4 py-1 sm:py-2 bg-[#F97316] hover:bg-[#EA580C] active:bg-[#C2410C] dark:bg-[#F59E0B] dark:hover:bg-[#D97706] dark:active:bg-[#B45309] disabled:opacity-50 disabled:cursor-not-allowed text-white dark:text-[#0A0A0A] rounded-md sm:rounded-xl text-[10px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation shadow-sm dark:shadow-none"
                 >
                   {isParsing ? (
-                    <Loader2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin" />
+                    <Loader2 className="w-3 h-3 sm:w-4 sm:h-4 animate-spin" />
                   ) : (
-                    <RefreshCw className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                    <RefreshCw className="w-3 h-3 sm:w-4 sm:h-4" />
                   )}
                   <span>رفع نسخة محدّثة</span>
                 </button>
@@ -2865,9 +2865,9 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   type="button"
                   disabled={isParsing || sortedProjects.length === 0}
                   onClick={() => triggerUploadForProject(activeProject.id, null)}
-                  className="flex-1 sm:flex-none min-h-[38px] sm:min-h-[44px] px-2.5 sm:px-3.5 py-2 bg-[#F1F5F9] hover:bg-[#E2E8F0] dark:bg-[#1A1A1A] dark:hover:bg-[#262626] border border-[#E2E8F0] dark:border-[#262626] disabled:opacity-50 disabled:cursor-not-allowed text-[#475569] dark:text-[#F4F4F5] rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation"
+                  className="flex-1 sm:flex-none min-h-[30px] sm:min-h-[44px] px-2 sm:px-3.5 py-1 sm:py-2 bg-[#F1F5F9] hover:bg-[#E2E8F0] dark:bg-[#1A1A1A] dark:hover:bg-[#262626] border border-[#E2E8F0] dark:border-[#262626] disabled:opacity-50 disabled:cursor-not-allowed text-[#475569] dark:text-[#F4F4F5] rounded-md sm:rounded-xl text-[10px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation"
                 >
-                  <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                  <Plus className="w-3 h-3 sm:w-4 sm:h-4" />
                   <span>إضافة ملف آخر</span>
                 </button>
               </>
@@ -2876,12 +2876,12 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 type="button"
                 disabled={isParsing || sortedProjects.length === 0}
                 onClick={() => triggerUploadForProject(undefined, null)}
-                className="flex-1 sm:flex-none min-h-[38px] sm:min-h-[44px] px-3 sm:px-4 py-2 bg-[#F97316] hover:bg-[#EA580C] active:bg-[#C2410C] dark:bg-[#F59E0B] dark:hover:bg-[#D97706] dark:active:bg-[#B45309] disabled:opacity-50 disabled:cursor-not-allowed text-white dark:text-[#0A0A0A] rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation shadow-sm dark:shadow-none"
+                className="flex-1 sm:flex-none min-h-[30px] sm:min-h-[44px] px-2.5 sm:px-4 py-1 sm:py-2 bg-[#F97316] hover:bg-[#EA580C] active:bg-[#C2410C] dark:bg-[#F59E0B] dark:hover:bg-[#D97706] dark:active:bg-[#B45309] disabled:opacity-50 disabled:cursor-not-allowed text-white dark:text-[#0A0A0A] rounded-md sm:rounded-xl text-[10px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation shadow-sm dark:shadow-none"
               >
                 {isParsing ? (
-                  <Loader2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin" />
+                  <Loader2 className="w-3 h-3 sm:w-4 sm:h-4 animate-spin" />
                 ) : (
-                  <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                  <Plus className="w-3 h-3 sm:w-4 sm:h-4" />
                 )}
                 <span>
                   {activeProject
