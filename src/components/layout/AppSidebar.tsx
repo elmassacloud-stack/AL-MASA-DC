@@ -266,18 +266,39 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
         }`}
       >
         {!isCollapsed && (
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-blue-600 dark:bg-[#F59E0B] text-white dark:text-[#0A0A0A] flex items-center justify-center shadow-xs shadow-blue-600/25 dark:shadow-none shrink-0">
-              <FolderArchive className="w-5 h-5" />
-            </div>
+          <div className="flex items-center gap-2 min-w-0">
             <div className="min-w-0">
+              {/* Dark Mode: New TieMAS Logo + DC */}
               <div
                 dir="ltr"
-                className="text-sm font-extrabold font-mono text-slate-900 dark:text-[#F4F4F5] truncate leading-tight text-right"
+                className="hidden dark:flex items-center justify-end gap-1.5"
+                style={{ unicodeBidi: 'isolate' }}
               >
-                DC DEPARTMENT
+                <img
+                  src="/assets/aistudio/Generated_Image_December_25__2026_-_1_46PM_13d69df3.png"
+                  alt="TieMAS"
+                  className="h-7 w-auto max-w-[100px] object-contain shrink-0 select-none"
+                />
+                <span className="text-[9.5px] font-mono font-bold text-[#A1A1AA] shrink-0">
+                  · DC
+                </span>
               </div>
-              <div className="text-[10px] font-semibold text-slate-500 dark:text-[#A1A1AA] truncate flex items-center gap-1.5">
+              {/* Light Mode: New TieMAS Logo + DC */}
+              <div
+                dir="ltr"
+                className="flex dark:hidden items-center justify-end gap-1.5"
+                style={{ unicodeBidi: 'isolate' }}
+              >
+                <img
+                  src="/assets/tiemas-logo-light.png"
+                  alt="TieMAS"
+                  className="h-7 w-auto max-w-[100px] object-contain shrink-0 select-none"
+                />
+                <span className="text-[9.5px] font-mono font-bold text-slate-500 shrink-0">
+                  · DC
+                </span>
+              </div>
+              <div className="text-[10px] font-semibold text-slate-500 dark:text-[#A1A1AA] truncate flex items-center gap-1.5 mt-0.5">
                 <span className="truncate">
                   {role === 'admin' ? 'لوحة الإدارة المركزية' : 'بوابة مهندس الموقع'}
                 </span>

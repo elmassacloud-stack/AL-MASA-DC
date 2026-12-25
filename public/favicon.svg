@@ -1,12 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="DC">
-  <defs>
-    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#1d4ed8"/>
-      <stop offset="100%" stop-color="#0f2942"/>
-    </linearGradient>
-  </defs>
-  <rect width="64" height="64" rx="14" fill="url(#bg)"/>
-  <path d="M32 10 L54 32 L32 54 L10 32 Z" fill="none" stroke="#ffffff" stroke-width="2.5" opacity="0.35"/>
-  <path d="M14 22 C14 19.8 15.8 18 18 18 H27 L31 22 H46 C48.2 22 50 23.8 50 26 V44 C50 46.2 48.2 48 46 48 H18 C15.8 48 14 46.2 14 44 Z" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linejoin="round"/>
-  <text x="32" y="40.5" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="16" font-weight="800" fill="#ffffff" letter-spacing="0.5">DC</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="TieMAS">
+  <rect width="64" height="64" rx="14" fill="#08090C"/>
+  <rect x="1.5" y="1.5" width="61" height="61" rx="12.5" fill="none" stroke="#F59E0B" stroke-opacity="0.38" stroke-width="1.5"/>
+  <path d="M26 20 L31 13 H47 L56 26 L38 51 L31 41" fill="none" stroke="#F59E0B" stroke-width="3.2" stroke-linecap="square" stroke-linejoin="miter"/>
+  <text x="10" y="38" font-family="Georgia, 'Times New Roman', serif" font-size="14" font-weight="700" fill="#FFFFFF" letter-spacing="-0.3">Tie</text>
+  <text x="31" y="38" font-family="Georgia, 'Times New Roman', serif" font-size="14.5" font-weight="800" fill="#F59E0B" letter-spacing="-0.3">M</text>
 </svg>

@@ -91,34 +91,60 @@ export const Header: React.FC<Props> = ({
               <Menu className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
             </button>
           )}
-          <div className="h-7 sm:h-10 px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-lg sm:rounded-xl bg-white border border-slate-200/80 dark:border-[#262626] shadow-xs dark:shadow-none flex items-center justify-center shrink-0">
-            <img
-              src="/assets/aistudio/WhatsApp_Image_2026-10-28_at_10.05.14_AM_da55daa3.jpeg"
-              alt="شعار شركة الماسة للمقاولات"
-              className="h-full w-auto max-w-[46px] sm:max-w-[96px] 2xl:max-w-[120px] object-contain"
-            />
-          </div>
-          <div className="min-w-0 overflow-hidden">
-            <div className="flex items-center gap-2 min-w-0">
-              <h1 className="text-xs sm:text-base font-bold tracking-tight text-slate-900 dark:text-[#F4F4F5] leading-tight truncate whitespace-nowrap">
-                متابعة المواقع
-              </h1>
+          {/* Dark Mode: New Transparent TieMAS Brand Logo */}
+          <div className="hidden dark:flex items-center gap-2 sm:gap-2.5 min-w-0 overflow-hidden">
+            <div className="flex flex-col min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <img
+                  src="/assets/aistudio/Generated_Image_December_25__2026_-_1_46PM_13d69df3.png"
+                  alt="TieMAS"
+                  className="h-7 sm:h-9 2xl:h-11 w-auto max-w-[110px] sm:max-w-[140px] 2xl:max-w-[165px] object-contain object-right shrink-0 select-none"
+                />
+                <span
+                  dir="ltr"
+                  className="hidden 2xl:inline-flex font-mono text-xs px-2 py-0.5 rounded-full font-semibold bg-[#F59E0B]/10 text-[#F59E0B] border border-[#F59E0B]/30 shrink-0 whitespace-nowrap"
+                >
+                  DC DEPARTMENT
+                </span>
+              </div>
               <span
                 dir="ltr"
-                className="hidden 2xl:inline-flex font-mono text-xs px-2 py-0.5 rounded-full font-semibold bg-blue-50 text-blue-700 dark:bg-[#F59E0B]/10 dark:text-[#F59E0B] border border-blue-200 dark:border-[#F59E0B]/30 shrink-0 whitespace-nowrap"
+                className="2xl:hidden block font-mono text-[8.5px] sm:text-[10px] font-bold tracking-wide text-[#F59E0B] leading-tight truncate text-right -mt-0.5"
               >
                 DC DEPARTMENT
               </span>
+              <p className="text-[11px] text-[#A1A1AA] hidden 2xl:block mt-0.5 font-medium truncate">
+                منظومة متابعة المواقع وإدارة مراقبة الوثائق
+              </p>
             </div>
-            <span
-              dir="ltr"
-              className="sm:hidden block font-mono text-[8.5px] font-bold tracking-wide text-blue-700 dark:text-[#F59E0B] leading-tight truncate text-right"
-            >
-              DC DEPARTMENT
-            </span>
-            <p className="text-xs text-slate-600 dark:text-[#A1A1AA] hidden 2xl:block mt-0.5 font-medium truncate">
-              إدارة مراقبة الوثائق والمشاريع
-            </p>
+          </div>
+
+          {/* Light Mode: New Transparent TieMAS Brand Logo */}
+          <div className="flex dark:hidden items-center gap-2 sm:gap-2.5 min-w-0 overflow-hidden">
+            <div className="flex flex-col min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <img
+                  src="/assets/tiemas-logo-light.png"
+                  alt="TieMAS"
+                  className="h-7 sm:h-9 2xl:h-11 w-auto max-w-[110px] sm:max-w-[140px] 2xl:max-w-[165px] object-contain object-right shrink-0 select-none"
+                />
+                <span
+                  dir="ltr"
+                  className="hidden 2xl:inline-flex font-mono text-xs px-2 py-0.5 rounded-full font-semibold bg-blue-50 text-blue-700 border border-blue-200 shrink-0 whitespace-nowrap"
+                >
+                  DC DEPARTMENT
+                </span>
+              </div>
+              <span
+                dir="ltr"
+                className="2xl:hidden block font-mono text-[8.5px] sm:text-[10px] font-bold tracking-wide text-blue-700 leading-tight truncate text-right -mt-0.5"
+              >
+                DC DEPARTMENT
+              </span>
+              <p className="text-[11px] text-slate-600 hidden 2xl:block mt-0.5 font-medium truncate">
+                منظومة متابعة المواقع وإدارة مراقبة الوثائق
+              </p>
+            </div>
           </div>
         </div>
 

@@ -6604,7 +6604,7 @@ class DataService {
   // Export full JSON backup of all application data
   public exportFullBackup(): string {
     const backup = {
-      appName: 'متابعة المواقع - إدارة مراقبة الوثائق (DC)',
+      appName: 'TieMAS - إدارة مراقبة الوثائق ومتابعة المواقع (DC)',
       version: '2.0.0-firebase',
       exportedAt: new Date().toISOString(),
       projects: this.getProjects(),

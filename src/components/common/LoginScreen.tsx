@@ -106,19 +106,22 @@ export const LoginScreen: React.FC<Props> = ({
       <header className="relative z-10 w-full max-w-6xl mx-auto px-4 sm:px-6 pt-5 pb-2 flex items-center justify-between gap-4">
         {/* Company Brand (Right in RTL) */}
         <div className="flex items-center gap-3">
-          <div className="h-10 sm:h-11 px-2.5 py-1 rounded-xl bg-white border border-white/25 shadow-[0_0_20px_rgba(56,189,248,0.18)] flex items-center justify-center shrink-0">
-            <img
-              src="/assets/aistudio/WhatsApp_Image_2026-10-28_at_10.05.14_AM_da55daa3.jpeg"
-              alt="شعار شركة الماسة للمقاولات"
-              className="h-full w-auto max-w-[125px] sm:max-w-[145px] object-contain"
-            />
-          </div>
-          <div>
-            <span className="font-bold text-sm sm:text-base text-white block leading-snug">
-              شركة الماسة للمقاولات
+          <img
+            src="/assets/aistudio/Generated_Image_December_25__2026_-_1_46PM_13d69df3.png"
+            alt="TieMAS"
+            className="hidden dark:block h-11 sm:h-14 w-auto max-w-[165px] sm:max-w-[205px] object-contain shrink-0 select-none"
+          />
+          <img
+            src="/assets/aistudio/Generated_Image_December_25__2026_-_1_55PM_f6d7fa41.png"
+            alt="TieMAS"
+            className="block dark:hidden h-11 sm:h-14 w-auto max-w-[165px] sm:max-w-[205px] object-contain shrink-0 select-none"
+          />
+          <div className="hidden sm:block border-r border-white/15 pr-3">
+            <span className="text-xs text-sky-200/85 font-semibold block">
+              إدارة مراقبة الوثائق (DC)
             </span>
-            <span className="text-[11px] sm:text-xs text-sky-200/80 font-medium block">
-              متابعة المواقع — إدارة مراقبة الوثائق (DC)
+            <span className="text-[11px] text-slate-300/75 font-medium block">
+              شركة الماسة للمقاولات
             </span>
           </div>
         </div>
@@ -154,16 +157,32 @@ export const LoginScreen: React.FC<Props> = ({
               {/* Top Kicker */}
               <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-white/10 border border-white/15 text-xs font-semibold text-sky-200">
                 <FolderArchive className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-                <span>منظومة إدارة مراقبة الوثائق (DC)</span>
+                <span dir="ltr" className="font-['Inter',sans-serif] tracking-wide font-bold">
+                  TieMAS · DC DEPARTMENT
+                </span>
               </div>
 
               {/* Hero Title & Subtitle */}
-              <div className="space-y-3">
+              <div className="space-y-2.5">
                 <h1 className="text-2xl sm:text-3xl font-extrabold text-white leading-tight text-balance">
-                  منظومة متابعة المواقع والتقارير اليومية
+                  منظومة{' '}
+                  <span
+                    dir="ltr"
+                    className="font-['Inter',sans-serif] inline-block tracking-tight"
+                    style={{ unicodeBidi: 'isolate' }}
+                  >
+                    Tie<span className="text-sky-300 dark:text-amber-400">MAS</span>
+                  </span>{' '}
+                  المركزية لمتابعة المواقع
                 </h1>
+                <p
+                  dir="ltr"
+                  className="text-[11px] font-['Inter',sans-serif] font-medium tracking-wide text-sky-200/80 text-right"
+                >
+                  Tracking &amp; Intelligence Engine · Masa All-in-one Sites
+                </p>
                 <p className="text-xs sm:text-sm text-slate-300/95 leading-relaxed font-normal">
-                  متابعة فورية لتقارير الأعمال اليومية، تسليمات المواقع، وموقف التقديمات الهندسية (IR / MIR / Shop Drawings)، مع سجل حوكمة ومهام متكامل لكل مشروع وفق أعلى معايير الدقة والأمان.
+                  ربط مركزي فوري بين كل المواقع والإدارة لمتابعة التقارير اليومية، تسليمات المواقع، وموقف التقديمات الهندسية (IR / MIR / Shop Drawings)، مع سجل حوكمة ومهام متكامل لكل مشروع وفق أعلى معايير الدقة والأمان.
                 </p>
               </div>
 
@@ -194,7 +213,7 @@ export const LoginScreen: React.FC<Props> = ({
             <div className="mt-8 pt-4 border-t border-white/10 flex items-center justify-between gap-2 text-xs">
               <span className="text-emerald-400 font-semibold">دخول آمن ومصرح به فقط</span>
               <span className="font-mono text-slate-300/85 tracking-wide" dir="ltr">
-                ALMASA DC v2.5
+                TieMAS DC v2.5
               </span>
             </div>
           </section>
@@ -210,7 +229,20 @@ export const LoginScreen: React.FC<Props> = ({
                     <span>بوابة الدخول المصرح بها فقط</span>
                   </div>
                   <h2 className="text-xl sm:text-2xl font-extrabold text-[#0f2942] dark:text-white">
-                    {isForgotMode ? 'استعادة كلمة المرور' : 'تسجيل الدخول للنظام'}
+                    {isForgotMode ? (
+                      'استعادة كلمة المرور'
+                    ) : (
+                      <>
+                        تسجيل الدخول إلى{' '}
+                        <span
+                          dir="ltr"
+                          className="font-['Inter',sans-serif] inline-block"
+                          style={{ unicodeBidi: 'isolate' }}
+                        >
+                          Tie<span className="text-blue-600 dark:text-amber-400">MAS</span>
+                        </span>
+                      </>
+                    )}
                   </h2>
                   <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 font-medium">
                     {isForgotMode

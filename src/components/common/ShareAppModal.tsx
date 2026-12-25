@@ -53,7 +53,7 @@ export const ShareAppModal: React.FC<Props> = ({ isOpen, onClose }) => {
   };
 
   const whatsappMessage = encodeURIComponent(
-    `السلام عليكم، رابط تطبيق "متابعة المواقع" لإدارة مراقبة الوثائق (DC) لإرسال التقارير اليومية والعوائق:\n${activeUrl}`
+    `السلام عليكم، رابط منظومة "TieMAS" لإدارة مراقبة الوثائق (DC) ومتابعة المواقع والتقارير اليومية:\n${activeUrl}`
   );
   const whatsappUrl = `https://api.whatsapp.com/send?text=${whatsappMessage}`;
 

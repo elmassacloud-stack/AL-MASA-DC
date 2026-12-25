@@ -365,7 +365,7 @@ export function printExecutiveProjectReviewsReport(
   </table>
 
   <div class="footer">
-    <span>DC Department — نظام متابعة المواقع والمراجعة والتقارير</span>
+    <span>TieMAS · DC Department — منظومة متابعة المواقع والمراجعة والتقارير</span>
     <span>${escapeHtml(project.name)}</span>
   </div>
 </body>
