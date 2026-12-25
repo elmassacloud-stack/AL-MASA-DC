@@ -35,6 +35,10 @@ import {
   hasAllProjectsAccess
 } from '../../utils/accessControl';
 import {
+  isStandaloneLogProjectId,
+  STANDALONE_LOG_PROJECT_PREFIX
+} from '../../utils/excelLogAnalytics';
+import {
   chunkArray,
   normalizeAssignedProjectsList,
   safeStorage,
@@ -67,7 +71,14 @@ function canUserWriteExcelLogForProject(
   if (!activeUser || activeUser.status === 'disabled') return false;
   if (!canUserEdit(activeUser)) return false;
   if (activeUser.role === 'admin') return true;
-  return canAccessTab(activeUser, 'excel-logs') && canAccessProject(activeUser, projectId);
+  if (isStandaloneLogProjectId(projectId)) {
+    return canAccessTab(activeUser, 'excel-logs-upload-center');
+  }
+  return (
+    (canAccessTab(activeUser, 'excel-logs') ||
+      canAccessTab(activeUser, 'excel-logs-upload-center')) &&
+    canAccessProject(activeUser, projectId)
+  );
 }
 
 function clampAnalysisSummaryJson(raw?: string): string | undefined {
@@ -115,33 +126,53 @@ export async function fetchSharedExcelLogsFromFirestore(
 
   const isAdminActor =
     activeUser.role === 'admin' || isSuperAdminEmail(auth.currentUser.email || activeUser.email);
-  if (
-    !isAdminActor &&
-    !canAccessTab(activeUser, 'excel-logs') &&
-    !canAccessTab(activeUser, 'excel-logs-dashboard')
-  ) {
+  const canAccessDashboardOrUpload =
+    isAdminActor ||
+    canAccessTab(activeUser, 'excel-logs-dashboard') ||
+    canAccessTab(activeUser, 'excel-logs-upload-center');
+
+  if (!isAdminActor && !canAccessTab(activeUser, 'excel-logs') && !canAccessDashboardOrUpload) {
     return [];
   }
 
   const allProjAccess = hasAllProjectsAccess(activeUser);
   const assigned = normalizeAssignedProjectsList(activeUser.assignedProjects);
-  const docs: SharedExcelLogFile[] = [];
+  const docsById = new Map<string, SharedExcelLogFile>();
 
   try {
     if (allProjAccess) {
       const snap = await getDocs(query(collection(db, 'excelLogs'), limit(200)));
       snap.docs.forEach((d) => {
-        docs.push({ ...(d.data() as SharedExcelLogFile), id: d.id });
+        docsById.set(d.id, { ...(d.data() as SharedExcelLogFile), id: d.id });
       });
-    } else if (assigned.length > 0) {
-      const batches = chunkArray(assigned, 30);
-      for (const batchIds of batches) {
-        const snap = await getDocs(
-          query(collection(db, 'excelLogs'), where('projectId', 'in', batchIds), limit(200))
-        );
-        snap.docs.forEach((d) => {
-          docs.push({ ...(d.data() as SharedExcelLogFile), id: d.id });
-        });
+    } else {
+      if (assigned.length > 0) {
+        const batches = chunkArray(assigned, 30);
+        for (const batchIds of batches) {
+          const snap = await getDocs(
+            query(collection(db, 'excelLogs'), where('projectId', 'in', batchIds), limit(200))
+          );
+          snap.docs.forEach((d) => {
+            docsById.set(d.id, { ...(d.data() as SharedExcelLogFile), id: d.id });
+          });
+        }
+      }
+      if (canAccessDashboardOrUpload) {
+        try {
+          const standaloneSnap = await getDocs(
+            query(
+              collection(db, 'excelLogs'),
+              where('projectId', '>=', STANDALONE_LOG_PROJECT_PREFIX),
+              where('projectId', '<=', `${STANDALONE_LOG_PROJECT_PREFIX}~`),
+              limit(100)
+            )
+          );
+          standaloneSnap.docs.forEach((d) => {
+            docsById.set(d.id, { ...(d.data() as SharedExcelLogFile), id: d.id });
+          });
+        } catch {
+          // Non-fatal if user rules don't permit standalone query yet
+        }
       }
     }
   } catch (error) {
@@ -155,6 +186,8 @@ export async function fetchSharedExcelLogsFromFirestore(
     }
     handleFirestoreError(error, OperationType.LIST, 'excelLogs');
   }
+
+  const docs = Array.from(docsById.values());
 
   docs.sort((a, b) =>
     (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || '')
@@ -435,6 +468,57 @@ export async function updateSharedExcelLogMeta(
           ...(safeAnalysisSummaryJson !== undefined
             ? { analysisSummaryJson: safeAnalysisSummaryJson }
             : {}),
+          updatedAt
+        }
+      : item
+  );
+  safeStorage.setJson(STORAGE_KEYS.EXCEL_LOGS, updatedLogs);
+  ctx.notify();
+  return true;
+}
+
+export async function updateStandaloneExcelLogProjectInfo(
+  logId: string,
+  projectName: string,
+  sourceLabel: string | undefined,
+  ctx: ExcelLogsDomainContext
+): Promise<boolean> {
+  const logs = getSharedExcelLogs();
+  const target = logs.find((item) => item.id === logId);
+  if (!target) return false;
+
+  const activeUser = ctx.getCurrentUser();
+  if (!canUserWriteExcelLogForProject(activeUser, target.projectId)) {
+    throw new Error('ليس لديك صلاحية تعديل بيانات هذا المشروع.');
+  }
+
+  assertFirestoreWriteAvailable();
+
+  const cleanName = projectName.trim().slice(0, 200);
+  if (!cleanName) {
+    throw new Error('يرجى إدخال اسم المشروع.');
+  }
+  const cleanCode = (sourceLabel || '').trim().slice(0, 200);
+  const updatedAt = new Date().toISOString();
+
+  const patch: Record<string, unknown> = {
+    projectName: cleanName,
+    sourceLabel: cleanCode || null,
+    updatedAt
+  };
+
+  try {
+    await updateDoc(doc(db, 'excelLogs', logId), patch);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `excelLogs/${logId}`);
+  }
+
+  const updatedLogs = logs.map((item) =>
+    item.id === logId
+      ? {
+          ...item,
+          projectName: cleanName,
+          sourceLabel: cleanCode || undefined,
           updatedAt
         }
       : item

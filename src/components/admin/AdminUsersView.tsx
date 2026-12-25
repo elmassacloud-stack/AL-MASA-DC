@@ -1222,7 +1222,12 @@ export const AdminUsersView: React.FC<Props> = ({
                           const defaults = getTabOptionsForRole(editingUser.role)
                             .filter((o) => {
                               if (mode === 'view' && o.editOnly) return false;
-                              if (editingUser.role === 'site' && o.id === 'submittal-tracker') return false;
+                              if (
+                                editingUser.role === 'site' &&
+                                (o.id === 'submittal-tracker' || o.id === 'excel-logs-upload-center')
+                              ) {
+                                return false;
+                              }
                               if (
                                 editingUser.role === 'site' &&
                                 o.id === 'executed-works' &&
@@ -1673,7 +1678,12 @@ export const AdminUsersView: React.FC<Props> = ({
                     const defaults = getTabOptionsForRole(role)
                       .filter((o) => {
                         if (accessMode === 'view' && o.editOnly) return false;
-                        if (role === 'site' && o.id === 'submittal-tracker') return false;
+                        if (
+                          role === 'site' &&
+                          (o.id === 'submittal-tracker' || o.id === 'excel-logs-upload-center')
+                        ) {
+                          return false;
+                        }
                         return true;
                       })
                       .map((o) => o.id);

@@ -10,6 +10,7 @@ export type AppTabId =
   | 'my-submissions'
   | 'excel-logs'
   | 'excel-logs-dashboard'
+  | 'excel-logs-upload-center'
   | 'project-archive'
   | 'project-reviews'
   | 'dashboard'

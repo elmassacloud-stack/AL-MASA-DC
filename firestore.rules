@@ -796,10 +796,11 @@ service cloud.firestore {
         && (!('canAccessSiteDeliverables' in data) || data.canAccessSiteDeliverables == null || data.canAccessSiteDeliverables is bool)
         && (!('allowedTabs' in data) || data.allowedTabs == null || (
           data.allowedTabs is list
-          && data.allowedTabs.size() <= 20
+          && data.allowedTabs.size() <= 24
           && data.allowedTabs.hasOnly([
             'daily-report', 'reports', 'executed-works', 'site-deliverables',
-            'submittal-tracker', 'my-submissions', 'excel-logs', 'project-reviews',
+            'submittal-tracker', 'my-submissions', 'excel-logs',
+            'excel-logs-dashboard', 'excel-logs-upload-center', 'project-reviews',
             'dashboard', 'issues', 'report-issue', 'tasks', 'my-tasks',
             'personal-notes', 'my-expenses', 'export-center', 'projects', 'users'
           ])
@@ -1466,19 +1467,61 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    function isStandaloneExcelLogProjectId(projectId) {
+      return projectId is string && projectId >= 'extlog_' && projectId <= 'extlog_~';
+    }
+
     function userDataHasExcelLogsTabAccess(u) {
       return userDataIsAdmin(u) || (
+        userDataIsActive(u) && (
+          !('allowedTabs' in u) ||
+          u.allowedTabs == null ||
+          'excel-logs' in u.allowedTabs ||
+          'excel-logs-dashboard' in u.allowedTabs ||
+          'excel-logs-upload-center' in u.allowedTabs
+        )
+      );
+    }
+
+    function userDataHasExcelLogsDashboardAccess(u) {
+      return userDataIsAdmin(u) || (
+        userDataIsActive(u) && (
+          !('allowedTabs' in u) ||
+          u.allowedTabs == null ||
+          'excel-logs-dashboard' in u.allowedTabs ||
+          'excel-logs-upload-center' in u.allowedTabs
+        )
+      );
+    }
+
+    function userDataHasExcelLogsUploadAccess(u) {
+      return userDataIsAdmin(u) || (
         userDataIsActive(u) &&
-        (!('allowedTabs' in u) || u.allowedTabs == null || 'excel-logs' in u.allowedTabs)
+        'allowedTabs' in u &&
+        u.allowedTabs is list &&
+        'excel-logs-upload-center' in u.allowedTabs
+      );
+    }
+
+    function userDataHasExcelLogsWriteTabAccess(u) {
+      return userDataIsAdmin(u) || (
+        userDataIsActive(u) && (
+          !('allowedTabs' in u) ||
+          u.allowedTabs == null ||
+          'excel-logs' in u.allowedTabs ||
+          'excel-logs-upload-center' in u.allowedTabs
+        )
       );
     }
 
     function userDataCanReadExcelLog(u, logData) {
       return userDataIsAdmin(u) || (
-        userDataHasExcelLogsTabAccess(u) &&
         logData != null &&
         'projectId' in logData &&
-        userDataHasProjectAccess(u, logData.projectId)
+        (
+          (userDataHasExcelLogsTabAccess(u) && userDataHasProjectAccess(u, logData.projectId)) ||
+          (userDataHasExcelLogsDashboardAccess(u) && isStandaloneExcelLogProjectId(logData.projectId))
+        )
       );
     }
 
@@ -1488,9 +1531,10 @@ service cloud.firestore {
 
     function userDataCanWriteExcelLog(u, projectId) {
       return userDataIsAdminEditor(u) || (
-        userDataCanEdit(u) &&
-        userDataHasExcelLogsTabAccess(u) &&
-        userDataHasProjectAccess(u, projectId)
+        userDataCanEdit(u) && (
+          (isStandaloneExcelLogProjectId(projectId) && userDataHasExcelLogsUploadAccess(u)) ||
+          (!isStandaloneExcelLogProjectId(projectId) && userDataHasExcelLogsWriteTabAccess(u) && userDataHasProjectAccess(u, projectId))
+        )
       );
     }
 
@@ -1498,7 +1542,7 @@ service cloud.firestore {
       return isSuperAdmin() || (userDocExists() && userDataCanWriteExcelLog(currentUserData(), projectId));
     }
 
-    // Cloud-Synced Project Excel Logs (Admins & authorized project users with excel-logs tab)
+    // Cloud-Synced Project & Standalone Excel Logs (Admins & authorized users)
     match /excelLogs/{logId} {
       allow get: if isValidId(logId) && canReadExcelLog(existing());
       allow list: if canReadExcelLog(resource.data);
@@ -1522,6 +1566,8 @@ service cloud.firestore {
             && incoming().chunkCount == existing().chunkCount
             && incoming().uploadedBy == existing().uploadedBy
             && incoming().diff(existing()).affectedKeys().hasOnly([
+              'projectName',
+              'sourceLabel',
               'sheetOverridesJson',
               'excludedSheetIndices',
               'analysisSummaryJson',

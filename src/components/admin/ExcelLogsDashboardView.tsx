@@ -18,6 +18,7 @@ import {
   RefreshCw,
   Search,
   SlidersHorizontal,
+  UploadCloud,
   X,
   XCircle
 } from 'lucide-react';
@@ -38,9 +39,14 @@ import {
   isArchivePilotProject
 } from '../../utils/accessControl';
 import {
+  ALL_LOG_ITEM_FILTER_CHILD_IDS,
   buildExcelLogsDashboardModel,
+  buildStandaloneProjectsFromLogs,
+  computeLogItemFilterCounts,
   formatRelativeDaysAr,
   formatShortArabicDate,
+  isStandaloneLogProjectId,
+  LogItemFilterGroup,
   ProjectLogAnalyticsRow
 } from '../../utils/excelLogAnalytics';
 import {
@@ -50,14 +56,20 @@ import {
 } from '../../utils/pdfReportExporter';
 import { GlassKpiStage, GlassKpiCard } from '../common/GlassKpiCards';
 import { ChartAxisTick, useIsCompactChart } from '../common/ChartAxisTick';
+import {
+  ExcelLogActiveItemChips,
+  ExcelLogItemFilterPopover
+} from './ExcelLogItemFilter';
 
 interface ExcelLogsDashboardViewProps {
   currentUser: UserProfile;
   projects: Project[];
   onOpenProjectExcelLog?: (projectId: string) => void;
+  onOpenUploadCenter?: () => void;
 }
 
 type ProjectTableFilter = 'all' | 'analyzed' | 'needs_attention' | 'missing';
+type ProjectSourceScope = 'all' | 'app' | 'standalone';
 type ProjectSortKey = 'totalRows' | 'approvalRate' | 'pendingCount' | 'rejectedCount' | 'updatedAt' | 'name';
 type BottleneckMode = 'rejected' | 'pending';
 
@@ -96,7 +108,8 @@ function truncateChartLabel(label: string, maxLen = 18): string {
 export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
   currentUser,
   projects,
-  onOpenProjectExcelLog
+  onOpenProjectExcelLog,
+  onOpenUploadCenter
 }) => {
   const isCompactChart = useIsCompactChart(640);
   const accessibleProjects = useMemo(
@@ -117,6 +130,10 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
     onOpenProjectExcelLog && canAccessTab(currentUser, 'excel-logs')
   );
 
+  const canOpenUploadCenter = Boolean(
+    onOpenUploadCenter && canAccessTab(currentUser, 'excel-logs-upload-center')
+  );
+
   const [sharedLogs, setSharedLogs] = useState<SharedExcelLogFile[]>(() =>
     dataService.getSharedExcelLogs()
   );
@@ -125,12 +142,18 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
 
+  // Source scope filter (All vs App Projects vs Standalone Upload Center Projects)
+  const [sourceScope, setSourceScope] = useState<ProjectSourceScope>('all');
+
   // Excluded projects filter (persisted per user)
   const [excludedIds, setExcludedIds] = useState<Set<string>>(() =>
     loadExcludedIds(currentUser.id)
   );
   const [isExcludeMenuOpen, setIsExcludeMenuOpen] = useState<boolean>(false);
   const excludeMenuRef = useRef<HTMLDivElement | null>(null);
+
+  // Hierarchical item / discipline filter (AND-combined with project scope)
+  const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(() => new Set());
 
   // Table search, filter, sort
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -188,20 +211,37 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
     void refreshFromCloud();
   }, [refreshFromCloud, currentUser.id]);
 
-  // Strictly scope logs to accessible projects
-  const scopedLogs = useMemo(
-    () => sharedLogs.filter((log) => accessibleProjectIds.has(log.projectId)),
+  // Derive virtual projects for standalone logs uploaded via Upload Center (not in main app projects)
+  const standaloneProjects = useMemo(
+    () => buildStandaloneProjectsFromLogs(sharedLogs, accessibleProjectIds),
     [sharedLogs, accessibleProjectIds]
   );
 
-  // Clean excluded IDs against currently accessible projects
+  const dashboardProjects = useMemo(() => {
+    if (sourceScope === 'app') return accessibleProjects;
+    if (sourceScope === 'standalone') return standaloneProjects;
+    return [...accessibleProjects, ...standaloneProjects];
+  }, [accessibleProjects, standaloneProjects, sourceScope]);
+
+  const dashboardProjectIds = useMemo(
+    () => new Set(dashboardProjects.map((p) => p.id)),
+    [dashboardProjects]
+  );
+
+  // Strictly scope logs to currently active dashboard projects (accessible app + standalone logs)
+  const scopedLogs = useMemo(
+    () => sharedLogs.filter((log) => dashboardProjectIds.has(log.projectId)),
+    [sharedLogs, dashboardProjectIds]
+  );
+
+  // Clean excluded IDs against currently active dashboard projects
   const effectiveExcludedIds = useMemo(() => {
     const clean = new Set<string>();
     excludedIds.forEach((id) => {
-      if (accessibleProjectIds.has(id)) clean.add(id);
+      if (dashboardProjectIds.has(id)) clean.add(id);
     });
     return clean;
-  }, [excludedIds, accessibleProjectIds]);
+  }, [excludedIds, dashboardProjectIds]);
 
   const toggleProjectExcluded = (projectId: string) => {
     setExcludedIds((prev) => {
@@ -223,19 +263,86 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
   };
 
   const pilotProject = useMemo(
-    () => accessibleProjects.find((p) => isArchivePilotProject(p)) || null,
-    [accessibleProjects]
+    () => dashboardProjects.find((p) => isArchivePilotProject(p)) || null,
+    [dashboardProjects]
+  );
+
+  const canOpenRowAction = useCallback(
+    (projectId: string) =>
+      isStandaloneLogProjectId(projectId) ? canOpenUploadCenter : canOpenProjectLog,
+    [canOpenUploadCenter, canOpenProjectLog]
+  );
+
+  const handleOpenRowAction = useCallback(
+    (projectId: string) => {
+      if (isStandaloneLogProjectId(projectId)) {
+        onOpenUploadCenter?.();
+      } else {
+        onOpenProjectExcelLog?.(projectId);
+      }
+    },
+    [onOpenUploadCenter, onOpenProjectExcelLog]
+  );
+
+  const toggleItemChild = useCallback((childId: string) => {
+    setSelectedItemIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(childId)) {
+        next.delete(childId);
+      } else {
+        next.add(childId);
+      }
+      return next;
+    });
+  }, []);
+
+  const toggleItemParent = useCallback((group: LogItemFilterGroup) => {
+    setSelectedItemIds((prev) => {
+      const next = new Set(prev);
+      const allChildrenChecked = group.children.every((c) => next.has(c.id));
+      if (allChildrenChecked) {
+        group.children.forEach((c) => next.delete(c.id));
+      } else {
+        group.children.forEach((c) => next.add(c.id));
+      }
+      return next;
+    });
+  }, []);
+
+  const removeItemParent = useCallback((group: LogItemFilterGroup) => {
+    setSelectedItemIds((prev) => {
+      const next = new Set(prev);
+      group.children.forEach((c) => next.delete(c.id));
+      return next;
+    });
+  }, []);
+
+  const selectAllItems = useCallback(() => {
+    setSelectedItemIds(new Set(ALL_LOG_ITEM_FILTER_CHILD_IDS));
+  }, []);
+
+  const clearAllItems = useCallback(() => {
+    setSelectedItemIds(new Set());
+  }, []);
+
+  const hasActiveItemFilter = selectedItemIds.size > 0;
+
+  // Faceted record counts per parent & sub-item within active project scope
+  const itemFilterCounts = useMemo(
+    () => computeLogItemFilterCounts(dashboardProjects, scopedLogs, effectiveExcludedIds),
+    [dashboardProjects, scopedLogs, effectiveExcludedIds]
   );
 
   const model = useMemo(
     () =>
       buildExcelLogsDashboardModel(
-        accessibleProjects,
+        dashboardProjects,
         scopedLogs,
         effectiveExcludedIds,
-        STALE_DAYS_THRESHOLD
+        STALE_DAYS_THRESHOLD,
+        selectedItemIds
       ),
-    [accessibleProjects, scopedLogs, effectiveExcludedIds]
+    [dashboardProjects, scopedLogs, effectiveExcludedIds, selectedItemIds]
   );
 
   const { kpis, includedProjectRows, allProjectRows, categories, topRejectedSheets, topPendingSheets, staleOrMissingProjects } =
@@ -245,8 +352,16 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
   const displayedProjectRows = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const filtered = includedProjectRows.filter((row) => {
-      if (projectFilter === 'analyzed' && !row.hasSummary) return false;
-      if (projectFilter === 'missing' && row.hasLog) return false;
+      if (hasActiveItemFilter) {
+        if (projectFilter === 'missing') {
+          if (row.hasSummary && row.totalRows > 0) return false;
+        } else if (projectFilter === 'all' || projectFilter === 'analyzed') {
+          if (!row.hasSummary || row.totalRows <= 0) return false;
+        }
+      } else {
+        if (projectFilter === 'analyzed' && !row.hasSummary) return false;
+        if (projectFilter === 'missing' && row.hasLog) return false;
+      }
       if (
         projectFilter === 'needs_attention' &&
         !(row.isStale || !row.hasLog || !row.hasSummary)
@@ -291,7 +406,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
     });
 
     return sorted;
-  }, [includedProjectRows, projectFilter, searchQuery, sortKey, sortDir]);
+  }, [includedProjectRows, projectFilter, searchQuery, sortKey, sortDir, hasActiveItemFilter]);
 
   const handleSortColumn = (key: ProjectSortKey) => {
     if (sortKey === key) {
@@ -411,7 +526,11 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
             {
               text: row.project.name,
               bold: true,
-              subtext: row.project.code || undefined
+              subtext: row.isStandalone
+                ? row.project.code
+                  ? `${row.project.code} · لوج مستقل`
+                  : 'لوج مستقل'
+                : row.project.code || undefined
             },
             row.latestLog
               ? {
@@ -542,7 +661,10 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
         meta: [
           { label: 'المستخدم', value: currentUser.displayName || currentUser.email },
           { label: 'تغطية اللوجات', value: `${kpis.projectsWithLog} من ${kpis.totalProjects} مشروع (${kpis.coverageRate}%)` },
-          { label: 'إجمالي الشيتات المحلّلة', value: String(kpis.totalSheets) }
+          { label: 'إجمالي الشيتات المحلّلة', value: String(kpis.totalSheets) },
+          ...(hasActiveItemFilter
+            ? [{ label: 'فلتر البنود النشط', value: `${selectedItemIds.size} بند محدد` }]
+            : [])
         ],
         kpis: [
           {
@@ -608,7 +730,12 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                   {kpis.totalProjects}
                 </span>{' '}
                 <span>مشروع</span>
-                <span className="hidden sm:inline"> مصرح لك بها</span>
+                {standaloneProjects.length > 0 && sourceScope === 'all' && (
+                  <span className="text-[#EA580C] dark:text-[#F59E0B] font-semibold">
+                    {' '}
+                    (<span className="font-mono tabular-nums">{standaloneProjects.length}</span> مستقل)
+                  </span>
+                )}
                 {kpis.excludedProjectsCount > 0 && (
                   <span className="text-[#EA580C] dark:text-[#F59E0B] font-semibold">
                     {' '}
@@ -630,13 +757,13 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-[1fr_auto_auto] sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2 w-full lg:w-auto shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full lg:w-auto shrink-0">
             {/* Exclude Projects Popover Control */}
             <div className="relative min-w-0" ref={excludeMenuRef}>
               <button
                 type="button"
                 onClick={() => setIsExcludeMenuOpen((prev) => !prev)}
-                className={`w-full sm:w-auto inline-flex items-center justify-center gap-1 sm:gap-2 h-7 sm:h-9 px-2 sm:px-3 rounded-md sm:rounded-lg border text-[10px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                className={`inline-flex items-center justify-center gap-1 sm:gap-2 h-7 sm:h-9 px-2 sm:px-3 rounded-md sm:rounded-lg border text-[10px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                   kpis.excludedProjectsCount > 0
                     ? 'bg-[#FFF7ED] dark:bg-[#F59E0B]/10 border-[#FED7AA] dark:border-[#F59E0B]/35 text-[#EA580C] dark:text-[#F59E0B]'
                     : 'bg-white dark:bg-[#1A1A1A] border-[#E2E8F0] dark:border-[#262626] text-[#475569] dark:text-[#F4F4F5] hover:bg-[#FFF7ED] dark:hover:bg-[#222222] hover:border-[#FED7AA] dark:hover:border-[#333333] hover:text-[#EA580C] dark:hover:text-[#F59E0B]'
@@ -706,6 +833,11 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                             <span className="truncate font-semibold text-[#0F172A] dark:text-[#F4F4F5]">
                               {row.project.name}
                             </span>
+                            {row.isStandalone && (
+                              <span className="px-1.5 py-0.2 rounded bg-[#FFF7ED] dark:bg-[#F59E0B]/15 text-[#EA580C] dark:text-[#F59E0B] text-[9.5px] font-bold shrink-0">
+                                مستقل
+                              </span>
+                            )}
                           </div>
                           <span className="text-[11px] font-mono tabular-nums text-[#64748B] dark:text-[#A1A1AA] shrink-0">
                             {row.hasSummary ? row.totalRows.toLocaleString('en-US') : '—'}
@@ -717,6 +849,27 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                 </div>
               )}
             </div>
+
+            {/* Hierarchical Item / Discipline Filter Popover */}
+            <ExcelLogItemFilterPopover
+              selectedItemIds={selectedItemIds}
+              counts={itemFilterCounts}
+              onToggleChild={toggleItemChild}
+              onToggleParent={toggleItemParent}
+              onSelectAll={selectAllItems}
+              onClearAll={clearAllItems}
+            />
+
+            {canOpenUploadCenter && (
+              <button
+                type="button"
+                onClick={() => onOpenUploadCenter?.()}
+                className="inline-flex items-center justify-center gap-1 sm:gap-1.5 h-7 sm:h-9 px-2 sm:px-3 rounded-md sm:rounded-lg border border-[#FED7AA] dark:border-[#F59E0B]/35 bg-[#FFF7ED] dark:bg-[#F59E0B]/10 hover:bg-[#FFEDD5] dark:hover:bg-[#F59E0B]/20 text-[#EA580C] dark:text-[#F59E0B] text-[10px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <UploadCloud className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                <span>مركز الرفع</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -744,6 +897,46 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
           </div>
         </div>
 
+        {/* Source Scope Switcher (visible when standalone logs exist) */}
+        {standaloneProjects.length > 0 && (
+          <div className="mt-2.5 pt-2.5 border-t border-[#F1F5F9] dark:border-[#222222] flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-bold text-[#64748B] dark:text-[#A1A1AA]">
+              مصدر البيانات المعروضة:
+            </span>
+            <div className="inline-flex items-center p-0.5 rounded-lg bg-[#F1F5F9] dark:bg-[#1A1A1A] border border-[#E2E8F0] dark:border-[#262626]">
+              {(
+                [
+                  {
+                    id: 'all',
+                    label: `الكل (${accessibleProjects.length + standaloneProjects.length})`
+                  },
+                  {
+                    id: 'app',
+                    label: `مشاريع التطبيق (${accessibleProjects.length})`
+                  },
+                  {
+                    id: 'standalone',
+                    label: `لوجات مستقلة (${standaloneProjects.length})`
+                  }
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setSourceScope(opt.id)}
+                  className={`px-2.5 py-1 rounded-md text-[10.5px] sm:text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    sourceScope === opt.id
+                      ? 'bg-[#F97316] dark:bg-[#F59E0B] text-white dark:text-[#0A0A0A]'
+                      : 'text-[#475569] dark:text-[#A1A1AA] hover:text-[#0F172A] dark:hover:text-[#F4F4F5]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {loadError && (
           <div className="mt-3 flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#FFFBEB] dark:bg-[#F59E0B]/10 border border-[#FDE68A] dark:border-[#F59E0B]/30 text-xs font-semibold text-[#B45309] dark:text-[#FBBF24]">
             <div className="flex items-center gap-2">
@@ -762,16 +955,37 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
         )}
       </div>
 
-      {/* Empty State: No Accessible Projects */}
-      {accessibleProjects.length === 0 ? (
-        <div className="bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#262626] shadow-sm dark:shadow-none rounded-xl p-10 text-center">
-          <Building2 className="w-10 h-10 text-[#CBD5E1] dark:text-[#52525B] mx-auto mb-3" />
-          <h2 className="text-base font-extrabold text-[#0F172A] dark:text-[#F4F4F5]">
-            لا توجد مشاريع مخصصة لحسابك حالياً
-          </h2>
-          <p className="text-xs sm:text-sm text-[#64748B] dark:text-[#A1A1AA] mt-1 max-w-md mx-auto">
-            تواصل مع مسؤول النظام لتخصيص المشاريع المسموح لك بمتابعة شيتات اللوج الخاصة بها.
-          </p>
+      {/* Removable Active Item Filter Chips */}
+      <ExcelLogActiveItemChips
+        selectedItemIds={selectedItemIds}
+        counts={itemFilterCounts}
+        onRemoveParent={removeItemParent}
+        onRemoveChild={toggleItemChild}
+        onClearAll={clearAllItems}
+      />
+
+      {/* Empty State: No Accessible Projects and No Standalone Logs */}
+      {accessibleProjects.length === 0 && standaloneProjects.length === 0 ? (
+        <div className="bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#262626] shadow-sm dark:shadow-none rounded-xl p-10 text-center space-y-3">
+          <Building2 className="w-10 h-10 text-[#CBD5E1] dark:text-[#52525B] mx-auto" />
+          <div>
+            <h2 className="text-base font-extrabold text-[#0F172A] dark:text-[#F4F4F5]">
+              لا توجد مشاريع أو شيتات لوج مرفوعة حالياً
+            </h2>
+            <p className="text-xs sm:text-sm text-[#64748B] dark:text-[#A1A1AA] mt-1 max-w-md mx-auto">
+              يمكنك إضافة أي مشروع مستقل ورفع شيت الإكسل الخاص به من مركز رفع اللوجات ليتم تحليله وعرضه هنا تلقائياً.
+            </p>
+          </div>
+          {canOpenUploadCenter && (
+            <button
+              type="button"
+              onClick={() => onOpenUploadCenter?.()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#F97316] hover:bg-[#EA580C] dark:bg-[#F59E0B] dark:hover:bg-[#D97706] text-white dark:text-[#0A0A0A] text-xs font-extrabold cursor-pointer transition-colors"
+            >
+              <UploadCloud className="w-4 h-4" />
+              <span>الانتقال إلى مركز رفع اللوجات</span>
+            </button>
+          )}
         </div>
       ) : isInitialSkeleton ? (
         /* Loading Skeleton matching final KPI + panel geometry */
@@ -854,11 +1068,17 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                   {kpis.coverageRate}%
                 </span>
               }
-              note={`${
-                kpis.projectsWithoutLog > 0
-                  ? `${kpis.projectsWithoutLog} بدون لوج`
-                  : 'تغطية مكتملة'
-              }${kpis.staleProjectsCount > 0 ? ` · ${kpis.staleProjectsCount} متأخر التحديث` : ''}`}
+              note={
+                hasActiveItemFilter
+                  ? kpis.projectsWithoutLog > 0
+                    ? `${kpis.projectsWithoutLog} بدون تطابق للبنود المختارة`
+                    : 'كافة المشاريع تحتوي البنود المختارة'
+                  : `${
+                      kpis.projectsWithoutLog > 0
+                        ? `${kpis.projectsWithoutLog} بدون لوج`
+                        : 'تغطية مكتملة'
+                    }${kpis.staleProjectsCount > 0 ? ` · ${kpis.staleProjectsCount} متأخر التحديث` : ''}`
+              }
               icon={<FileSpreadsheet className="w-[18px] h-[18px]" />}
               tint="pink"
             />
@@ -1113,8 +1333,15 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0 flex-1">
-                            <div className="text-[11.5px] font-extrabold text-[#0F172A] dark:text-[#F4F4F5] truncate">
-                              {row.project.name}
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="text-[11.5px] font-extrabold text-[#0F172A] dark:text-[#F4F4F5] truncate">
+                                {row.project.name}
+                              </span>
+                              {row.isStandalone && (
+                                <span className="px-1.5 py-0.2 rounded bg-[#FFF7ED] dark:bg-[#F59E0B]/15 border border-[#FED7AA] dark:border-[#F59E0B]/30 text-[#EA580C] dark:text-[#F59E0B] text-[9px] font-bold shrink-0">
+                                  لوج مستقل
+                                </span>
+                              )}
                             </div>
                             <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] text-[#64748B] dark:text-[#A1A1AA]">
                               {row.project.code && (
@@ -1160,13 +1387,15 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                                 </div>
                               </div>
                             )}
-                            {canOpenProjectLog && (
+                            {canOpenRowAction(row.project.id) && (
                               <button
                                 type="button"
-                                onClick={() => onOpenProjectExcelLog?.(row.project.id)}
+                                onClick={() => handleOpenRowAction(row.project.id)}
                                 className="px-2 py-1 rounded-lg border border-[#FED7AA] dark:border-[#F59E0B]/30 bg-[#FFF7ED] dark:bg-[#F59E0B]/10 text-[#EA580C] dark:text-[#F59E0B] text-[10.5px] font-bold inline-flex items-center gap-0.5 cursor-pointer whitespace-nowrap"
                               >
-                                <span>{row.hasLog ? 'فتح' : 'رفع'}</span>
+                                <span>
+                                  {row.isStandalone ? 'تحديث' : row.hasLog ? 'فتح' : 'رفع'}
+                                </span>
                                 <ArrowUpLeft className="w-3 h-3" />
                               </button>
                             )}
@@ -1283,7 +1512,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                             <ArrowDownUp className="w-3 h-3 opacity-60" />
                           </button>
                         </th>
-                        {canOpenProjectLog && (
+                        {(canOpenProjectLog || canOpenUploadCenter) && (
                           <th className="py-2.5 px-3 text-center whitespace-nowrap">إجراء</th>
                         )}
                       </tr>
@@ -1293,8 +1522,9 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                         <ProjectComparisonRow
                           key={row.project.id}
                           row={row}
-                          canOpenProjectLog={canOpenProjectLog}
-                          onOpen={() => onOpenProjectExcelLog?.(row.project.id)}
+                          showActionColumn={canOpenProjectLog || canOpenUploadCenter}
+                          canOpen={canOpenRowAction(row.project.id)}
+                          onOpen={() => handleOpenRowAction(row.project.id)}
                         />
                       ))}
                     </tbody>
@@ -1455,15 +1685,17 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                                   <span className="text-[#DC2626] dark:text-[#F87171] font-semibold">
                                     C/D:{contrib.rejectedCount}
                                   </span>
-                                  {canOpenProjectLog && (
+                                  {canOpenRowAction(contrib.projectId) && (
                                     <button
                                       type="button"
-                                      onClick={() =>
-                                        onOpenProjectExcelLog?.(contrib.projectId)
-                                      }
+                                      onClick={() => handleOpenRowAction(contrib.projectId)}
                                       className="text-[#EA580C] dark:text-[#F59E0B] hover:underline font-sans font-bold cursor-pointer inline-flex items-center gap-0.5"
                                     >
-                                      <span>فتح</span>
+                                      <span>
+                                        {isStandaloneLogProjectId(contrib.projectId)
+                                          ? 'مركز الرفع'
+                                          : 'فتح'}
+                                      </span>
                                       <ArrowUpLeft className="w-3 h-3" />
                                     </button>
                                   )}
@@ -1573,11 +1805,15 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                               </div>
                             </div>
 
-                            {canOpenProjectLog && (
+                            {canOpenRowAction(item.projectId) && (
                               <button
                                 type="button"
-                                onClick={() => onOpenProjectExcelLog?.(item.projectId)}
-                                title={`فتح شيت اللوج لمشروع ${item.projectName}`}
+                                onClick={() => handleOpenRowAction(item.projectId)}
+                                title={
+                                  isStandaloneLogProjectId(item.projectId)
+                                    ? `إدارة وتحديث لوج ${item.projectName} في مركز الرفع`
+                                    : `فتح شيت اللوج لمشروع ${item.projectName}`
+                                }
                                 className="w-7 h-7 rounded-lg border border-[#E2E8F0] dark:border-[#262626] flex items-center justify-center text-[#64748B] dark:text-[#A1A1AA] hover:text-[#EA580C] dark:hover:text-[#F59E0B] hover:border-[#FED7AA] dark:hover:border-[#F59E0B]/40 hover:bg-[#FFF7ED] dark:hover:bg-[#F59E0B]/10 transition-colors cursor-pointer"
                               >
                                 <ArrowUpLeft className="w-3.5 h-3.5" />
@@ -1650,13 +1886,19 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                           </div>
                         </div>
 
-                        {canOpenProjectLog && (
+                        {canOpenRowAction(row.project.id) && (
                           <button
                             type="button"
-                            onClick={() => onOpenProjectExcelLog?.(row.project.id)}
+                            onClick={() => handleOpenRowAction(row.project.id)}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#FED7AA] dark:border-[#F59E0B]/30 bg-[#FFF7ED] dark:bg-[#F59E0B]/10 hover:bg-[#FFEDD5] dark:hover:bg-[#F59E0B] text-[11px] font-bold text-[#EA580C] dark:text-[#F59E0B] dark:hover:text-[#0A0A0A] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
                           >
-                            <span>{row.hasLog ? 'فتح اللوج' : 'رفع لوج'}</span>
+                            <span>
+                              {row.isStandalone
+                                ? 'تحديث الشيت'
+                                : row.hasLog
+                                  ? 'فتح اللوج'
+                                  : 'رفع لوج'}
+                            </span>
                             <ArrowUpLeft className="w-3 h-3" />
                           </button>
                         )}
@@ -1675,13 +1917,15 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
 
 interface ProjectComparisonRowProps {
   row: ProjectLogAnalyticsRow;
-  canOpenProjectLog: boolean;
+  showActionColumn: boolean;
+  canOpen: boolean;
   onOpen: () => void;
 }
 
 const ProjectComparisonRow: React.FC<ProjectComparisonRowProps> = ({
   row,
-  canOpenProjectLog,
+  showActionColumn,
+  canOpen,
   onOpen
 }) => {
   const rateColor =
@@ -1703,8 +1947,15 @@ const ProjectComparisonRow: React.FC<ProjectComparisonRowProps> = ({
   return (
     <tr className="hover:bg-[#FFF7ED]/40 dark:hover:bg-[#1A1A1A] transition-colors">
       <td className="py-3 px-4">
-        <div className="font-bold text-[#0F172A] dark:text-[#F4F4F5] leading-snug">
-          {row.project.name}
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <span className="font-bold text-[#0F172A] dark:text-[#F4F4F5] leading-snug">
+            {row.project.name}
+          </span>
+          {row.isStandalone && (
+            <span className="px-1.5 py-0.2 rounded bg-[#FFF7ED] dark:bg-[#F59E0B]/15 border border-[#FED7AA] dark:border-[#F59E0B]/30 text-[#EA580C] dark:text-[#F59E0B] text-[9.5px] font-bold shrink-0">
+              لوج مستقل
+            </span>
+          )}
         </div>
         {row.project.code && (
           <div dir="ltr" className="text-[10.5px] font-mono text-[#64748B] dark:text-[#A1A1AA] mt-0.5 text-right">
@@ -1781,16 +2032,22 @@ const ProjectComparisonRow: React.FC<ProjectComparisonRowProps> = ({
         )}
       </td>
 
-      {canOpenProjectLog && (
+      {showActionColumn && (
         <td className="py-3 px-3 text-center">
-          <button
-            type="button"
-            onClick={onOpen}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#FED7AA] dark:border-[#F59E0B]/30 bg-[#FFF7ED] dark:bg-[#F59E0B]/10 hover:bg-[#F97316] dark:hover:bg-[#F59E0B] hover:border-[#F97316] dark:hover:border-[#F59E0B] text-[#EA580C] dark:text-[#F59E0B] hover:text-white dark:hover:text-[#0A0A0A] text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <span>{row.hasLog ? 'فتح اللوج' : 'رفع'}</span>
-            <ArrowUpLeft className="w-3 h-3" />
-          </button>
+          {canOpen ? (
+            <button
+              type="button"
+              onClick={onOpen}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#FED7AA] dark:border-[#F59E0B]/30 bg-[#FFF7ED] dark:bg-[#F59E0B]/10 hover:bg-[#F97316] dark:hover:bg-[#F59E0B] hover:border-[#F97316] dark:hover:border-[#F59E0B] text-[#EA580C] dark:text-[#F59E0B] hover:text-white dark:hover:text-[#0A0A0A] text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <span>
+                {row.isStandalone ? 'إدارة / تحديث' : row.hasLog ? 'فتح اللوج' : 'رفع'}
+              </span>
+              <ArrowUpLeft className="w-3 h-3" />
+            </button>
+          ) : (
+            <span className="text-[#94A3B8] dark:text-[#71717A]">—</span>
+          )}
         </td>
       )}
     </tr>

@@ -611,7 +611,7 @@
     },
     "/excelLogs/{logId}": {
       "schema": { "$ref": "#/entities/SharedExcelLogFile" },
-      "description": "Cloud-synced project Excel log workbooks restricted strictly to admins."
+      "description": "Cloud-synced project and standalone Upload Center (extlog_*) Excel log workbooks accessible to admins and authorized users."
     },
     "/excelLogs/{logId}/chunks/{chunkId}": {
       "schema": { "$ref": "#/entities/SharedExcelLogChunk" },

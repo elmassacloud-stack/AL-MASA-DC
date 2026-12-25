@@ -6080,6 +6080,19 @@ class DataService {
     );
   }
 
+  public async updateStandaloneExcelLogProjectInfo(
+    logId: string,
+    projectName: string,
+    sourceLabel?: string
+  ): Promise<boolean> {
+    return excelLogsDomain.updateStandaloneExcelLogProjectInfo(
+      logId,
+      projectName,
+      sourceLabel,
+      this.getExcelLogsContext()
+    );
+  }
+
   public async deleteSharedExcelLog(logId: string): Promise<boolean> {
     return excelLogsDomain.deleteSharedExcelLog(logId, this.getExcelLogsContext());
   }

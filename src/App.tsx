@@ -72,6 +72,11 @@ const ExcelLogsDashboardView = lazy(() =>
     default: m.ExcelLogsDashboardView
   }))
 );
+const ExcelLogsUploadCenterView = lazy(() =>
+  import('./components/admin/ExcelLogsUploadCenterView').then((m) => ({
+    default: m.ExcelLogsUploadCenterView
+  }))
+);
 const ProjectReviewsView = lazy(() =>
   import('./components/common/ProjectReviewsView').then((m) => ({ default: m.ProjectReviewsView }))
 );
@@ -699,6 +704,7 @@ export default function App() {
     'submittal-tracker': 'تتبع التقديمات',
     'excel-logs': 'شيت اللوج',
     'excel-logs-dashboard': 'لوحة تحليل اللوجات',
+    'excel-logs-upload-center': 'مركز رفع اللوجات',
     'project-archive': 'أرشيف المشروع',
     'project-reviews': 'المراجعة والتقارير',
     issues: 'المشكلات',
@@ -1221,7 +1227,7 @@ export default function App() {
             </>
           )}
 
-          {/* SHARED TOP-LEVEL EXCEL LOGS ANALYTICS DASHBOARD (SCOPED TO ACCESSIBLE PROJECTS) */}
+          {/* SHARED TOP-LEVEL EXCEL LOGS ANALYTICS DASHBOARD (SCOPED TO ACCESSIBLE PROJECTS + STANDALONE LOGS) */}
           {activeTab === 'excel-logs-dashboard' &&
             canAccessTab(currentUser, 'excel-logs-dashboard') && (
               <ExcelLogsDashboardView
@@ -1230,6 +1236,17 @@ export default function App() {
                 onOpenProjectExcelLog={(projectId) =>
                   handleSelectProjectTab(projectId, 'excel-logs')
                 }
+                onOpenUploadCenter={() => handleNavigateGlobalTab('excel-logs-upload-center')}
+              />
+            )}
+
+          {/* SHARED TOP-LEVEL EXCEL LOGS UPLOAD CENTER (STANDALONE + APP PROJECTS) */}
+          {activeTab === 'excel-logs-upload-center' &&
+            canAccessTab(currentUser, 'excel-logs-upload-center') && (
+              <ExcelLogsUploadCenterView
+                currentUser={currentUser}
+                projects={sidebarProjects}
+                onOpenDashboard={() => handleNavigateGlobalTab('excel-logs-dashboard')}
               />
             )}
 

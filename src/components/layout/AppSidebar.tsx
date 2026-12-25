@@ -24,7 +24,8 @@ import {
   History,
   FolderArchive,
   Wallet,
-  BarChart3
+  BarChart3,
+  UploadCloud
 } from 'lucide-react';
 import { Project, UserProfile, UserRole } from '../../types';
 import { canAccessTab, isArchivePilotProject } from '../../utils/accessControl';
@@ -363,6 +364,13 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                 icon: BarChart3
               })}
 
+            {canAccessTab(currentUser, 'excel-logs-upload-center') &&
+              renderMainNavButton({
+                id: 'excel-logs-upload-center',
+                label: 'مركز رفع اللوجات',
+                icon: UploadCloud
+              })}
+
             {/* LEVEL 1: PROJECTS 3-LEVEL NESTED ACCORDION */}
             {visibleSubTabs.length > 0 && (
             <div className="pt-0.5">
@@ -607,6 +615,13 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                 id: 'excel-logs-dashboard',
                 label: 'لوحة تحليل اللوجات',
                 icon: BarChart3
+              })}
+
+            {canAccessTab(currentUser, 'excel-logs-upload-center') &&
+              renderMainNavButton({
+                id: 'excel-logs-upload-center',
+                label: 'مركز رفع اللوجات',
+                icon: UploadCloud
               })}
 
             {/* LEVEL 1: PROJECTS 3-LEVEL NESTED ACCORDION */}
