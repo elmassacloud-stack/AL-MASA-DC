@@ -2,36 +2,55 @@ import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react'
 import {
   Search,
   X,
-  Building2,
   FileText,
-  CheckSquare,
-  User,
+  FileSpreadsheet,
   Paperclip,
   Hash,
   ArrowUpLeft,
-  History
+  History,
+  Layers,
+  RefreshCw,
+  Loader2,
+  Eye,
+  Download,
+  Copy,
+  Check,
+  BarChart3,
+  CloudUpload
 } from 'lucide-react';
 import {
   AppTabId,
   DailyReport,
-  ExecutedWork,
-  PersonalExpense,
   Project,
-  ProjectReviewItem,
-  ProjectTask,
-  SiteDeliverable,
+  SharedExcelLogFile,
   SubmittalStatusCode,
   UserProfile
 } from '../../types';
 import { canAccessProject, canAccessTab } from '../../utils/accessControl';
+import {
+  isStandaloneLogProjectId,
+  parseExcelLogAnalysisSummary
+} from '../../utils/excelLogAnalytics';
+import {
+  ExcelLogIndexSyncProgress,
+  getExcelLogVersionKey,
+  getInMemoryExcelLogSearchIndexes,
+  IndexedExcelLogRow,
+  IndexedExcelLogWorkbook,
+  loadAllCachedExcelLogIndexes,
+  subscribeExcelLogSearchIndex,
+  syncExcelLogSearchIndexes
+} from '../../utils/excelLogSearchIndex';
+import { dataService } from '../../services/dataService';
+
+export type GlobalSearchScope = 'all' | 'excel-logs' | 'daily-reports';
 
 export type GlobalSearchCategoryId =
-  | 'submittals'
-  | 'projects'
-  | 'reports'
-  | 'tasks'
-  | 'users'
-  | 'attachments';
+  | 'excel-log-rows'
+  | 'excel-log-sheets'
+  | 'report-submittals'
+  | 'daily-reports'
+  | 'report-attachments';
 
 export interface GlobalSearchResultTarget {
   tabId: AppTabId;
@@ -41,17 +60,32 @@ export interface GlobalSearchResultTarget {
   taskId?: string;
   queryHint?: string;
   section?: 'boq' | 'daily';
+  logId?: string;
+  sheetIndex?: number;
+  sheetName?: string;
+}
+
+interface ExcelLogRowPreviewData {
+  log: SharedExcelLogFile;
+  row: IndexedExcelLogRow;
+  projectName: string;
+  isStandalone: boolean;
 }
 
 interface SearchResultItem {
   id: string;
   category: GlobalSearchCategoryId;
+  scope: 'excel-logs' | 'daily-reports';
   title: string;
   subtitle?: string;
   codeBadge?: string;
+  revBadge?: string;
+  statusCode?: SubmittalStatusCode | 'OTHER';
+  isStandalone?: boolean;
   tabLabel: string;
   score: number;
-  target: GlobalSearchResultTarget;
+  target?: GlobalSearchResultTarget;
+  previewRow?: ExcelLogRowPreviewData;
 }
 
 interface SearchGroup {
@@ -66,16 +100,23 @@ interface GlobalSearchBarProps {
   currentUser: UserProfile;
   projects: Project[];
   reports: DailyReport[];
-  tasks: ProjectTask[];
-  users: UserProfile[];
-  siteDeliverables: SiteDeliverable[];
-  executedWorks: ExecutedWork[];
-  personalExpenses: PersonalExpense[];
-  projectReviews: ProjectReviewItem[];
+  sharedLogs: SharedExcelLogFile[];
   onSelectResult: (target: GlobalSearchResultTarget) => void;
 }
 
-const MAX_PER_GROUP = 5;
+interface PreparedLogRowEntry {
+  log: SharedExcelLogFile;
+  row: IndexedExcelLogRow;
+  projectName: string;
+  isStandalone: boolean;
+  normPrimary: string[];
+  normSecondary: string[];
+  fastHaystack: string;
+  compactHaystack: string;
+}
+
+const MAX_PER_GROUP = 7;
+const MAX_SCORED_LOG_ROWS_CANDIDATES = 400;
 const RECENT_SEARCHES_KEY = 'almasa_global_search_recent_v1';
 const MAX_RECENT_SEARCHES = 6;
 
@@ -108,10 +149,6 @@ function normalizeSearchText(value?: string | null): string {
   return out;
 }
 
-/**
- * Strips common Arabic definite/conjunction prefixes ("ال", "وال", "بال", "كال", "فال", "لل")
- * from individual words so "الماسه" matches "ماسه", "التقرير" matches "تقرير", etc.
- */
 function stripArabicPrefixesFromWord(word: string): string {
   if (word.length >= 5 && /^(?:وال|بال|كال|فال)/.test(word)) {
     return word.slice(3);
@@ -132,10 +169,6 @@ function stripArabicPrefixes(normalized: string): string {
     .trim();
 }
 
-/**
- * Relaxes common single-dot Arabic letter confusions (e.g. س/ش, د/ذ, ر/ز, ص/ض, ط/ظ, ع/غ, ف/ق, ح/خ, ت/ث)
- * so typing without dots or with a minor dot typo still finds the right record.
- */
 function foldArabicDots(normalized: string): string {
   return normalized
     .replace(/ث/g, 'ت')
@@ -176,16 +209,11 @@ const ARABIC_MONTH_KEYWORDS: Record<string, string> = {
   '12': 'ديسمبر dec december'
 };
 
-/**
- * Converts text mistyped in the wrong keyboard language (Arabic ↔ US QWERTY English),
- * e.g. "هق" → "ir", "سيهق" → "sdir", "hpl]" → "احمد".
- */
 function swapKeyboardLayout(raw: string): string {
   const input = (raw || '').trim();
   if (!input) return '';
   const hasArabic = /[\u0600-\u06FF]/.test(input);
   const hasLatin = /[a-zA-Z]/.test(input);
-  // Only swap when clearly typed in a single layout
   if (hasArabic && !hasLatin) {
     const replacedLamAlif = input.replace(/لا/g, 'b');
     return Array.from(replacedLamAlif)
@@ -262,22 +290,69 @@ function getReportStatusSearchAliases(status?: DailyReport['status']): string {
   return 'مقدم مرسل بانتظار المراجعة قيد المراجعة معلق submitted pending';
 }
 
-function getTaskStatusSearchAliases(task: ProjectTask, todayIso: string): string {
-  const tokens: string[] = [];
-  if (task.status === 'done') {
-    tokens.push('مكتمل مكتملة منجز منتهي تم done completed');
-  } else if (task.status === 'in_progress') {
-    tokens.push('قيد التنفيذ جاري شغال مفتوح open in progress');
-  } else {
-    tokens.push('معلق منتظر قيد الانتظار مفتوح open pending');
+function getStatusBadgeMeta(status?: SubmittalStatusCode | 'OTHER' | string): {
+  label: string;
+  className: string;
+} | null {
+  switch (String(status || '').toUpperCase()) {
+    case 'A':
+      return {
+        label: 'A',
+        className:
+          'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30'
+      };
+    case 'B':
+      return {
+        label: 'B',
+        className:
+          'bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-500/15 dark:text-teal-300 dark:border-teal-500/30'
+      };
+    case 'W':
+      return {
+        label: 'W',
+        className:
+          'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30'
+      };
+    case 'C':
+      return {
+        label: 'C',
+        className:
+          'bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-500/15 dark:text-orange-300 dark:border-orange-500/30'
+      };
+    case 'D':
+      return {
+        label: 'D',
+        className:
+          'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30'
+      };
+    case 'H':
+      return {
+        label: 'H',
+        className:
+          'bg-slate-100 text-slate-700 border-slate-200 dark:bg-zinc-700/60 dark:text-zinc-300 dark:border-zinc-600'
+      };
+    default:
+      return null;
   }
-  if (task.status !== 'done' && task.deadline && task.deadline < todayIso) {
-    tokens.push('متاخر متأخر متاخره متأخرة تاخير تأخير overdue late');
+}
+
+function getStatusFullArabicLabel(status?: SubmittalStatusCode | 'OTHER' | string): string {
+  switch (String(status || '').toUpperCase()) {
+    case 'A':
+      return 'معتمد (A)';
+    case 'B':
+      return 'معتمد بملاحظات (B)';
+    case 'W':
+      return 'قيد المراجعة (W)';
+    case 'C':
+      return 'إعادة تقديم / تعديل (C)';
+    case 'D':
+      return 'مرفوض (D)';
+    case 'H':
+      return 'موقوف مؤقتاً (H)';
+    default:
+      return 'غير محدد';
   }
-  if (task.priority === 'urgent') {
-    tokens.push('عاجل مهم هام urgent priority');
-  }
-  return tokens.join(' ');
 }
 
 function loadRecentSearches(): string[] {
@@ -321,7 +396,6 @@ function scoreFieldList(
   let best = 0;
   const isArabicQuery = /[\u0600-\u06FF]/.test(normQuery);
 
-  // Tier scores: primary fields always outrank secondary fields
   const exactScore = isPrimary ? 1000 : 340;
   const exactCompactScore = isPrimary ? 950 : 320;
   const prefixScore = isPrimary ? 800 : 300;
@@ -338,7 +412,6 @@ function scoreFieldList(
     compactQuery.length >= 2 && (allowCompactCode || normQuery.includes(' ') || isArabicQuery);
 
   for (const norm of normFields) {
-    // 1. Exact & prefix direct matches
     if (norm === normQuery) return exactScore;
     if (canCompact) {
       const compactNorm = norm.replace(CODE_SEPARATORS_RE, '');
@@ -355,7 +428,6 @@ function scoreFieldList(
       continue;
     }
 
-    // 2. Direct substring (word-start preferred over mid-word)
     const idx = norm.indexOf(normQuery);
     if (idx !== -1) {
       const prevChar = idx > 0 ? norm[idx - 1] : ' ';
@@ -365,7 +437,6 @@ function scoreFieldList(
       continue;
     }
 
-    // 3. Definite-article tolerant match (ال / وال / بال / لل ...)
     const strippedNorm = stripArabicPrefixes(norm);
     if (strippedQuery.length >= 2) {
       if (strippedNorm === strippedQuery && strippedExactScore > best) {
@@ -382,7 +453,6 @@ function scoreFieldList(
       }
     }
 
-    // 4. Space/separator-insensitive substring match ("عبدالله" ↔ "عبد الله", "IR-001" ↔ "IR_001")
     if (canCompact) {
       const compactNorm = norm.replace(CODE_SEPARATORS_RE, '');
       if (compactNorm.includes(compactQuery) && compactSubstrScore > best) {
@@ -400,7 +470,6 @@ function scoreFieldList(
       }
     }
 
-    // 5. Dot-relaxed Arabic fallback for queries >= 3 chars
     if (dotFoldedQuery.length >= 3 && isArabicQuery) {
       const dotFoldedNorm = foldArabicDots(strippedNorm);
       if (dotFoldedNorm.includes(dotFoldedQuery) && dotFoldedScore > best) {
@@ -436,7 +505,6 @@ function scoreSingleQuery(
     true
   );
 
-  // Only check secondary if we don't already have a stronger primary match
   if (best < 360 && normSecondary.length > 0) {
     const secScore = scoreFieldList(
       normQuery,
@@ -451,7 +519,6 @@ function scoreSingleQuery(
     if (secScore > best) best = secScore;
   }
 
-  // Multi-word cross-field token match (order-independent, prefix & dot tolerant)
   if (best === 0) {
     const queryTokens = normQuery.split(' ').filter(Boolean);
     if (queryTokens.length >= 2) {
@@ -487,12 +554,45 @@ function scoreSingleQuery(
   return best;
 }
 
-/**
- * Returns a relevance score (> 0 if matched, 0 if no match):
- * - Primary exact/prefix/partial matches rank highest (1000..360)
- * - Secondary & multi-word matches follow (340..160)
- * - Keyboard-layout-swapped matches always rank last (<= 140)
- */
+function scoreNormalizedFields(
+  normQuery: string,
+  compactQuery: string,
+  normPrimary: string[],
+  normSecondary: string[] = [],
+  allowCompactCode = false,
+  swappedQuery?: { norm: string; compact: string } | null
+): number {
+  if (!normQuery || (normPrimary.length === 0 && normSecondary.length === 0)) return 0;
+
+  const directScore = scoreSingleQuery(
+    normQuery,
+    compactQuery,
+    normPrimary,
+    normSecondary,
+    allowCompactCode
+  );
+  if (directScore > 0) return directScore;
+
+  if (
+    swappedQuery &&
+    swappedQuery.compact.length >= 2 &&
+    swappedQuery.norm !== normQuery
+  ) {
+    const rawSwapped = scoreSingleQuery(
+      swappedQuery.norm,
+      swappedQuery.compact,
+      normPrimary,
+      normSecondary,
+      true
+    );
+    if (rawSwapped > 0) {
+      return Math.max(10, Math.floor(rawSwapped * 0.14));
+    }
+  }
+
+  return 0;
+}
+
 function scoreMatch(
   normQuery: string,
   compactQuery: string,
@@ -517,51 +617,27 @@ function scoreMatch(
     if (norm) normSecondary.push(norm);
   }
 
-  if (normPrimary.length === 0 && normSecondary.length === 0) return 0;
-
-  const directScore = scoreSingleQuery(
+  return scoreNormalizedFields(
     normQuery,
     compactQuery,
     normPrimary,
     normSecondary,
-    allowCompactCode
+    allowCompactCode,
+    swappedQuery
   );
-  if (directScore > 0) return directScore;
-
-  if (
-    swappedQuery &&
-    swappedQuery.compact.length >= 2 &&
-    swappedQuery.norm !== normQuery
-  ) {
-    const rawSwapped = scoreSingleQuery(
-      swappedQuery.norm,
-      swappedQuery.compact,
-      normPrimary,
-      normSecondary,
-      true
-    );
-    if (rawSwapped > 0) {
-      // Scale into [10..140] so keyboard-swap fallbacks always appear after direct/tolerant matches
-      return Math.max(10, Math.floor(rawSwapped * 0.14));
-    }
-  }
-
-  return 0;
 }
 
 function getCategoryIcon(category: GlobalSearchCategoryId) {
   switch (category) {
-    case 'submittals':
+    case 'excel-log-rows':
+      return <FileSpreadsheet className="w-4 h-4 text-amber-600 dark:text-[#F5B301] shrink-0" />;
+    case 'excel-log-sheets':
+      return <Layers className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />;
+    case 'report-submittals':
       return <Hash className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />;
-    case 'projects':
-      return <Building2 className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />;
-    case 'reports':
-      return <FileText className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />;
-    case 'tasks':
-      return <CheckSquare className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />;
-    case 'users':
-      return <User className="w-4 h-4 text-violet-600 dark:text-violet-400 shrink-0" />;
-    case 'attachments':
+    case 'daily-reports':
+      return <FileText className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />;
+    case 'report-attachments':
       return <Paperclip className="w-4 h-4 text-cyan-600 dark:text-cyan-400 shrink-0" />;
   }
 }
@@ -570,25 +646,226 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
   currentUser,
   projects,
   reports,
-  tasks,
-  users,
-  siteDeliverables,
-  executedWorks,
-  personalExpenses,
-  projectReviews,
+  sharedLogs,
   onSelectResult
 }) => {
   const [query, setQuery] = useState('');
+  const [scope, setScope] = useState<GlobalSearchScope>('all');
   const [isDesktopOpen, setIsDesktopOpen] = useState(false);
   const [isMobileModalOpen, setIsMobileModalOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const [recentSearches, setRecentSearches] = useState<string[]>(() => loadRecentSearches());
+  const [indexedWorkbooks, setIndexedWorkbooks] = useState<Map<string, IndexedExcelLogWorkbook>>(
+    () => getInMemoryExcelLogSearchIndexes()
+  );
+  const [syncProgress, setSyncProgress] = useState<ExcelLogIndexSyncProgress | null>(null);
+  const [previewModalData, setPreviewModalData] = useState<ExcelLogRowPreviewData | null>(null);
+  const [isDownloadingPreview, setIsDownloadingPreview] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
 
   const desktopContainerRef = useRef<HTMLDivElement | null>(null);
   const desktopInputRef = useRef<HTMLInputElement | null>(null);
   const mobileInputRef = useRef<HTMLInputElement | null>(null);
+  const syncAbortRef = useRef<AbortController | null>(null);
+  const hasAutoSyncedSignatureRef = useRef<string>('');
 
   const isAdmin = currentUser.role === 'admin';
+  const canExcelLogsTab = canAccessTab(currentUser, 'excel-logs');
+  const canExcelLogsDashboard = canAccessTab(currentUser, 'excel-logs-dashboard');
+  const canExcelLogsUploadCenter = canAccessTab(currentUser, 'excel-logs-upload-center');
+  const canSearchExcelLogs =
+    isAdmin || canExcelLogsTab || canExcelLogsDashboard || canExcelLogsUploadCenter;
+  const canReportsTab = canAccessTab(currentUser, 'reports');
+  const canMySubmissions = canAccessTab(currentUser, 'my-submissions');
+  const canSearchReports = canReportsTab || canMySubmissions;
+
+  // Accessible uploaded Excel logs (latest per project or all distinct logs authorized for the user)
+  const accessibleLogs = useMemo(() => {
+    if (!canSearchExcelLogs) return [];
+    const list: SharedExcelLogFile[] = [];
+    for (const log of sharedLogs) {
+      if (!log?.id || !log.projectId) continue;
+      if (isStandaloneLogProjectId(log.projectId)) {
+        if (isAdmin || canExcelLogsDashboard || canExcelLogsUploadCenter) {
+          list.push(log);
+        }
+      } else if (canAccessProject(currentUser, log.projectId)) {
+        list.push(log);
+      }
+    }
+    return list;
+  }, [
+    canSearchExcelLogs,
+    sharedLogs,
+    isAdmin,
+    canExcelLogsDashboard,
+    canExcelLogsUploadCenter,
+    currentUser
+  ]);
+
+  const projectNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const p of projects) {
+      map.set(p.id, p.name);
+    }
+    return map;
+  }, [projects]);
+
+  // Hydrate IndexedDB cache on mount and subscribe to live index updates
+  useEffect(() => {
+    let active = true;
+    void loadAllCachedExcelLogIndexes().then((loaded) => {
+      if (active) setIndexedWorkbooks(loaded);
+    });
+    const unsubscribe = subscribeExcelLogSearchIndex(() => {
+      if (active) setIndexedWorkbooks(getInMemoryExcelLogSearchIndexes());
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  const triggerIndexSync = useCallback(
+    (forceRefresh = false) => {
+      if (!canSearchExcelLogs || accessibleLogs.length === 0) return;
+      syncAbortRef.current?.abort();
+      const controller = new AbortController();
+      syncAbortRef.current = controller;
+
+      void syncExcelLogSearchIndexes(
+        accessibleLogs,
+        (log) => dataService.fetchSharedExcelLogBuffer(log),
+        {
+          forceRefresh,
+          concurrency: 2,
+          signal: controller.signal,
+          onProgress: (prog) => {
+            if (!controller.signal.aborted) {
+              setSyncProgress(prog);
+            }
+          }
+        }
+      );
+    },
+    [canSearchExcelLogs, accessibleLogs]
+  );
+
+  // Automatically sync missing/updated Excel log indexes when user opens search
+  const isSearchOpen = isDesktopOpen || isMobileModalOpen;
+  const accessibleLogsSignature = useMemo(
+    () => accessibleLogs.map((l) => `${l.id}:${getExcelLogVersionKey(l)}`).join('|'),
+    [accessibleLogs]
+  );
+
+  useEffect(() => {
+    if (!isSearchOpen || !canSearchExcelLogs || accessibleLogs.length === 0) return;
+    const hasMissing = accessibleLogs.some((log) => {
+      const cached = indexedWorkbooks.get(log.id);
+      return !cached || cached.versionKey !== getExcelLogVersionKey(log);
+    });
+    if (!hasMissing) return;
+    if (hasAutoSyncedSignatureRef.current === accessibleLogsSignature) return;
+    hasAutoSyncedSignatureRef.current = accessibleLogsSignature;
+    triggerIndexSync(false);
+  }, [
+    isSearchOpen,
+    canSearchExcelLogs,
+    accessibleLogs,
+    indexedWorkbooks,
+    accessibleLogsSignature,
+    triggerIndexSync
+  ]);
+
+  useEffect(() => {
+    return () => {
+      syncAbortRef.current?.abort();
+    };
+  }, []);
+
+  // Pre-normalize indexed Excel log rows once per index update for instant (<5ms) search
+  const preparedLogRows = useMemo<PreparedLogRowEntry[]>(() => {
+    if (!canSearchExcelLogs || accessibleLogs.length === 0) return [];
+    const entries: PreparedLogRowEntry[] = [];
+
+    for (const log of accessibleLogs) {
+      const wb = indexedWorkbooks.get(log.id);
+      if (!wb || !Array.isArray(wb.rows) || wb.rows.length === 0) continue;
+      const resolvedProjectName =
+        (!isStandaloneLogProjectId(log.projectId) && projectNameById.get(log.projectId)) ||
+        log.projectName ||
+        wb.projectName ||
+        'مشروع';
+      const standalone = isStandaloneLogProjectId(log.projectId);
+      const normProject = normalizeSearchText(resolvedProjectName);
+      const normFile = normalizeSearchText(log.fileName);
+
+      for (const row of wb.rows) {
+        const normPrimary: string[] = [];
+        const pCode = normalizeSearchText(row.code);
+        const pDesc = normalizeSearchText(row.description);
+        if (pCode) normPrimary.push(pCode);
+        if (pDesc) normPrimary.push(pDesc);
+
+        const normSecondary: string[] = [];
+        const sSheet = normalizeSearchText(row.sheetName);
+        const sDisc = normalizeSearchText(row.discipline);
+        const sRev = normalizeSearchText(row.rev ? `rev ${row.rev} ${row.rev}` : '');
+        const sStatus = normalizeSearchText(
+          `${getSubmittalStatusSearchAliases(row.statusCode)} ${row.statusRaw}`
+        );
+        const sDates = normalizeSearchText(`${row.submissionDate} ${row.replyDate}`);
+        const sLoc = normalizeSearchText(row.location);
+        const sRemarks = normalizeSearchText(row.remarks);
+
+        if (sSheet) normSecondary.push(sSheet);
+        if (normProject) normSecondary.push(normProject);
+        if (sDisc) normSecondary.push(sDisc);
+        if (sRev) normSecondary.push(sRev);
+        if (sStatus) normSecondary.push(sStatus);
+        if (sDates) normSecondary.push(sDates);
+        if (sLoc) normSecondary.push(sLoc);
+        if (sRemarks) normSecondary.push(sRemarks);
+        if (normFile) normSecondary.push(normFile);
+
+        const fastHaystack = `${normPrimary.join(' ')} ${normSecondary.join(' ')}`;
+        const compactHaystack = fastHaystack.replace(CODE_SEPARATORS_RE, '');
+
+        entries.push({
+          log,
+          row,
+          projectName: resolvedProjectName,
+          isStandalone: standalone,
+          normPrimary,
+          normSecondary,
+          fastHaystack,
+          compactHaystack
+        });
+      }
+    }
+
+    return entries;
+  }, [canSearchExcelLogs, accessibleLogs, indexedWorkbooks, projectNameById]);
+
+  const indexStats = useMemo(() => {
+    let indexedLogsCount = 0;
+    let totalRowsCount = 0;
+    for (const log of accessibleLogs) {
+      const wb = indexedWorkbooks.get(log.id);
+      if (wb && wb.versionKey === getExcelLogVersionKey(log)) {
+        indexedLogsCount += 1;
+        totalRowsCount += wb.totalRows;
+      } else if (wb) {
+        totalRowsCount += wb.totalRows;
+      }
+    }
+    return {
+      totalLogs: accessibleLogs.length,
+      indexedLogs: indexedLogsCount,
+      totalRows: totalRowsCount
+    };
+  }, [accessibleLogs, indexedWorkbooks]);
+
   const normQuery = useMemo(() => normalizeSearchText(query), [query]);
   const compactQuery = useMemo(() => compactSearchCode(query), [query]);
   const swappedQuery = useMemo(() => {
@@ -622,115 +899,268 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
     saveRecentSearches([]);
   }, []);
 
-  const groups: SearchGroup[] = useMemo(() => {
-    if (!normQuery) return [];
+  const searchResultsBundle = useMemo(() => {
+    if (!normQuery) {
+      return {
+        allGroups: [] as SearchGroup[],
+        excelLogsTotal: 0,
+        dailyReportsTotal: 0
+      };
+    }
 
     const todayIso = getLocalIsoDateOffset(0);
     const yesterdayIso = getLocalIsoDateOffset(-1);
 
-    const canReports = canAccessTab(currentUser, 'reports');
-    const canProjectsTab = canAccessTab(currentUser, 'projects');
-    const canDeliverables = canAccessTab(currentUser, 'site-deliverables');
-    const canExecuted = canAccessTab(currentUser, 'executed-works');
-    const canTasksTab = canAccessTab(currentUser, isAdmin ? 'tasks' : 'my-tasks');
-    const canUsersTab = canAccessTab(currentUser, 'users');
-    const canMySubmissions = canAccessTab(currentUser, 'my-submissions');
-    const canMyExpenses = canAccessTab(currentUser, 'my-expenses');
-    const canProjectReviews = canAccessTab(currentUser, 'project-reviews');
+    const excelLogRowsAll: SearchResultItem[] = [];
+    const excelLogSheetsAll: SearchResultItem[] = [];
+    const reportSubmittalsAll: SearchResultItem[] = [];
+    const dailyReportsAll: SearchResultItem[] = [];
+    const reportAttachmentsAll: SearchResultItem[] = [];
 
-    const resolveProjectLandingTab = (): AppTabId | null => {
-      if (canReports) return 'reports';
-      if (canDeliverables) return 'site-deliverables';
-      if (canExecuted) return 'executed-works';
-      if (canAccessTab(currentUser, 'submittal-tracker')) return 'submittal-tracker';
-      if (canAccessTab(currentUser, 'excel-logs')) return 'excel-logs';
-      if (canProjectsTab) return 'projects';
-      return null;
-    };
+    // 1. Uploaded Excel Log Rows (Deep Row-Level Search across all indexed sheets)
+    if (canSearchExcelLogs && preparedLogRows.length > 0) {
+      const queryTokens = normQuery.split(' ').filter(Boolean);
+      const isArabicQuery = /[\u0600-\u06FF]/.test(normQuery);
+      const strippedFirst = queryTokens[0] ? stripArabicPrefixesFromWord(queryTokens[0]) : '';
+      const compactSwapped = swappedQuery?.compact || '';
+      let scoredCandidates = 0;
 
-    const submittalsAll: SearchResultItem[] = [];
-    const projectsAll: SearchResultItem[] = [];
-    const reportsAll: SearchResultItem[] = [];
-    const tasksAll: SearchResultItem[] = [];
-    const usersAll: SearchResultItem[] = [];
-    const attachmentsAll: SearchResultItem[] = [];
+      for (let i = 0; i < preparedLogRows.length; i++) {
+        const entry = preparedLogRows[i];
 
-    // 1. Projects
-    const projectTargetTab = resolveProjectLandingTab();
-    if (projectTargetTab) {
-      for (const p of projects) {
-        if (!canAccessProject(currentUser, p.id)) continue;
-        const score = scoreMatch(
+        // Ultra-fast pre-filter before full fuzzy scoring
+        let passesFastGate = false;
+        if (entry.fastHaystack.includes(normQuery)) {
+          passesFastGate = true;
+        } else if (compactQuery.length >= 2 && entry.compactHaystack.includes(compactQuery)) {
+          passesFastGate = true;
+        } else if (
+          queryTokens.length >= 2 &&
+          queryTokens.every(
+            (tok) =>
+              entry.fastHaystack.includes(tok) ||
+              entry.compactHaystack.includes(tok.replace(CODE_SEPARATORS_RE, '')) ||
+              (isArabicQuery && stripArabicPrefixesFromWord(tok).length >= 2 && entry.fastHaystack.includes(stripArabicPrefixesFromWord(tok)))
+          )
+        ) {
+          passesFastGate = true;
+        } else if (isArabicQuery && strippedFirst.length >= 2 && entry.fastHaystack.includes(strippedFirst)) {
+          passesFastGate = true;
+        } else if (compactSwapped.length >= 2 && entry.compactHaystack.includes(compactSwapped)) {
+          passesFastGate = true;
+        } else if (isArabicQuery && normQuery.length >= 3) {
+          // Allow dot-folded Arabic fallback
+          const folded = foldArabicDots(stripArabicPrefixes(normQuery));
+          if (folded.length >= 3 && foldArabicDots(entry.fastHaystack).includes(folded)) {
+            passesFastGate = true;
+          }
+        }
+
+        if (!passesFastGate) continue;
+
+        const rowScore = scoreNormalizedFields(
           normQuery,
           compactQuery,
-          [p.name, p.code],
-          [p.location, p.clientName],
+          entry.normPrimary,
+          entry.normSecondary,
           true,
           swappedQuery
         );
-        if (score > 0) {
-          projectsAll.push({
-            id: `project:${p.id}`,
-            category: 'projects',
-            title: p.name,
-            subtitle: [p.location, p.clientName].filter(Boolean).join(' • ') || undefined,
-            codeBadge: p.code || undefined,
-            score,
-            tabLabel:
-              projectTargetTab === 'reports'
-                ? 'التقارير'
-                : projectTargetTab === 'site-deliverables'
-                  ? 'استلامات الموقع'
-                  : projectTargetTab === 'executed-works'
-                    ? 'الأعمال المنفذة'
-                    : projectTargetTab === 'submittal-tracker'
-                      ? 'تتبع التقديمات'
-                      : projectTargetTab === 'excel-logs'
-                        ? 'شيت اللوج'
-                        : 'إدارة المشاريع',
-            target: {
-              tabId: projectTargetTab,
-              projectId: projectTargetTab === 'projects' ? undefined : p.id
+
+        if (rowScore > 0) {
+          scoredCandidates += 1;
+          const canDeepLinkToExcelTab = !entry.isStandalone && canExcelLogsTab;
+          const dateHint = entry.row.submissionDate || entry.row.replyDate || '';
+          const subtitleParts = [
+            entry.projectName,
+            entry.row.sheetName,
+            entry.row.discipline || undefined,
+            dateHint || undefined
+          ].filter(Boolean);
+
+          excelLogRowsAll.push({
+            id: `logrow:${entry.log.id}:${entry.row.sheetIndex}:${entry.row.rowIndex}:${entry.row.code}`,
+            category: 'excel-log-rows',
+            scope: 'excel-logs',
+            title: entry.row.description || entry.row.code || entry.row.sheetName,
+            subtitle: subtitleParts.join(' • '),
+            codeBadge: entry.row.code || undefined,
+            revBadge: entry.row.rev ? `Rev ${entry.row.rev}` : undefined,
+            statusCode: entry.row.statusCode,
+            isStandalone: entry.isStandalone,
+            tabLabel: canDeepLinkToExcelTab ? 'شيت اللوج' : 'معاينة البند',
+            score: rowScore,
+            target: canDeepLinkToExcelTab
+              ? {
+                  tabId: 'excel-logs',
+                  projectId: entry.log.projectId,
+                  logId: entry.log.id,
+                  sheetIndex: entry.row.sheetIndex,
+                  sheetName: entry.row.sheetName,
+                  queryHint: entry.row.code || entry.row.description
+                }
+              : undefined,
+            previewRow: {
+              log: entry.log,
+              row: entry.row,
+              projectName: entry.projectName,
+              isStandalone: entry.isStandalone
             }
           });
+
+          if (scoredCandidates >= MAX_SCORED_LOG_ROWS_CANDIDATES) {
+            break;
+          }
         }
       }
     }
 
-    // 2. Reports, Report Submittals, and Report Attachments
-    for (const r of reports) {
-      const accessible = canAccessProject(currentUser, r.projectId) || r.senderId === currentUser.id;
-      if (!accessible) continue;
+    // 2. Uploaded Excel Log Files & Internal Sheets (Instant metadata search from analysisSummaryJson)
+    if (canSearchExcelLogs && accessibleLogs.length > 0) {
+      for (const log of accessibleLogs) {
+        const standalone = isStandaloneLogProjectId(log.projectId);
+        const resolvedProjectName =
+          (!standalone && projectNameById.get(log.projectId)) || log.projectName || 'مشروع';
+        const canDeepLinkToExcelTab = !standalone && canExcelLogsTab;
+        const summary = parseExcelLogAnalysisSummary(log.analysisSummaryJson);
 
-      const reportTab: AppTabId | null = canReports
-        ? 'reports'
-        : canMySubmissions && r.senderId === currentUser.id
-          ? 'my-submissions'
-          : null;
+        // File / Project log match
+        const fileScore = scoreMatch(
+          normQuery,
+          compactQuery,
+          [log.fileName, resolvedProjectName, log.sourceLabel],
+          [log.uploaderName, summary ? summary.sheetNames.join(' ') : ''],
+          true,
+          swappedQuery
+        );
+        if (fileScore > 0) {
+          const targetTab: AppTabId | null = canDeepLinkToExcelTab
+            ? 'excel-logs'
+            : canExcelLogsDashboard
+              ? 'excel-logs-dashboard'
+              : canExcelLogsUploadCenter
+                ? 'excel-logs-upload-center'
+                : null;
 
-      if (reportTab) {
-        // Daily Report match (includes flexible dates & status keywords)
+          if (targetTab) {
+            excelLogSheetsAll.push({
+              id: `logfile:${log.id}`,
+              category: 'excel-log-sheets',
+              scope: 'excel-logs',
+              title: log.fileName,
+              subtitle: [
+                resolvedProjectName,
+                summary ? `${summary.sheetsCount} ورقة • ${summary.totalRows.toLocaleString('en-US')} بند` : undefined
+              ]
+                .filter(Boolean)
+                .join(' • '),
+              codeBadge: log.sourceLabel || undefined,
+              isStandalone: standalone,
+              tabLabel:
+                targetTab === 'excel-logs'
+                  ? 'شيت اللوج'
+                  : targetTab === 'excel-logs-dashboard'
+                    ? 'لوحة اللوجات'
+                    : 'مركز الرفع',
+              score: fileScore,
+              target: {
+                tabId: targetTab,
+                projectId: targetTab === 'excel-logs' ? log.projectId : undefined,
+                logId: log.id
+              }
+            });
+          }
+        }
+
+        // Individual internal sheet names & lastCode match
+        if (summary?.sheets?.length) {
+          for (const sheet of summary.sheets) {
+            const sheetScore = scoreMatch(
+              normQuery,
+              compactQuery,
+              [sheet.sheetName, sheet.lastCode],
+              [resolvedProjectName, log.fileName],
+              true,
+              swappedQuery
+            );
+            if (sheetScore > 0) {
+              const targetTab: AppTabId | null = canDeepLinkToExcelTab
+                ? 'excel-logs'
+                : canExcelLogsDashboard
+                  ? 'excel-logs-dashboard'
+                  : canExcelLogsUploadCenter
+                    ? 'excel-logs-upload-center'
+                    : null;
+
+              if (targetTab) {
+                excelLogSheetsAll.push({
+                  id: `logsheet:${log.id}:${sheet.sheetIndex}:${sheet.sheetName}`,
+                  category: 'excel-log-sheets',
+                  scope: 'excel-logs',
+                  title: `${sheet.sheetName} — ${resolvedProjectName}`,
+                  subtitle: [
+                    `${sheet.totalRows.toLocaleString('en-US')} بند`,
+                    `اعتماد ${sheet.approvalRate}%`,
+                    sheet.lastCode ? `آخر كود: ${sheet.lastCode}` : undefined
+                  ]
+                    .filter(Boolean)
+                    .join(' • '),
+                  codeBadge: sheet.lastCode || sheet.sheetName,
+                  isStandalone: standalone,
+                  tabLabel: targetTab === 'excel-logs' ? 'شيت اللوج' : 'لوحة اللوجات',
+                  score: sheetScore,
+                  target: {
+                    tabId: targetTab,
+                    projectId: targetTab === 'excel-logs' ? log.projectId : undefined,
+                    logId: log.id,
+                    sheetIndex: sheet.sheetIndex,
+                    sheetName: sheet.sheetName
+                  }
+                });
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // 3. Daily Reports, Report Submittals, and Report Attachments
+    if (canSearchReports) {
+      for (const r of reports) {
+        const accessible = canAccessProject(currentUser, r.projectId) || r.senderId === currentUser.id;
+        if (!accessible) continue;
+
+        const reportTab: AppTabId | null = canReportsTab
+          ? 'reports'
+          : canMySubmissions && r.senderId === currentUser.id
+            ? 'my-submissions'
+            : null;
+        if (!reportTab) continue;
+
         const reportDateAliases = expandDateSearchAliases(r.reportDate, todayIso, yesterdayIso);
         const reportStatusAliases = getReportStatusSearchAliases(r.status);
+
+        // Daily Report match
         const reportScore = scoreMatch(
           normQuery,
           compactQuery,
-          [r.reportDate],
-          [r.projectName, reportDateAliases, reportStatusAliases, r.senderName, r.senderEmail, r.notes],
+          [r.reportDate, r.projectName],
+          [reportDateAliases, reportStatusAliases, r.senderName, r.senderEmail, r.notes],
           false,
           swappedQuery
         );
         if (reportScore > 0) {
-          reportsAll.push({
+          dailyReportsAll.push({
             id: `report:${r.id}`,
-            category: 'reports',
+            category: 'daily-reports',
+            scope: 'daily-reports',
             title: `تقرير يومي — ${r.projectName}`,
-            subtitle: [r.senderName, r.notes ? r.notes.slice(0, 60) : undefined]
+            subtitle: [r.senderName, r.notes ? r.notes.slice(0, 65) : undefined]
               .filter(Boolean)
               .join(' • '),
             codeBadge: r.reportDate,
+            tabLabel: reportTab === 'reports' ? 'التقارير اليومية' : 'تقديماتي',
             score: reportScore,
-            tabLabel: reportTab === 'reports' ? 'التقارير' : 'تقديماتي',
             target: {
               tabId: reportTab,
               projectId: r.projectId,
@@ -739,54 +1169,66 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
           });
         }
 
-        // Submittal / IR / Ref No inside report
+        // Submittal / IR / Ref No inside Daily Report
         const works = [...(r.submittedWorks || []), ...(r.receivedWorks || [])];
         const seenSub = new Set<string>();
         for (const item of works) {
           const code = item.submittalNumber?.trim();
-          if (!code) continue;
-          const dedupKey = `${code.toLowerCase()}::${item.rev ?? ''}`;
+          const desc = item.itemDescription?.trim();
+          if (!code && !desc) continue;
+          const dedupKey = `${(code || '').toLowerCase()}::${item.rev ?? ''}::${(desc || '').slice(0, 30)}`;
           if (seenSub.has(dedupKey)) continue;
           const subScore = scoreMatch(
             normQuery,
             compactQuery,
-            [code, item.itemDescription],
-            [getSubmittalStatusSearchAliases(item.status), reportDateAliases],
+            [code, desc],
+            [r.projectName, getSubmittalStatusSearchAliases(item.status), reportDateAliases, r.senderName],
             true,
             swappedQuery
           );
           if (subScore > 0) {
             seenSub.add(dedupKey);
-            submittalsAll.push({
+            reportSubmittalsAll.push({
               id: `sub:report:${r.id}:${dedupKey}`,
-              category: 'submittals',
-              title: item.itemDescription || code,
+              category: 'report-submittals',
+              scope: 'daily-reports',
+              title: desc || code || 'تقديمة',
               subtitle: `${r.projectName} • ${r.reportDate}`,
-              codeBadge: code,
+              codeBadge: code || undefined,
+              revBadge: item.rev ? `Rev ${item.rev}` : undefined,
+              statusCode: item.status,
+              tabLabel: reportTab === 'reports' ? 'التقارير اليومية' : 'تقديماتي',
               score: subScore,
-              tabLabel: reportTab === 'reports' ? 'التقارير' : 'تقديماتي',
               target: {
                 tabId: reportTab,
                 projectId: r.projectId,
                 reportId: r.id,
-                submittalNumber: code
+                submittalNumber: code || undefined
               }
             });
           }
         }
 
-        // Report Attachments
+        // Daily Report Attachments
         for (const att of r.attachments || []) {
           if (!att?.name) continue;
-          const attScore = scoreMatch(normQuery, compactQuery, [att.name], [], true, swappedQuery);
+          const attScore = scoreMatch(
+            normQuery,
+            compactQuery,
+            [att.name],
+            [r.projectName, reportDateAliases],
+            true,
+            swappedQuery
+          );
           if (attScore > 0) {
-            attachmentsAll.push({
+            reportAttachmentsAll.push({
               id: `att:report:${r.id}:${att.id || att.name}`,
-              category: 'attachments',
+              category: 'report-attachments',
+              scope: 'daily-reports',
               title: att.name,
-              subtitle: `مرفق تقرير • ${r.projectName} • ${r.reportDate}`,
+              subtitle: `مرفق تقرير يومي • ${r.projectName} • ${r.reportDate}`,
+              tabLabel: reportTab === 'reports' ? 'التقارير اليومية' : 'تقديماتي',
               score: attScore,
-              tabLabel: reportTab === 'reports' ? 'التقارير' : 'تقديماتي',
               target: {
                 tabId: reportTab,
                 projectId: r.projectId,
@@ -798,276 +1240,19 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
       }
     }
 
-    // 3. Site Deliverables (submittalNumber + fileName)
-    if (canDeliverables) {
-      for (const d of siteDeliverables) {
-        const accessible = canAccessProject(currentUser, d.projectId) || d.senderId === currentUser.id;
-        if (!accessible) continue;
-
-        if (d.submittalNumber) {
-          const delivScore = scoreMatch(
-            normQuery,
-            compactQuery,
-            [d.submittalNumber, d.title],
-            [],
-            true,
-            swappedQuery
-          );
-          if (delivScore > 0) {
-            submittalsAll.push({
-              id: `sub:deliv:${d.id}`,
-              category: 'submittals',
-              title: d.title || d.submittalNumber,
-              subtitle: `استلامات الموقع • ${d.projectName}`,
-              codeBadge: d.submittalNumber,
-              score: delivScore,
-              tabLabel: 'استلامات الموقع',
-              target: {
-                tabId: 'site-deliverables',
-                projectId: d.projectId,
-                queryHint: d.submittalNumber
-              }
-            });
-          }
-        }
-
-        if (d.fileName) {
-          const fileScore = scoreMatch(normQuery, compactQuery, [d.fileName], [], true, swappedQuery);
-          if (fileScore > 0) {
-            attachmentsAll.push({
-              id: `att:deliv:${d.id}`,
-              category: 'attachments',
-              title: d.fileName,
-              subtitle: `استلامات الموقع • ${d.projectName}`,
-              codeBadge: d.submittalNumber || undefined,
-              score: fileScore,
-              tabLabel: 'استلامات الموقع',
-              target: {
-                tabId: 'site-deliverables',
-                projectId: d.projectId,
-                queryHint: d.fileName
-              }
-            });
-          }
-        }
-      }
-    }
-
-    // 4. Executed Works (relatedSubmittalNumber + attachments)
-    if (canExecuted) {
-      for (const w of executedWorks) {
-        if (!canAccessProject(currentUser, w.projectId)) continue;
-
-        if (w.relatedSubmittalNumber) {
-          const workScore = scoreMatch(
-            normQuery,
-            compactQuery,
-            [w.relatedSubmittalNumber, w.workDescription],
-            [expandDateSearchAliases(w.workDate, todayIso, yesterdayIso)],
-            true,
-            swappedQuery
-          );
-          if (workScore > 0) {
-            submittalsAll.push({
-              id: `sub:work:${w.id}`,
-              category: 'submittals',
-              title: w.workDescription || w.relatedSubmittalNumber,
-              subtitle: `الأعمال المنفذة • ${w.projectName} • ${w.workDate}`,
-              codeBadge: w.relatedSubmittalNumber,
-              score: workScore,
-              tabLabel: 'الأعمال المنفذة',
-              target: {
-                tabId: 'executed-works',
-                projectId: w.projectId,
-                section: 'daily',
-                queryHint: w.relatedSubmittalNumber
-              }
-            });
-          }
-        }
-
-        for (const att of w.attachments || []) {
-          if (!att?.name) continue;
-          const attScore = scoreMatch(normQuery, compactQuery, [att.name], [], true, swappedQuery);
-          if (attScore > 0) {
-            attachmentsAll.push({
-              id: `att:work:${w.id}:${att.id || att.name}`,
-              category: 'attachments',
-              title: att.name,
-              subtitle: `الأعمال المنفذة • ${w.projectName} • ${w.workDate}`,
-              score: attScore,
-              tabLabel: 'الأعمال المنفذة',
-              target: {
-                tabId: 'executed-works',
-                projectId: w.projectId,
-                section: 'daily',
-                queryHint: att.name
-              }
-            });
-          }
-        }
-      }
-    }
-
-    // 5. Tasks + Task Attachments
-    if (canTasksTab) {
-      const targetTaskTab: AppTabId = isAdmin ? 'tasks' : 'my-tasks';
-      for (const t of tasks) {
-        const accessible =
-          canAccessProject(currentUser, t.projectId) &&
-          (isAdmin || !t.assignedToUserId || t.assignedToUserId === currentUser.id);
-        if (!accessible) continue;
-
-        const taskScore = scoreMatch(
-          normQuery,
-          compactQuery,
-          [t.title],
-          [
-            t.description,
-            t.projectName,
-            t.assignedToUserName,
-            getTaskStatusSearchAliases(t, todayIso),
-            expandDateSearchAliases(t.deadline, todayIso, yesterdayIso)
-          ],
-          false,
-          swappedQuery
-        );
-        if (taskScore > 0) {
-          tasksAll.push({
-            id: `task:${t.id}`,
-            category: 'tasks',
-            title: t.title,
-            subtitle: [t.projectName, t.assignedToUserName].filter(Boolean).join(' • '),
-            codeBadge: t.deadline || undefined,
-            score: taskScore,
-            tabLabel: 'المهام',
-            target: {
-              tabId: targetTaskTab,
-              projectId: isAdmin ? t.projectId : undefined,
-              taskId: t.id,
-              queryHint: t.title
-            }
-          });
-        }
-
-        for (const att of t.attachments || []) {
-          if (!att?.name) continue;
-          const attScore = scoreMatch(normQuery, compactQuery, [att.name], [], true, swappedQuery);
-          if (attScore > 0) {
-            attachmentsAll.push({
-              id: `att:task:${t.id}:${att.id}`,
-              category: 'attachments',
-              title: att.name,
-              subtitle: `مرفق مهمة • ${t.title}`,
-              score: attScore,
-              tabLabel: 'المهام',
-              target: {
-                tabId: targetTaskTab,
-                projectId: isAdmin ? t.projectId : undefined,
-                taskId: t.id,
-                queryHint: t.title
-              }
-            });
-          }
-        }
-      }
-    }
-
-    // 6. Users / Engineers (Admin users tab)
-    if (canUsersTab) {
-      for (const u of users) {
-        const userScore = scoreMatch(
-          normQuery,
-          compactQuery,
-          [u.displayName],
-          [u.email, u.jobTitle, u.phone],
-          false,
-          swappedQuery
-        );
-        if (userScore > 0) {
-          usersAll.push({
-            id: `user:${u.id}`,
-            category: 'users',
-            title: u.displayName,
-            subtitle: [u.jobTitle, u.email].filter(Boolean).join(' • '),
-            codeBadge: u.role === 'admin' ? 'Admin' : 'Site',
-            score: userScore,
-            tabLabel: 'إدارة المستخدمين',
-            target: {
-              tabId: 'users',
-              queryHint: u.displayName
-            }
-          });
-        }
-      }
-    }
-
-    // 7. Expense Receipts & Project Review Attachments
-    if (canMyExpenses) {
-      for (const exp of personalExpenses) {
-        if (!isAdmin && exp.userId !== currentUser.id) continue;
-        const receiptName = exp.receipt?.name;
-        if (receiptName) {
-          const expScore = scoreMatch(
-            normQuery,
-            compactQuery,
-            [receiptName],
-            [exp.description, expandDateSearchAliases(exp.expenseDate, todayIso, yesterdayIso)],
-            true,
-            swappedQuery
-          );
-          if (expScore > 0) {
-            attachmentsAll.push({
-              id: `att:expense:${exp.id}`,
-              category: 'attachments',
-              title: receiptName,
-              subtitle: `إيصال مصروف • ${exp.description}`,
-              codeBadge: exp.expenseDate,
-              score: expScore,
-              tabLabel: 'مصاريفي',
-              target: { tabId: 'my-expenses' }
-            });
-          }
-        }
-      }
-    }
-
-    if (canProjectReviews) {
-      for (const item of projectReviews) {
-        const attName = item.reportAttachment?.name;
-        if (!attName) continue;
-        const revScore = scoreMatch(
-          normQuery,
-          compactQuery,
-          [attName],
-          [item.itemName, item.projectName],
-          true,
-          swappedQuery
-        );
-        if (revScore > 0) {
-          attachmentsAll.push({
-            id: `att:review:${item.id}`,
-            category: 'attachments',
-            title: attName,
-            subtitle: `المراجعة والتقارير • ${item.projectName} • ${item.itemName}`,
-            score: revScore,
-            tabLabel: 'المراجعة والتقارير',
-            target: { tabId: 'project-reviews', projectId: item.projectId }
-          });
-        }
-      }
-    }
-
-    const rawGroups: Array<{ id: GlobalSearchCategoryId; label: string; list: SearchResultItem[] }> = [
-      { id: 'submittals', label: 'أرقام التقديمات (Submittal / IR)', list: submittalsAll },
-      { id: 'projects', label: 'المشاريع', list: projectsAll },
-      { id: 'reports', label: 'التقارير اليومية', list: reportsAll },
-      { id: 'tasks', label: 'المهام', list: tasksAll },
-      { id: 'users', label: 'المهندسون والمستخدمون', list: usersAll },
-      { id: 'attachments', label: 'الملفات المرفقة', list: attachmentsAll }
+    const rawGroups: Array<{
+      id: GlobalSearchCategoryId;
+      label: string;
+      list: SearchResultItem[];
+    }> = [
+      { id: 'excel-log-rows', label: 'بنود شيتات اللوج المرفوعة', list: excelLogRowsAll },
+      { id: 'excel-log-sheets', label: 'ملفات وأوراق شيتات اللوج', list: excelLogSheetsAll },
+      { id: 'report-submittals', label: 'تقديمات التقارير اليومية (Submittal / IR)', list: reportSubmittalsAll },
+      { id: 'daily-reports', label: 'التقارير اليومية', list: dailyReportsAll },
+      { id: 'report-attachments', label: 'مرفقات التقارير اليومية', list: reportAttachmentsAll }
     ];
 
-    return rawGroups
+    const allGroups = rawGroups
       .filter((g) => g.list.length > 0)
       .map((g, orderIdx) => {
         const sorted = [...g.list].sort((a, b) => b.score - a.score);
@@ -1082,21 +1267,48 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
       })
       .sort((a, b) => (b.topScore !== a.topScore ? b.topScore - a.topScore : a.orderIdx - b.orderIdx))
       .map(({ orderIdx: _orderIdx, ...rest }) => rest);
+
+    const excelLogsTotal = excelLogRowsAll.length + excelLogSheetsAll.length;
+    const dailyReportsTotal =
+      reportSubmittalsAll.length + dailyReportsAll.length + reportAttachmentsAll.length;
+
+    return {
+      allGroups,
+      excelLogsTotal,
+      dailyReportsTotal
+    };
   }, [
     normQuery,
     compactQuery,
     swappedQuery,
-    currentUser,
-    isAdmin,
-    projects,
+    canSearchExcelLogs,
+    canSearchReports,
+    canExcelLogsTab,
+    canExcelLogsDashboard,
+    canExcelLogsUploadCenter,
+    canReportsTab,
+    canMySubmissions,
+    preparedLogRows,
+    accessibleLogs,
+    projectNameById,
     reports,
-    tasks,
-    users,
-    siteDeliverables,
-    executedWorks,
-    personalExpenses,
-    projectReviews
+    currentUser
   ]);
+
+  const groups = useMemo(() => {
+    if (scope === 'all') return searchResultsBundle.allGroups;
+    if (scope === 'excel-logs') {
+      return searchResultsBundle.allGroups.filter(
+        (g) => g.id === 'excel-log-rows' || g.id === 'excel-log-sheets'
+      );
+    }
+    return searchResultsBundle.allGroups.filter(
+      (g) =>
+        g.id === 'report-submittals' ||
+        g.id === 'daily-reports' ||
+        g.id === 'report-attachments'
+    );
+  }, [scope, searchResultsBundle.allGroups]);
 
   const flatItems = useMemo(() => groups.flatMap((g) => g.items), [groups]);
 
@@ -1113,7 +1325,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
 
   useEffect(() => {
     setActiveIndex(0);
-  }, [normQuery]);
+  }, [normQuery, scope]);
 
   const closeAll = useCallback(() => {
     setIsDesktopOpen(false);
@@ -1123,12 +1335,53 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
   const handleSelect = useCallback(
     (item: SearchResultItem) => {
       recordRecentSearch(query);
-      onSelectResult(item.target);
-      closeAll();
-      setQuery('');
+      if (item.target) {
+        onSelectResult(item.target);
+        closeAll();
+        setQuery('');
+      } else if (item.previewRow) {
+        setPreviewModalData(item.previewRow);
+        setCopiedCode(false);
+        closeAll();
+      }
     },
     [onSelectResult, closeAll, query, recordRecentSearch]
   );
+
+  const handleOpenQuickPreview = useCallback(
+    (e: React.MouseEvent, preview: ExcelLogRowPreviewData) => {
+      e.stopPropagation();
+      recordRecentSearch(query);
+      setPreviewModalData(preview);
+      setCopiedCode(false);
+      closeAll();
+    },
+    [closeAll, query, recordRecentSearch]
+  );
+
+  const handleDownloadPreviewLog = async () => {
+    if (!previewModalData || isDownloadingPreview) return;
+    setIsDownloadingPreview(true);
+    try {
+      await dataService.downloadSharedExcelLogFile(previewModalData.log);
+    } catch {
+      // ignore download errors silently in quick preview
+    } finally {
+      setIsDownloadingPreview(false);
+    }
+  };
+
+  const handleCopyPreviewCode = async () => {
+    const text = previewModalData?.row.code || previewModalData?.row.baseCode;
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedCode(true);
+      window.setTimeout(() => setCopiedCode(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   // Global Ctrl+K / Cmd+K shortcut
   useEffect(() => {
@@ -1191,59 +1444,153 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
     }
   };
 
+  const renderScopeBar = () => (
+    <div className="px-3 py-2 border-b border-slate-100 dark:border-[#262626] bg-slate-50/70 dark:bg-[#121215] flex flex-wrap items-center justify-between gap-2">
+      <div className="inline-flex items-center gap-1 bg-slate-200/70 dark:bg-[#1A1A1F] p-0.5 rounded-lg">
+        <button
+          type="button"
+          onClick={() => setScope('all')}
+          className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+            scope === 'all'
+              ? 'bg-white dark:bg-[#F5B301] text-slate-900 dark:text-[#0A0A0A] shadow-xs'
+              : 'text-slate-600 dark:text-[#A1A1AA] hover:text-slate-900 dark:hover:text-white'
+          }`}
+        >
+          الكل
+          {normQuery && (
+            <span className="mr-1 text-[10px] opacity-80 tabular-nums">
+              ({searchResultsBundle.excelLogsTotal + searchResultsBundle.dailyReportsTotal})
+            </span>
+          )}
+        </button>
+        {canSearchExcelLogs && (
+          <button
+            type="button"
+            onClick={() => setScope('excel-logs')}
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+              scope === 'excel-logs'
+                ? 'bg-white dark:bg-[#F5B301] text-slate-900 dark:text-[#0A0A0A] shadow-xs'
+                : 'text-slate-600 dark:text-[#A1A1AA] hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <FileSpreadsheet className="w-3 h-3" />
+            <span>شيتات اللوج</span>
+            {normQuery && (
+              <span className="text-[10px] opacity-80 tabular-nums">
+                ({searchResultsBundle.excelLogsTotal})
+              </span>
+            )}
+          </button>
+        )}
+        {canSearchReports && (
+          <button
+            type="button"
+            onClick={() => setScope('daily-reports')}
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+              scope === 'daily-reports'
+                ? 'bg-white dark:bg-[#F5B301] text-slate-900 dark:text-[#0A0A0A] shadow-xs'
+                : 'text-slate-600 dark:text-[#A1A1AA] hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <FileText className="w-3 h-3" />
+            <span>التقارير اليومية</span>
+            {normQuery && (
+              <span className="text-[10px] opacity-80 tabular-nums">
+                ({searchResultsBundle.dailyReportsTotal})
+              </span>
+            )}
+          </button>
+        )}
+      </div>
+
+      {canSearchExcelLogs && indexStats.totalLogs > 0 && (
+        <div className="flex items-center gap-1.5 text-[10px] font-semibold text-slate-500 dark:text-[#A1A1AA]">
+          {syncProgress?.isSyncing ? (
+            <span className="inline-flex items-center gap-1 text-amber-700 dark:text-[#F5B301]">
+              <Loader2 className="w-3 h-3 animate-spin" />
+              <span>
+                فهرسة اللوجات ({syncProgress.completed}/{syncProgress.total})
+              </span>
+            </span>
+          ) : (
+            <>
+              <span className="tabular-nums">
+                مُفهرس: {indexStats.indexedLogs}/{indexStats.totalLogs} لوج
+                {indexStats.totalRows > 0
+                  ? ` (${indexStats.totalRows.toLocaleString('en-US')} بند)`
+                  : ''}
+              </span>
+              <button
+                type="button"
+                onClick={() => triggerIndexSync(true)}
+                title="إعادة فهرسة شيتات اللوج المرفوعة"
+                className="p-1 rounded-md hover:bg-slate-200/80 dark:hover:bg-[#26262C] text-slate-500 hover:text-slate-800 dark:text-[#A1A1AA] dark:hover:text-[#F5B301] transition-colors cursor-pointer"
+              >
+                <RefreshCw className="w-3 h-3" />
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
   const renderResultsList = () => {
     if (!normQuery) {
       return (
-        <div className="p-3 space-y-2.5">
-          {recentSearches.length > 0 && (
-            <div className="space-y-1.5">
-              <div className="px-1.5 flex items-center justify-between text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                <span className="inline-flex items-center gap-1.5">
-                  <History className="w-3.5 h-3.5" />
-                  <span>آخر عمليات البحث</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={clearRecentSearches}
-                  className="text-[11px] font-semibold text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer transition-colors"
-                >
-                  مسح الكل
-                </button>
-              </div>
-              <div className="flex flex-wrap gap-1.5 px-1">
-                {recentSearches.map((term) => (
-                  <div
-                    key={term}
-                    className="inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 overflow-hidden"
+        <div>
+          {renderScopeBar()}
+          <div className="p-3 space-y-2.5">
+            {recentSearches.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="px-1.5 flex items-center justify-between text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                  <span className="inline-flex items-center gap-1.5">
+                    <History className="w-3.5 h-3.5" />
+                    <span>آخر عمليات البحث</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={clearRecentSearches}
+                    className="text-[11px] font-semibold text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer transition-colors"
                   >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setQuery(term);
-                        setIsDesktopOpen(true);
-                      }}
-                      className="px-2.5 py-1 hover:bg-blue-50 dark:hover:bg-blue-950/60 hover:text-blue-700 dark:hover:text-blue-300 font-semibold cursor-pointer transition-colors"
+                    مسح الكل
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5 px-1">
+                  {recentSearches.map((term) => (
+                    <div
+                      key={term}
+                      className="inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-[#1A1A1F] border border-slate-200/80 dark:border-[#2C2C34] text-xs text-slate-700 dark:text-slate-200 overflow-hidden"
                     >
-                      {term}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        removeRecentSearch(term);
-                      }}
-                      aria-label={`حذف ${term}`}
-                      className="pl-1.5 pr-1 py-1 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer transition-colors"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  </div>
-                ))}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQuery(term);
+                          setIsDesktopOpen(true);
+                        }}
+                        className="px-2.5 py-1 hover:bg-blue-50 dark:hover:bg-[#F5B301]/15 hover:text-blue-700 dark:hover:text-[#F5B301] font-semibold cursor-pointer transition-colors"
+                      >
+                        {term}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          removeRecentSearch(term);
+                        }}
+                        aria-label={`حذف ${term}`}
+                        className="pl-1.5 pr-1 py-1 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer transition-colors"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
               </div>
+            )}
+            <div className="px-2 py-2.5 text-center text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+              ابحث داخل <span className="font-bold text-slate-700 dark:text-[#F5B301]">شيتات اللوج المرفوعة</span> و<span className="font-bold text-slate-700 dark:text-slate-200">التقارير اليومية</span> برقم الكود (<span dir="ltr" className="font-mono font-bold">IR / SD / MS / RFI</span>)، الوصف، اسم الورقة، الحالة (<span className="font-bold">معتمد / معلق / مرفوض</span>)، أو التاريخ (<span className="font-bold">اليوم / أمس</span>).
             </div>
-          )}
-          <div className="px-2 py-2.5 text-center text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-            ابحث برقم التقديمة، اسم المشروع، المهمة، التقرير، المهندس، أو الملف — ويدعم أيضاً البحث بالحالة أو التاريخ مثل: <span className="font-bold text-slate-700 dark:text-slate-300">مرفوض</span>، <span className="font-bold text-slate-700 dark:text-slate-300">معلق</span>، <span className="font-bold text-slate-700 dark:text-slate-300">متأخرة</span>، <span className="font-bold text-slate-700 dark:text-slate-300">اليوم</span>، <span className="font-bold text-slate-700 dark:text-slate-300">أمس</span>.
           </div>
         </div>
       );
@@ -1251,87 +1598,137 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
 
     if (groups.length === 0) {
       return (
-        <div className="px-4 py-8 text-center">
-          <Search className="w-7 h-7 mx-auto mb-2 text-slate-300 dark:text-slate-600" />
-          <p className="text-xs sm:text-sm font-bold text-slate-700 dark:text-slate-200">
-            لا توجد نتائج مطابقة لـ «{query.trim()}»
-          </p>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-            جرّب البحث بكلمة أخرى بالعربية أو الإنجليزية أو بجزء من الكود.
-          </p>
+        <div>
+          {renderScopeBar()}
+          <div className="px-4 py-8 text-center">
+            <Search className="w-7 h-7 mx-auto mb-2 text-slate-300 dark:text-slate-600" />
+            <p className="text-xs sm:text-sm font-bold text-slate-700 dark:text-slate-200">
+              لا توجد نتائج مطابقة لـ «{query.trim()}»
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+              {syncProgress?.isSyncing
+                ? 'جاري استكمال فهرسة شيتات اللوج، ستظهر النتائج تلقائياً فور اكتمال الفهرسة...'
+                : 'جرّب البحث بجزء من الكود أو كلمة أخرى، أو بدّل بين شيتات اللوج والتقارير اليومية.'}
+            </p>
+          </div>
         </div>
       );
     }
 
     return (
-      <div className="divide-y divide-slate-100 dark:divide-slate-800">
-        {groups.map((group) => (
-          <div key={group.id} className="py-1.5">
-            <div className="px-3.5 py-1 flex items-center justify-between gap-2 text-[11px] font-bold text-slate-500 dark:text-slate-400">
-              <span>{group.label}</span>
-              <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 tabular-nums">
-                {group.totalCount}
-              </span>
-            </div>
-            <div className="space-y-0.5 px-1.5">
-              {group.items.map((item) => {
-                const idx = itemIndexMap.get(item.id) ?? -1;
-                const isActive = idx === activeIndex;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onMouseEnter={() => setActiveIndex(idx)}
-                    onClick={() => handleSelect(item)}
-                    className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-right transition-colors cursor-pointer ${
-                      isActive
-                        ? 'bg-blue-50 dark:bg-blue-950/70 text-blue-900 dark:text-blue-100'
-                        : 'text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/70'
-                    }`}
-                  >
-                    <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0">
-                      {getCategoryIcon(item.category)}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span
-                          dir={item.category === 'attachments' ? 'ltr' : 'auto'}
-                          className={`text-xs font-bold truncate ${
-                            item.category === 'attachments' ? 'font-mono' : ''
-                          }`}
-                        >
-                          {item.title}
-                        </span>
-                        {item.codeBadge && (
+      <div>
+        {renderScopeBar()}
+        <div className="divide-y divide-slate-100 dark:divide-[#242429]">
+          {groups.map((group) => (
+            <div key={group.id} className="py-1.5">
+              <div className="px-3.5 py-1 flex items-center justify-between gap-2 text-[11px] font-bold text-slate-500 dark:text-[#A1A1AA]">
+                <span>{group.label}</span>
+                <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#1E1E24] text-slate-600 dark:text-slate-300 tabular-nums">
+                  {group.totalCount}
+                </span>
+              </div>
+              <div className="space-y-0.5 px-1.5">
+                {group.items.map((item) => {
+                  const idx = itemIndexMap.get(item.id) ?? -1;
+                  const isActive = idx === activeIndex;
+                  const statusMeta = getStatusBadgeMeta(item.statusCode);
+                  return (
+                    <div
+                      key={item.id}
+                      onMouseEnter={() => setActiveIndex(idx)}
+                      onClick={() => handleSelect(item)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handleSelect(item);
+                        }
+                      }}
+                      className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-right transition-colors cursor-pointer ${
+                        isActive
+                          ? 'bg-blue-50 dark:bg-[#F5B301]/12 text-blue-950 dark:text-[#F4F4F5]'
+                          : 'text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#18181D]'
+                      }`}
+                    >
+                      <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-[#1E1E24] flex items-center justify-center shrink-0">
+                        {getCategoryIcon(item.category)}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                          {item.codeBadge && (
+                            <span
+                              dir="ltr"
+                              className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#23232B] border border-slate-200/80 dark:border-[#34343F] text-[10px] font-mono font-bold text-slate-800 dark:text-[#F5B301] shrink-0"
+                            >
+                              {item.codeBadge}
+                            </span>
+                          )}
+                          {statusMeta && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded border text-[10px] font-extrabold shrink-0 ${statusMeta.className}`}
+                            >
+                              {statusMeta.label}
+                            </span>
+                          )}
+                          {item.revBadge && (
+                            <span
+                              dir="ltr"
+                              className="px-1 py-0.5 rounded bg-slate-100 dark:bg-[#1E1E24] text-[10px] font-mono font-semibold text-slate-500 dark:text-slate-400 shrink-0"
+                            >
+                              {item.revBadge}
+                            </span>
+                          )}
+                          {item.isStandalone && (
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-500/25 text-[9px] font-bold text-amber-700 dark:text-amber-300 shrink-0">
+                              <CloudUpload className="w-2.5 h-2.5" />
+                              مركز الرفع
+                            </span>
+                          )}
                           <span
-                            dir="ltr"
-                            className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-[10px] font-mono font-bold text-slate-700 dark:text-slate-300 shrink-0"
+                            dir={item.category === 'report-attachments' ? 'ltr' : 'auto'}
+                            className={`text-xs font-bold truncate ${
+                              item.category === 'report-attachments' ? 'font-mono' : ''
+                            }`}
                           >
-                            {item.codeBadge}
+                            {item.title}
                           </span>
+                        </div>
+                        {item.subtitle && (
+                          <p className="text-[11px] text-slate-500 dark:text-[#A1A1AA] truncate mt-0.5">
+                            {item.subtitle}
+                          </p>
                         )}
                       </div>
-                      {item.subtitle && (
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                          {item.subtitle}
-                        </p>
-                      )}
+                      <div className="flex items-center gap-1 shrink-0 text-[10px] font-bold text-slate-500 dark:text-[#A1A1AA]">
+                        {item.previewRow && item.target && (
+                          <button
+                            type="button"
+                            onClick={(e) => handleOpenQuickPreview(e, item.previewRow!)}
+                            title="معاينة سريعة لتفاصيل البند"
+                            className="p-1 rounded-md hover:bg-slate-200/80 dark:hover:bg-[#2A2A32] text-slate-500 hover:text-blue-700 dark:text-[#A1A1AA] dark:hover:text-[#F5B301] transition-colors cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        <span className="hidden sm:inline">{item.tabLabel}</span>
+                        <ArrowUpLeft className="w-3.5 h-3.5 text-slate-400" />
+                      </div>
                     </div>
-                    <div className="flex items-center gap-1 shrink-0 text-[10px] font-bold text-slate-500 dark:text-slate-400">
-                      <span className="hidden sm:inline">{item.tabLabel}</span>
-                      <ArrowUpLeft className="w-3.5 h-3.5 text-slate-400" />
-                    </div>
-                  </button>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
+          ))}
+          <div className="px-3.5 py-2 bg-slate-50/80 dark:bg-[#121215] flex items-center justify-between text-[11px] text-slate-500 dark:text-[#A1A1AA]">
+            <span>
+              إجمالي النتائج:{' '}
+              <strong className="text-slate-700 dark:text-slate-200 tabular-nums">
+                {totalMatches}
+              </strong>
+            </span>
+            <span className="hidden sm:inline">↑↓ للتنقل • Enter للفتح • Esc للإغلاق</span>
           </div>
-        ))}
-        <div className="px-3.5 py-2 bg-slate-50/80 dark:bg-slate-800/40 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-          <span>
-            إجمالي النتائج: <strong className="text-slate-700 dark:text-slate-200 tabular-nums">{totalMatches}</strong>
-          </span>
-          <span className="hidden sm:inline">↑↓ للتنقل • Enter للفتح • Esc للإغلاق</span>
         </div>
       </div>
     );
@@ -1347,11 +1744,11 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
         <div
           className={`flex items-center gap-2 h-9 px-3 rounded-xl border transition-all ${
             isDesktopOpen
-              ? 'bg-white dark:bg-slate-800 border-blue-500 ring-2 ring-blue-500/20'
-              : 'bg-slate-100/90 dark:bg-slate-800/80 border-slate-200/80 dark:border-slate-700/80 hover:border-slate-300 dark:hover:border-slate-600'
+              ? 'bg-white dark:bg-[#16161B] border-blue-500 dark:border-[#F5B301] ring-2 ring-blue-500/20 dark:ring-[#F5B301]/20'
+              : 'bg-slate-100/90 dark:bg-[#141418] border-slate-200/80 dark:border-[#26262C] hover:border-slate-300 dark:hover:border-[#3A3A44]'
           }`}
         >
-          <Search className="w-4 h-4 text-slate-400 dark:text-slate-400 shrink-0" />
+          <Search className="w-4 h-4 text-slate-400 dark:text-[#A1A1AA] shrink-0" />
           <input
             ref={desktopInputRef}
             type="text"
@@ -1362,10 +1759,13 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
               setIsDesktopOpen(true);
             }}
             onKeyDown={handleInputKeyDown}
-            placeholder="بحث شامل: تقديمة، مشروع، مهمة، مهندس، ملف..."
-            aria-label="بحث شامل في التطبيق"
+            placeholder="بحث في شيتات اللوج والتقارير اليومية..."
+            aria-label="بحث في شيتات اللوج المرفوعة والتقارير اليومية"
             className="w-full min-w-0 bg-transparent text-xs font-medium text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none"
           />
+          {syncProgress?.isSyncing && (
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-500 dark:text-[#F5B301] shrink-0" />
+          )}
           {query ? (
             <button
               type="button"
@@ -1381,7 +1781,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
           ) : (
             <kbd
               dir="ltr"
-              className="hidden xl:inline-flex items-center px-1.5 py-0.5 rounded bg-white/80 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 text-[10px] font-mono font-bold text-slate-400 shrink-0"
+              className="hidden xl:inline-flex items-center px-1.5 py-0.5 rounded bg-white/80 dark:bg-[#1E1E24] border border-slate-200 dark:border-[#2E2E36] text-[10px] font-mono font-bold text-slate-400 shrink-0"
             >
               Ctrl+K
             </kbd>
@@ -1389,7 +1789,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
         </div>
 
         {isDesktopOpen && (
-          <div className="absolute top-full mt-2 right-0 w-[min(92vw,520px)] max-h-[70vh] overflow-y-auto rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl z-50">
+          <div className="absolute top-full mt-2 right-0 w-[min(94vw,600px)] max-h-[72vh] overflow-y-auto rounded-2xl bg-white dark:bg-[#101014] border border-slate-200 dark:border-[#26262E] shadow-2xl z-50">
             {renderResultsList()}
           </div>
         )}
@@ -1400,8 +1800,8 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
         type="button"
         onClick={() => setIsMobileModalOpen(true)}
         className="md:hidden w-7 h-7 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg sm:rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:bg-slate-200 dark:active:bg-slate-700 transition-colors touch-manipulation shrink-0 cursor-pointer"
-        aria-label="بحث شامل"
-        title="بحث شامل في التطبيق"
+        aria-label="بحث في شيتات اللوج والتقارير اليومية"
+        title="بحث في شيتات اللوج والتقارير اليومية"
       >
         <Search className="w-4 h-4 sm:w-5 sm:h-5" />
       </button>
@@ -1409,23 +1809,23 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
       {/* Mobile Full-Width Search Overlay */}
       {isMobileModalOpen && (
         <div
-          className="fixed inset-0 z-50 md:hidden bg-slate-950/60 backdrop-blur-xs flex flex-col p-3"
+          className="fixed inset-0 z-50 md:hidden bg-slate-950/65 backdrop-blur-xs flex flex-col p-3"
           onClick={closeAll}
         >
           <div
-            className="w-full max-h-[85vh] flex flex-col rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden"
+            className="w-full max-h-[86vh] flex flex-col rounded-2xl bg-white dark:bg-[#101014] border border-slate-200 dark:border-[#26262E] shadow-2xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="p-3 border-b border-slate-200 dark:border-slate-800 flex items-center gap-2">
-              <Search className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+            <div className="p-3 border-b border-slate-200 dark:border-[#26262E] flex items-center gap-2">
+              <Search className="w-4 h-4 text-blue-600 dark:text-[#F5B301] shrink-0" />
               <input
                 ref={mobileInputRef}
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={handleInputKeyDown}
-                placeholder="بحث: تقديمة، مشروع، مهمة، مهندس، ملف..."
-                aria-label="بحث شامل في التطبيق"
+                placeholder="بحث في شيتات اللوج والتقارير اليومية..."
+                aria-label="بحث في شيتات اللوج المرفوعة والتقارير اليومية"
                 className="w-full min-w-0 bg-transparent text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none"
               />
               {query && (
@@ -1444,12 +1844,225 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
               <button
                 type="button"
                 onClick={closeAll}
-                className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer shrink-0"
+                className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-[#1E1E24] text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer shrink-0"
               >
                 إغلاق
               </button>
             </div>
             <div className="flex-1 overflow-y-auto">{renderResultsList()}</div>
+          </div>
+        </div>
+      )}
+
+      {/* Quick Row Preview Modal (for Standalone Upload Center logs or quick peek) */}
+      {previewModalData && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+          onClick={() => setPreviewModalData(null)}
+        >
+          <div
+            className="w-full max-w-xl rounded-2xl bg-white dark:bg-[#121216] border border-slate-200 dark:border-[#2A2A34] shadow-2xl overflow-hidden text-right"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="px-4 py-3.5 border-b border-slate-200 dark:border-[#24242E] flex items-start justify-between gap-3 bg-slate-50/80 dark:bg-[#16161C]">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <FileSpreadsheet className="w-4 h-4 text-amber-600 dark:text-[#F5B301] shrink-0" />
+                  <span className="text-xs font-extrabold text-slate-900 dark:text-[#F4F4F5] truncate">
+                    تفاصيل بند شيت اللوج
+                  </span>
+                  {previewModalData.isStandalone && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                      <CloudUpload className="w-3 h-3" />
+                      مشروع مستقل (مركز الرفع)
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-[#A1A1AA] mt-1 truncate">
+                  {previewModalData.projectName} • {previewModalData.log.fileName}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewModalData(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#24242E] transition-colors cursor-pointer shrink-0"
+                aria-label="إغلاق المعاينة"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Body */}
+            <div className="p-4 space-y-3.5 max-h-[68vh] overflow-y-auto">
+              {/* Primary Code + Status strip */}
+              <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-slate-50 dark:bg-[#18181F] border border-slate-200/80 dark:border-[#282832]">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span
+                    dir="ltr"
+                    className="text-sm font-mono font-extrabold text-slate-900 dark:text-[#F5B301]"
+                  >
+                    {previewModalData.row.code || 'بدون كود'}
+                  </span>
+                  {previewModalData.row.rev && (
+                    <span
+                      dir="ltr"
+                      className="px-2 py-0.5 rounded bg-slate-200/80 dark:bg-[#24242E] text-[11px] font-mono font-bold text-slate-700 dark:text-slate-300"
+                    >
+                      Rev {previewModalData.row.rev}
+                    </span>
+                  )}
+                  {previewModalData.row.code && (
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyPreviewCode()}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-[#2A2A36] cursor-pointer transition-colors"
+                    >
+                      {copiedCode ? (
+                        <>
+                          <Check className="w-3 h-3 text-emerald-500" />
+                          <span>تم النسخ</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3 h-3" />
+                          <span>نسخ</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
+                <span
+                  className={`px-2.5 py-1 rounded-lg border text-xs font-extrabold ${
+                    getStatusBadgeMeta(previewModalData.row.statusCode)?.className ||
+                    'bg-slate-100 text-slate-700 border-slate-200 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700'
+                  }`}
+                >
+                  {getStatusFullArabicLabel(previewModalData.row.statusCode)}
+                </span>
+              </div>
+
+              {/* Description */}
+              {previewModalData.row.description && (
+                <div className="space-y-1">
+                  <div className="text-[11px] font-bold text-slate-500 dark:text-[#A1A1AA]">
+                    وصف البند
+                  </div>
+                  <p className="text-xs sm:text-sm font-semibold text-slate-800 dark:text-[#F4F4F5] leading-relaxed bg-slate-50/70 dark:bg-[#16161C] p-3 rounded-xl border border-slate-200/70 dark:border-[#24242E]">
+                    {previewModalData.row.description}
+                  </p>
+                </div>
+              )}
+
+              {/* Metadata Grid */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-[#16161C] border border-slate-200/70 dark:border-[#24242E]">
+                  <div className="text-[10px] font-bold text-slate-500 dark:text-[#A1A1AA]">الورقة الداخلية</div>
+                  <div className="text-xs font-extrabold text-slate-800 dark:text-slate-100 mt-0.5 truncate">
+                    {previewModalData.row.sheetName}
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-[#16161C] border border-slate-200/70 dark:border-[#24242E]">
+                  <div className="text-[10px] font-bold text-slate-500 dark:text-[#A1A1AA]">التخصص</div>
+                  <div className="text-xs font-extrabold text-slate-800 dark:text-slate-100 mt-0.5 truncate">
+                    {previewModalData.row.discipline || '—'}
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-[#16161C] border border-slate-200/70 dark:border-[#24242E]">
+                  <div className="text-[10px] font-bold text-slate-500 dark:text-[#A1A1AA]">رقم الصف في الشيت</div>
+                  <div className="text-xs font-mono font-extrabold text-slate-800 dark:text-slate-100 mt-0.5">
+                    #{previewModalData.row.rowIndex}
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-[#16161C] border border-slate-200/70 dark:border-[#24242E]">
+                  <div className="text-[10px] font-bold text-slate-500 dark:text-[#A1A1AA]">تاريخ التقديم</div>
+                  <div dir="ltr" className="text-xs font-mono font-bold text-slate-800 dark:text-slate-100 mt-0.5 text-right">
+                    {previewModalData.row.submissionDate || '—'}
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-[#16161C] border border-slate-200/70 dark:border-[#24242E]">
+                  <div className="text-[10px] font-bold text-slate-500 dark:text-[#A1A1AA]">تاريخ الرد</div>
+                  <div dir="ltr" className="text-xs font-mono font-bold text-slate-800 dark:text-slate-100 mt-0.5 text-right">
+                    {previewModalData.row.replyDate || '—'}
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-[#16161C] border border-slate-200/70 dark:border-[#24242E]">
+                  <div className="text-[10px] font-bold text-slate-500 dark:text-[#A1A1AA]">الموقع / المنطقة</div>
+                  <div className="text-xs font-bold text-slate-800 dark:text-slate-100 mt-0.5 truncate">
+                    {previewModalData.row.location || '—'}
+                  </div>
+                </div>
+              </div>
+
+              {previewModalData.row.remarks && (
+                <div className="space-y-1">
+                  <div className="text-[11px] font-bold text-slate-500 dark:text-[#A1A1AA]">ملاحظات</div>
+                  <p className="text-xs text-slate-700 dark:text-slate-300 bg-slate-50/70 dark:bg-[#16161C] p-2.5 rounded-xl border border-slate-200/70 dark:border-[#24242E]">
+                    {previewModalData.row.remarks}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Footer Actions */}
+            <div className="px-4 py-3 border-t border-slate-200 dark:border-[#24242E] bg-slate-50/80 dark:bg-[#16161C] flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {!previewModalData.isStandalone && canExcelLogsTab && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const d = previewModalData;
+                      setPreviewModalData(null);
+                      onSelectResult({
+                        tabId: 'excel-logs',
+                        projectId: d.log.projectId,
+                        logId: d.log.id,
+                        sheetIndex: d.row.sheetIndex,
+                        sheetName: d.row.sheetName,
+                        queryHint: d.row.code || d.row.description
+                      });
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 dark:bg-[#F5B301] dark:hover:bg-[#E0A400] text-white dark:text-[#0A0A0A] text-xs font-extrabold cursor-pointer transition-colors"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5" />
+                    <span>فتح في شيت اللوج</span>
+                  </button>
+                )}
+                {canExcelLogsDashboard && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPreviewModalData(null);
+                      onSelectResult({ tabId: 'excel-logs-dashboard' });
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-200/80 hover:bg-slate-200 dark:bg-[#22222C] dark:hover:bg-[#2B2B38] text-slate-800 dark:text-slate-100 text-xs font-bold cursor-pointer transition-colors"
+                  >
+                    <BarChart3 className="w-3.5 h-3.5" />
+                    <span>لوحة تحليل اللوجات</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadPreviewLog()}
+                  disabled={isDownloadingPreview}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-[#343440] bg-white dark:bg-[#18181F] hover:bg-slate-50 dark:hover:bg-[#20202A] text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer transition-colors disabled:opacity-60"
+                >
+                  {isDownloadingPreview ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5" />
+                  )}
+                  <span>تحميل الشيت</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewModalData(null)}
+                className="px-3 py-1.5 rounded-xl text-xs font-bold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white cursor-pointer transition-colors"
+              >
+                إغلاق
+              </button>
+            </div>
           </div>
         </div>
       )}

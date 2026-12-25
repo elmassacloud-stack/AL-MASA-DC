@@ -121,7 +121,8 @@ import {
   PersonalNote,
   PersonalExpense,
   ProjectReviewItem,
-  ReviewOnlyProject
+  ReviewOnlyProject,
+  SharedExcelLogFile
 } from './types';
 import { getTodayDateStr } from './seedData';
 
@@ -161,6 +162,9 @@ export default function App() {
     taskId?: string;
     queryHint?: string;
     section?: 'boq' | 'daily';
+    logId?: string;
+    sheetIndex?: number;
+    sheetName?: string;
     tick: number;
   } | null>(null);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
@@ -201,6 +205,9 @@ export default function App() {
   );
   const [projectReviews, setProjectReviews] = useState<ProjectReviewItem[]>(() =>
     dataService.getProjectReviews()
+  );
+  const [sharedLogs, setSharedLogs] = useState<SharedExcelLogFile[]>(() =>
+    dataService.getSharedExcelLogs()
   );
   const [stalledDays, setStalledDays] = useState<number>(() =>
     dataService.getStalledDaysThreshold()
@@ -367,6 +374,7 @@ export default function App() {
       setPersonalExpenses(dataService.getPersonalExpenses(activeUser));
       setReviewProjects(dataService.getReviewProjects());
       setProjectReviews(dataService.getProjectReviews());
+      setSharedLogs(dataService.getSharedExcelLogs());
       setStalledDays(dataService.getStalledDaysThreshold());
       setCutoffHour(dataService.getCutoffHour());
       setBrandColor(dataService.getBrandColor());
@@ -489,6 +497,18 @@ export default function App() {
     };
   }, [currentUser?.id]);
 
+  // Preload shared Excel log metadata once per authenticated session so header search always covers uploaded logs
+  useEffect(() => {
+    if (!currentUser) return;
+    const canSeeLogs =
+      currentUser.role === 'admin' ||
+      canAccessTab(currentUser, 'excel-logs') ||
+      canAccessTab(currentUser, 'excel-logs-dashboard') ||
+      canAccessTab(currentUser, 'excel-logs-upload-center');
+    if (!canSeeLogs) return;
+    void dataService.fetchSharedExcelLogsFromFirestore().catch(() => undefined);
+  }, [currentUser?.id, currentUser?.role]);
+
   const handleLogout = async () => {
     setIsNotificationsOpen(false);
     setIsSettingsOpen(false);
@@ -562,6 +582,9 @@ export default function App() {
       taskId: target.taskId,
       queryHint: target.queryHint,
       section: target.section,
+      logId: target.logId,
+      sheetIndex: target.sheetIndex,
+      sheetName: target.sheetName,
       tick
     });
 
@@ -781,12 +804,7 @@ export default function App() {
               currentUser={currentUser}
               projects={projects}
               reports={reports}
-              tasks={tasks}
-              users={users}
-              siteDeliverables={siteDeliverables}
-              executedWorks={executedWorks}
-              personalExpenses={personalExpenses}
-              projectReviews={projectReviews}
+              sharedLogs={sharedLogs}
               onSelectResult={handleSelectGlobalSearchResult}
             />
           }
@@ -992,6 +1010,31 @@ export default function App() {
                   reports={reports}
                   selectedProjectId={effectiveProjectId || undefined}
                   projectSelectionTick={projectSelectionTick}
+                  initialTargetLogId={
+                    pendingSearchTarget?.tabId === 'excel-logs'
+                      ? pendingSearchTarget.logId
+                      : undefined
+                  }
+                  initialTargetSheetIndex={
+                    pendingSearchTarget?.tabId === 'excel-logs'
+                      ? pendingSearchTarget.sheetIndex
+                      : undefined
+                  }
+                  initialTargetSheetName={
+                    pendingSearchTarget?.tabId === 'excel-logs'
+                      ? pendingSearchTarget.sheetName
+                      : undefined
+                  }
+                  initialSearchQuery={
+                    pendingSearchTarget?.tabId === 'excel-logs'
+                      ? pendingSearchTarget.queryHint
+                      : undefined
+                  }
+                  searchNavigationTick={
+                    pendingSearchTarget?.tabId === 'excel-logs'
+                      ? pendingSearchTarget.tick
+                      : undefined
+                  }
                 />
               )}
 
@@ -1138,6 +1181,31 @@ export default function App() {
                   reports={reports}
                   selectedProjectId={effectiveProjectId || undefined}
                   projectSelectionTick={projectSelectionTick}
+                  initialTargetLogId={
+                    pendingSearchTarget?.tabId === 'excel-logs'
+                      ? pendingSearchTarget.logId
+                      : undefined
+                  }
+                  initialTargetSheetIndex={
+                    pendingSearchTarget?.tabId === 'excel-logs'
+                      ? pendingSearchTarget.sheetIndex
+                      : undefined
+                  }
+                  initialTargetSheetName={
+                    pendingSearchTarget?.tabId === 'excel-logs'
+                      ? pendingSearchTarget.sheetName
+                      : undefined
+                  }
+                  initialSearchQuery={
+                    pendingSearchTarget?.tabId === 'excel-logs'
+                      ? pendingSearchTarget.queryHint
+                      : undefined
+                  }
+                  searchNavigationTick={
+                    pendingSearchTarget?.tabId === 'excel-logs'
+                      ? pendingSearchTarget.tick
+                      : undefined
+                  }
                 />
               )}
 

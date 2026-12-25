@@ -56,6 +56,11 @@ import {
   R2UploadProgressMeta,
   uploadBlobToR2
 } from '../r2Storage';
+import {
+  clearAllExcelLogSearchIndexes,
+  deleteExcelLogSearchIndex,
+  indexExcelLogFromBuffer
+} from '../../utils/excelLogSearchIndex';
 
 export interface ExcelLogsDomainContext {
   getCurrentUser: () => UserProfile | null;
@@ -351,6 +356,7 @@ export async function uploadSharedExcelLog(
   void deleteCachedAttachmentBlobsByPrefix(`excellog-${record.id}-`).then(() =>
     putCachedAttachmentBlob(cacheKey, new Blob([payload.buffer], { type: excelMime }))
   );
+  void indexExcelLogFromBuffer(record, payload.buffer);
 
   ctx.notify();
   return record;
@@ -591,6 +597,7 @@ export async function deleteSharedExcelLog(
   }
 
   void deleteCachedAttachmentBlobsByPrefix(`excellog-${logId}-`);
+  void deleteExcelLogSearchIndex(logId);
 
   const remaining = logs.filter((item) => item.id !== logId);
   safeStorage.setJson(STORAGE_KEYS.EXCEL_LOGS, remaining);
@@ -670,6 +677,7 @@ export async function deleteAllSharedExcelLogs(
   }
 
   void deleteCachedAttachmentBlobsByPrefix('excellog-');
+  void clearAllExcelLogSearchIndexes();
 
   safeStorage.setJson(STORAGE_KEYS.EXCEL_LOGS, []);
   ctx.notify();

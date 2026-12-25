@@ -131,6 +131,7 @@ import {
   shareOrDownloadPdf,
   printHtmlViaHiddenIframe
 } from '../../utils/pdfReportExporter';
+import { saveSearchIndexFromParsedWorkbook } from '../../utils/excelLogSearchIndex';
 
 interface Props {
   currentUser: UserProfile;
@@ -139,6 +140,11 @@ interface Props {
   reports?: DailyReport[];
   selectedProjectId?: string;
   projectSelectionTick?: number;
+  initialTargetLogId?: string;
+  initialTargetSheetIndex?: number;
+  initialTargetSheetName?: string;
+  initialSearchQuery?: string;
+  searchNavigationTick?: number;
 }
 
 interface UploadedExcelWorkbook {
@@ -475,9 +481,15 @@ export const AdminExcelLogsView: React.FC<Props> = ({
   siteDeliverables = [],
   reports = [],
   selectedProjectId,
-  projectSelectionTick
+  projectSelectionTick,
+  initialTargetLogId,
+  initialTargetSheetIndex,
+  initialTargetSheetName,
+  initialSearchQuery,
+  searchNavigationTick
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const consumedSearchNavTickRef = useRef<number | null>(null);
   const uploadTargetProjectIdRef = useRef<string | null>(null);
   const uploadReplaceLogIdRef = useRef<string | null>(null);
   const uploadedFilesRef = useRef<UploadedExcelWorkbook[]>([]);
@@ -836,6 +848,12 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 : []
             };
             persistEntryToStorage(entry);
+            void saveSearchIndexFromParsedWorkbook(
+              log,
+              parsed,
+              entry.sheetOverrides,
+              entry.excludedSheetIndices
+            );
             newlyHydrated.push(entry);
           } catch (err) {
             if (active) {
@@ -987,6 +1005,82 @@ export const AdminExcelLogsView: React.FC<Props> = ({
     selectProjectTab(targetTab);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedProjectId, projectSelectionTick]);
+
+  // Deep-link from Header Global Search directly into a specific workbook, sheet tab, and filtered row code
+  useEffect(() => {
+    if (!searchNavigationTick || consumedSearchNavTickRef.current === searchNavigationTick) {
+      return;
+    }
+
+    const targetProject =
+      selectedProjectId && sortedProjects.some((p) => p.id === selectedProjectId)
+        ? selectedProjectId
+        : selectedProjectTab;
+
+    const projectWorkbooks = uploadedFiles.filter(
+      (f) =>
+        (initialTargetLogId && f.id === initialTargetLogId) ||
+        (targetProject && targetProject !== 'all' && f.projectId === targetProject)
+    );
+
+    const targetEntry =
+      (initialTargetLogId
+        ? projectWorkbooks.find((f) => f.id === initialTargetLogId)
+        : undefined) || projectWorkbooks[0];
+
+    if (!targetEntry) {
+      // Wait for cloud hydration of this project's workbook to finish
+      return;
+    }
+
+    consumedSearchNavTickRef.current = searchNavigationTick;
+    setSelectedProjectTab(targetEntry.projectId);
+    setActiveFileId(targetEntry.id);
+    setActiveFileByProject((prev) => ({ ...prev, [targetEntry.projectId]: targetEntry.id }));
+
+    const sheets = targetEntry.workbook.sheets;
+    let resolvedSheetIdx: number | null = null;
+    if (
+      typeof initialTargetSheetIndex === 'number' &&
+      initialTargetSheetIndex >= 0 &&
+      initialTargetSheetIndex < sheets.length &&
+      !targetEntry.excludedSheetIndices.includes(initialTargetSheetIndex)
+    ) {
+      resolvedSheetIdx = initialTargetSheetIndex;
+    } else if (initialTargetSheetName) {
+      const targetNameNorm = initialTargetSheetName.trim().toLowerCase();
+      const matchedIdx = sheets.findIndex(
+        (s, idx) =>
+          !targetEntry.excludedSheetIndices.includes(idx) &&
+          s.name.trim().toLowerCase() === targetNameNorm
+      );
+      if (matchedIdx !== -1) {
+        resolvedSheetIdx = matchedIdx;
+      }
+    }
+
+    if (resolvedSheetIdx !== null) {
+      openSheetTab(resolvedSheetIdx, {
+        search: initialSearchQuery?.trim() || undefined
+      });
+    } else {
+      resetSheetFilters();
+      resetOverviewFilters();
+      setActiveView('overview');
+      if (initialSearchQuery?.trim()) {
+        setOverviewTableSearch(initialSearchQuery.trim());
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    searchNavigationTick,
+    uploadedFiles,
+    selectedProjectId,
+    initialTargetLogId,
+    initialTargetSheetIndex,
+    initialTargetSheetName,
+    initialSearchQuery
+  ]);
 
   const triggerUploadForProject = (projectId?: string, replaceLogId?: string | null) => {
     if (!canEdit) return;
