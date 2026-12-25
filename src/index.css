@@ -236,3 +236,75 @@
   max-width: 64rem;
   margin-inline: 0;
 }
+
+/* ==========================================================================
+   LIGHT MODE — Modern Cool Gray Canvas (#E9EEF5) + Pure White Elevated Cards
+   ========================================================================== */
+:root:not(.dark),
+:root:not(.dark) body {
+  background-color: #e9eef5;
+}
+
+/* Ensure every primary white card/container inside views pops cleanly over #E9EEF5 */
+:root:not(.dark) .dc-main-fluid .bg-white.rounded-2xl,
+:root:not(.dark) .dc-main-fluid .bg-white.rounded-3xl,
+:root:not(.dark) .dc-main-fluid .bg-white.rounded-xl {
+  background-color: #ffffff;
+  border-color: #d8e1ee;
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.05),
+    0 6px 18px -8px rgba(15, 23, 42, 0.11);
+}
+
+/* Keep crisp separation for pure-white header icon buttons in Light Mode */
+:root:not(.dark) header button.rounded-xl,
+:root:not(.dark) header button.rounded-lg {
+  transition: background-color 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+:root:not(.dark) header button.w-9.h-9,
+:root:not(.dark) header button.sm\:w-9.sm\:h-9 {
+  background-color: #ffffff;
+  border: 1px solid #dde5f0;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.07);
+}
+
+:root:not(.dark) header button.w-9.h-9:hover,
+:root:not(.dark) header button.sm\:w-9.sm\:h-9:hover {
+  background-color: #f4f7fb;
+  border-color: #cbd6e6;
+  box-shadow: 0 2px 6px -1px rgba(15, 23, 42, 0.11);
+}
+
+/* Crisp, clearly visible divider lines in Light Mode (replaces near-invisible #F1F5F9 / slate-100) */
+:root:not(.dark) .dc-main-fluid .divide-slate-100 > :not(:last-child),
+:root:not(.dark) .dc-main-fluid .divide-\[\#F1F5F9\] > :not(:last-child),
+:root:not(.dark) .dc-main-fluid .divide-slate-200 > :not(:last-child) {
+  border-color: #cbd5e1;
+}
+
+:root:not(.dark) .dc-main-fluid .border-slate-100,
+:root:not(.dark) .dc-main-fluid .border-\[\#F1F5F9\] {
+  border-color: #d2dce8;
+}
+
+/* Dense tables in Light Mode: clear horizontal separators + subtle zebra striping + crisp hover */
+:root:not(.dark) .dc-main-fluid table tbody tr {
+  border-color: #cbd5e1;
+  transition: background-color 0.15s ease;
+}
+
+:root:not(.dark) .dc-main-fluid table tbody tr:nth-child(even) {
+  background-color: #f7fafd;
+}
+
+:root:not(.dark) .dc-main-fluid table tbody tr:hover {
+  background-color: #edf3fb;
+}
+
+:root:not(.dark) .dc-main-fluid table thead tr,
+:root:not(.dark) .dc-main-fluid table thead th {
+  border-color: #cbd5e1;
+}
+
+

@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import {
   Loader2,
-  FolderArchive,
   BellRing,
   X,
   ArrowUpLeft,
@@ -627,9 +626,24 @@ export default function App() {
   // Loading Screen while resolving Firebase Auth session
   if (authChecking) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 dark:bg-[#08090C] text-slate-800 dark:text-[#F4F4F5] p-4">
-        <div className="w-14 h-14 rounded-2xl bg-blue-600 dark:bg-[#F59E0B] text-white dark:text-[#0A0A0A] flex items-center justify-center shadow-lg shadow-blue-600/25 dark:shadow-none mb-4">
-          <FolderArchive className="w-7 h-7" />
+      <div className="min-h-screen flex flex-col items-center justify-center bg-[#E9EEF5] dark:bg-[#08090C] text-slate-800 dark:text-[#F4F4F5] p-4">
+        <div className="flex flex-col items-center mb-5">
+          <img
+            src="/assets/aistudio/Generated_Image_December_25__2026_-_1_46PM_13d69df3.png"
+            alt="TieMAS"
+            className="hidden dark:block h-14 sm:h-16 w-auto max-w-[230px] object-contain select-none"
+          />
+          <img
+            src="/assets/tiemas-logo-light.png"
+            alt="TieMAS"
+            className="block dark:hidden h-14 sm:h-16 w-auto max-w-[230px] object-contain select-none"
+          />
+          <span
+            dir="ltr"
+            className="mt-2 font-mono text-[10px] sm:text-xs px-2.5 py-0.5 rounded-full font-bold tracking-wider bg-white text-blue-700 border border-[#D8E1EE] shadow-xs dark:bg-[#F59E0B]/10 dark:text-[#F59E0B] dark:border-[#F59E0B]/30 dark:shadow-none"
+          >
+            DC DEPARTMENT
+          </span>
         </div>
         <div className="flex items-center gap-2.5 text-sm font-bold text-slate-700 dark:text-[#A1A1AA]">
           <Loader2 className="w-4 h-4 animate-spin text-blue-600 dark:text-[#F59E0B]" />
@@ -749,7 +763,7 @@ export default function App() {
   ).find((t) => t.id === activeTab);
 
   return (
-    <div className="min-h-[100dvh] flex flex-col overflow-x-clip bg-slate-50 dark:bg-[#08090C] text-slate-800 dark:text-[#F4F4F5] transition-colors font-sans antialiased">
+    <div className="min-h-[100dvh] flex flex-col overflow-x-clip bg-[#E9EEF5] dark:bg-[#08090C] text-slate-800 dark:text-[#F4F4F5] transition-colors font-sans antialiased">
       {/* Right Vertical Collapsible Sidebar (RTL) */}
       <AppSidebar
         currentUser={currentUser}
@@ -814,7 +828,7 @@ export default function App() {
         <div
           className={`${
             activeSelectedProject && activeSubTabInfo ? 'block' : 'hidden lg:block'
-          } bg-white/85 dark:bg-[#0F0F0F] backdrop-blur-sm dark:backdrop-blur-none border-b border-slate-200 dark:border-[#262626] px-2.5 sm:px-5 lg:px-6 py-2 sm:py-2.5`}
+          } bg-white dark:bg-[#0F0F0F] border-b border-[#D8E1EE] dark:border-[#262626] shadow-[0_1px_4px_rgba(15,23,42,0.04)] dark:shadow-none px-2.5 sm:px-5 lg:px-6 py-2 sm:py-2.5`}
         >
           <div className="w-full flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0 text-xs sm:text-sm">

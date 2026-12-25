@@ -1,20 +1,21 @@
 /* ============================================================================
-   LIGHT MODE (Default) — Translucent Light Glass over Soft Ambient Color Blobs
+   LIGHT MODE (Default) — Crisp Pure-White Elevated Cards over Cool Gray Canvas
    ============================================================================ */
 .stage {
   position: relative;
-  overflow: hidden;
-  border-radius: 26px;
-  padding: 20px 18px;
-  background-color: rgba(255, 255, 255, 0.5);
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  box-shadow: 0 12px 32px -20px rgba(15, 23, 42, 0.14);
+  overflow: visible;
+  border-radius: 24px;
+  padding: 2px 0;
+  background-color: transparent;
+  border: none;
+  box-shadow: none;
   font-family: 'Inter', 'Alexandria', sans-serif;
   direction: rtl;
   isolation: isolate;
 }
 
 .blobs {
+  display: none;
   position: absolute;
   inset: 0;
   pointer-events: none;
@@ -161,7 +162,7 @@
   outline: none;
 }
 
-/* Inner crystal glass surface: holds backdrop-filter, overflow clipping, borders, sheen & spotlight */
+/* Inner pure-white elevated card surface in Light Mode */
 .card {
   --mx: 50%;
   --my: 50%;
@@ -172,24 +173,19 @@
   overflow: hidden;
   isolation: isolate;
   direction: rtl;
-  border-radius: 22px;
+  border-radius: 20px;
   padding: 18px 20px 16px;
-  border: 1px solid rgba(255, 255, 255, 0.9);
-  background-image: linear-gradient(
-    155deg,
-    rgba(255, 255, 255, 0.85),
-    rgba(255, 255, 255, 0.45) 50%,
-    rgba(255, 255, 255, 0.7)
-  );
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
-  backdrop-filter: blur(22px) saturate(160%);
+  border: 1px solid #d8e1ee;
+  background-color: #ffffff;
+  background-image: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   box-shadow:
-    inset 0 1px 0 #ffffff,
-    0 0 0 1px rgba(15, 23, 42, 0.06),
-    0 14px 34px -14px rgba(30, 41, 90, 0.28);
+    0 1px 2px rgba(15, 23, 42, 0.05),
+    0 8px 20px -8px rgba(15, 23, 42, 0.11);
   transition:
-    border-color 0.25s ease,
-    box-shadow 0.25s ease;
+    border-color 0.22s ease,
+    box-shadow 0.22s ease;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -200,24 +196,22 @@
 }
 
 .cardTiltWrap:hover .card {
-  border-color: rgba(var(--tint-rgb), 0.35);
+  border-color: rgba(var(--tint-rgb), 0.36);
   box-shadow:
-    inset 0 1px 0 #ffffff,
-    0 0 0 1px rgba(var(--tint-rgb), 0.14),
-    0 18px 38px -14px rgba(30, 41, 90, 0.32),
-    0 8px 24px -10px rgba(var(--tint-rgb), 0.2);
+    0 2px 4px rgba(15, 23, 42, 0.06),
+    0 12px 26px -10px rgba(15, 23, 42, 0.16),
+    0 4px 14px -6px rgba(var(--tint-rgb), 0.16);
 }
 
 .cardSelected,
 .cardTiltWrapInteractive:focus-visible .card {
   border-color: rgba(var(--tint-rgb), 0.65);
   box-shadow:
-    inset 0 1px 0 #ffffff,
-    0 0 0 1px rgba(var(--tint-rgb), 0.35),
-    0 16px 36px -12px rgba(var(--tint-rgb), 0.3);
+    0 0 0 1px rgba(var(--tint-rgb), 0.25),
+    0 12px 26px -10px rgba(var(--tint-rgb), 0.22);
 }
 
-/* Mouse-following radial spotlight */
+/* Mouse-following subtle radial highlight */
 .card::before {
   content: '';
   position: absolute;
@@ -228,7 +222,7 @@
   transition: opacity 0.28s ease;
   background: radial-gradient(
     220px circle at var(--mx) var(--my),
-    rgba(var(--tint-rgb), 0.14),
+    rgba(var(--tint-rgb), 0.07),
     transparent 68%
   );
 }
@@ -237,23 +231,9 @@
   opacity: 1;
 }
 
-/* Slanted glass sheen */
+/* Clean matte pure white in Light Mode (no glare sheen) */
 .card::after {
-  content: '';
-  position: absolute;
-  top: -45%;
-  left: -35%;
-  width: 170%;
-  height: 190%;
-  pointer-events: none;
-  z-index: 0;
-  background: linear-gradient(
-    90deg,
-    transparent 34%,
-    rgba(255, 255, 255, 0.38) 50%,
-    transparent 66%
-  );
-  transform: rotate(18deg);
+  display: none;
 }
 
 .cardContent {
@@ -297,20 +277,21 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  background: rgba(var(--tint-rgb), 0.12);
-  border: 1px solid rgba(var(--tint-rgb), 0.35);
+  background: #ffffff;
+  border: 1px solid rgba(var(--tint-rgb), 0.24);
   color: var(--tint-hex);
   box-shadow:
-    0 6px 16px -6px rgba(var(--tint-rgb), 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.75);
-  transition: transform 0.25s ease, box-shadow 0.25s ease;
+    0 2px 8px -2px rgba(15, 23, 42, 0.12),
+    0 1px 2px rgba(15, 23, 42, 0.06);
+  transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
 }
 
 .cardTiltWrap:hover .iconBox {
   transform: scale(1.06);
+  border-color: rgba(var(--tint-rgb), 0.42);
   box-shadow:
-    0 8px 20px -6px rgba(var(--tint-rgb), 0.36),
-    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    0 5px 14px -4px rgba(15, 23, 42, 0.16),
+    0 2px 6px -2px rgba(var(--tint-rgb), 0.18);
 }
 
 .metricRow {
@@ -339,7 +320,7 @@
   direction: ltr;
   unicode-bidi: isolate;
   color: #0f172a;
-  text-shadow: 0 0 16px rgba(var(--tint-rgb), 0.18);
+  text-shadow: none;
 }
 
 .numberLg {
@@ -467,6 +448,8 @@
    DARK MODE — Architectural Frosted Obsidian Glassmorphism (#08090C)
    ============================================================================ */
 :global(.dark) .stage {
+  overflow: hidden;
+  border-radius: 26px;
   padding: 20px 18px;
   background-color: #08090c;
   border: 1px solid rgba(255, 255, 255, 0.06);

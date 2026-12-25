@@ -258,7 +258,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
   };
 
   const sidebarContent = (
-    <div className="h-full flex flex-col bg-white dark:bg-[#0F0F0F] border-l border-slate-200 dark:border-[#262626] select-none">
+    <div className="h-full flex flex-col bg-white dark:bg-[#0F0F0F] border-l border-[#D8E1EE] dark:border-[#262626] shadow-[-2px_0_12px_-4px_rgba(15,23,42,0.07)] dark:shadow-none select-none">
       {/* Sidebar Brand & Collapse Header */}
       <div
         className={`h-16 px-3.5 border-b border-slate-200 dark:border-[#262626] flex items-center shrink-0 ${

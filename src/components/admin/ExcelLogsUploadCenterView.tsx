@@ -819,8 +819,8 @@ export const ExcelLogsUploadCenterView: React.FC<ExcelLogsUploadCenterViewProps>
       )}
 
       {/* Managed Logs List (Standalone + App Projects) */}
-      <section className="bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#262626] rounded-xl sm:rounded-2xl overflow-hidden shadow-xs dark:shadow-none">
-        <div className="p-3 sm:p-5 border-b border-[#E2E8F0] dark:border-[#262626] flex flex-col md:flex-row md:items-center md:justify-between gap-2.5 sm:gap-3">
+      <section className="space-y-2.5 dark:space-y-0 dark:bg-[#121212] dark:border dark:border-[#262626] dark:rounded-xl sm:dark:rounded-2xl dark:overflow-hidden">
+        <div className="p-3 sm:p-5 bg-white rounded-xl sm:rounded-2xl border border-[#D8E1EE] shadow-xs dark:bg-transparent dark:rounded-none dark:border-0 dark:border-b dark:border-[#262626] dark:shadow-none flex flex-col md:flex-row md:items-center md:justify-between gap-2.5 sm:gap-3">
           <div className="flex flex-wrap items-center gap-1.5">
             {(
               [
@@ -857,7 +857,7 @@ export const ExcelLogsUploadCenterView: React.FC<ExcelLogsUploadCenterViewProps>
         </div>
 
         {filteredEntries.length === 0 ? (
-          <div className="p-8 sm:p-12 text-center">
+          <div className="p-8 sm:p-12 text-center bg-white rounded-xl sm:rounded-2xl border border-[#D8E1EE] dark:bg-transparent dark:rounded-none dark:border-0">
             <FileSpreadsheet className="w-9 h-9 mx-auto text-[#CBD5E1] dark:text-[#3F3F46] mb-2" />
             <p className="text-xs sm:text-sm font-bold text-[#475569] dark:text-[#A1A1AA]">
               {scopeFilter === 'standalone'
@@ -871,7 +871,7 @@ export const ExcelLogsUploadCenterView: React.FC<ExcelLogsUploadCenterViewProps>
             )}
           </div>
         ) : (
-          <div className="divide-y divide-[#F1F5F9] dark:divide-[#202020]">
+          <div className="space-y-2.5 dark:space-y-0 dark:divide-y dark:divide-[#202020]">
             {filteredEntries.map((entry) => {
               const log = entry.latestLog;
               const summary = entry.summary;
@@ -888,7 +888,7 @@ export const ExcelLogsUploadCenterView: React.FC<ExcelLogsUploadCenterViewProps>
               return (
                 <div
                   key={entry.projectId}
-                  className="p-3 sm:p-4 hover:bg-[#F8FAFC]/80 dark:hover:bg-[#171717] transition-colors"
+                  className="p-3.5 sm:p-4 bg-white rounded-xl sm:rounded-2xl border border-[#D4DFEC] hover:border-[#B6C7DC] dark:bg-transparent dark:rounded-none dark:border-0 dark:hover:bg-[#171717] transition-all"
                 >
                   <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
                     {/* Project Identity & Metadata */}

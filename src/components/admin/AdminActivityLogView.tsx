@@ -607,7 +607,7 @@ export const AdminActivityLogView: React.FC<Props> = ({
           )}
         </div>
       ) : (
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
+        <div className="space-y-2.5 dark:space-y-0 dark:bg-slate-900 dark:rounded-2xl dark:border dark:border-slate-800 dark:divide-y dark:divide-slate-800 dark:overflow-hidden">
           {displayedLogs.map((log) => {
             const meta = ACTION_META[log.action] || ACTION_META.report_updated;
             const ActionIcon = meta.icon;
@@ -617,7 +617,7 @@ export const AdminActivityLogView: React.FC<Props> = ({
             return (
               <div
                 key={log.id}
-                className="p-4 sm:px-5 sm:py-4 hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
+                className="p-4 sm:px-5 sm:py-4 bg-white rounded-2xl border border-[#D4DFEC] hover:border-[#B6C7DC] dark:bg-transparent dark:rounded-none dark:border-0 dark:hover:bg-slate-800/40 transition-all"
               >
                 <div className="flex items-start gap-3.5">
                   {/* Action Icon */}

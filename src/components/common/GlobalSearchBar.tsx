@@ -16,7 +16,9 @@ import {
   Copy,
   Check,
   BarChart3,
-  CloudUpload
+  CloudUpload,
+  Building2,
+  ChevronDown
 } from 'lucide-react';
 import {
   AppTabId,
@@ -83,6 +85,8 @@ interface SearchResultItem {
   id: string;
   category: GlobalSearchCategoryId;
   scope: 'excel-logs' | 'daily-reports';
+  projectId?: string;
+  projectName?: string;
   title: string;
   subtitle?: string;
   codeBadge?: string;
@@ -93,6 +97,13 @@ interface SearchResultItem {
   score: number;
   target?: GlobalSearchResultTarget;
   previewRow?: ExcelLogRowPreviewData;
+}
+
+interface ProjectFilterOption {
+  projectId: string;
+  projectName: string;
+  count: number;
+  isStandalone: boolean;
 }
 
 interface SearchGroup {
@@ -120,7 +131,7 @@ interface PreparedLogRowEntry {
 }
 
 const MAX_PER_GROUP = 7;
-const MAX_SCORED_LOG_ROWS_CANDIDATES = 400;
+const MAX_SCORED_LOG_ROWS_CANDIDATES = 650;
 const RECENT_SEARCHES_KEY = 'almasa_global_search_recent_v1';
 const MAX_RECENT_SEARCHES = 6;
 
@@ -312,6 +323,8 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
 }) => {
   const [query, setQuery] = useState('');
   const [scope, setScope] = useState<GlobalSearchScope>('all');
+  const [selectedProjectId, setSelectedProjectId] = useState<string>('all');
+  const [isProjectMenuOpen, setIsProjectMenuOpen] = useState(false);
   const [isDesktopOpen, setIsDesktopOpen] = useState(false);
   const [isMobileModalOpen, setIsMobileModalOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -325,6 +338,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
   const [copiedCode, setCopiedCode] = useState(false);
 
   const desktopContainerRef = useRef<HTMLDivElement | null>(null);
+  const projectMenuRef = useRef<HTMLDivElement | null>(null);
   const desktopInputRef = useRef<HTMLInputElement | null>(null);
   const mobileInputRef = useRef<HTMLInputElement | null>(null);
   const syncAbortRef = useRef<AbortController | null>(null);
@@ -371,6 +385,69 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
     }
     return map;
   }, [projects]);
+
+  // Baseline uploaded projects (from uploaded Excel logs + accessible daily reports)
+  const baseUploadedProjects = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        projectId: string;
+        projectName: string;
+        logsCount: number;
+        reportsCount: number;
+        isStandalone: boolean;
+      }
+    >();
+
+    for (const log of accessibleLogs) {
+      if (!log.projectId) continue;
+      const standalone = isStandaloneLogProjectId(log.projectId);
+      const name =
+        (!standalone && projectNameById.get(log.projectId)) ||
+        log.projectName ||
+        'مشروع';
+      const existing = map.get(log.projectId);
+      if (existing) {
+        existing.logsCount += 1;
+      } else {
+        map.set(log.projectId, {
+          projectId: log.projectId,
+          projectName: name,
+          logsCount: 1,
+          reportsCount: 0,
+          isStandalone: standalone
+        });
+      }
+    }
+
+    if (canSearchReports) {
+      for (const r of reports) {
+        if (!r.projectId) continue;
+        const accessible = canAccessProject(currentUser, r.projectId) || r.senderId === currentUser.id;
+        if (!accessible) continue;
+        const name = projectNameById.get(r.projectId) || r.projectName || 'مشروع';
+        const existing = map.get(r.projectId);
+        if (existing) {
+          existing.reportsCount += 1;
+        } else {
+          map.set(r.projectId, {
+            projectId: r.projectId,
+            projectName: name,
+            logsCount: 0,
+            reportsCount: 1,
+            isStandalone: false
+          });
+        }
+      }
+    }
+
+    return Array.from(map.values()).sort((a, b) => {
+      if ((b.logsCount > 0 ? 1 : 0) !== (a.logsCount > 0 ? 1 : 0)) {
+        return b.logsCount > 0 ? 1 : -1;
+      }
+      return a.projectName.localeCompare(b.projectName, 'ar');
+    });
+  }, [accessibleLogs, projectNameById, canSearchReports, reports, currentUser]);
 
   // Hydrate IndexedDB cache on mount and subscribe to live index updates
   useEffect(() => {
@@ -533,12 +610,14 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
     saveRecentSearches([]);
   }, []);
 
-  const searchResultsBundle = useMemo(() => {
+  const rawSearchLists = useMemo(() => {
     if (!normQuery) {
       return {
-        allGroups: [] as SearchGroup[],
-        excelLogsTotal: 0,
-        dailyReportsTotal: 0
+        excelLogRowsAll: [] as SearchResultItem[],
+        excelLogSheetsAll: [] as SearchResultItem[],
+        reportSubmittalsAll: [] as SearchResultItem[],
+        dailyReportsAll: [] as SearchResultItem[],
+        reportAttachmentsAll: [] as SearchResultItem[]
       };
     }
 
@@ -554,13 +633,28 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
     // 1. Uploaded Excel Log Rows (Deep Row-Level Bilingual + Phonetic + Fuzzy Search)
     if (canSearchExcelLogs && preparedLogRows.length > 0) {
       let scoredCandidates = 0;
+      let selectedProjectHits = 0;
 
       for (let i = 0; i < preparedLogRows.length; i++) {
         const entry = preparedLogRows[i];
+        const isSelectedProj =
+          selectedProjectId !== 'all' && entry.log.projectId === selectedProjectId;
+
+        if (scoredCandidates >= MAX_SCORED_LOG_ROWS_CANDIDATES) {
+          if (selectedProjectId === 'all' || selectedProjectHits >= 120) {
+            break;
+          }
+          if (!isSelectedProj) {
+            continue;
+          }
+        }
+
         const rowScore = scorePrecomputedSmartTarget(preparedQuery, entry.target, true);
 
         if (rowScore > 0) {
           scoredCandidates += 1;
+          if (isSelectedProj) selectedProjectHits += 1;
+
           const canDeepLinkToExcelTab = !entry.isStandalone && canExcelLogsTab;
           const dateHint = entry.row.submissionDate || entry.row.replyDate || '';
           const subtitleParts = [
@@ -574,6 +668,8 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
             id: `logrow:${entry.log.id}:${entry.row.sheetIndex}:${entry.row.rowIndex}:${entry.row.code}`,
             category: 'excel-log-rows',
             scope: 'excel-logs',
+            projectId: entry.log.projectId,
+            projectName: entry.projectName,
             title: entry.row.description || entry.row.code || entry.row.sheetName,
             subtitle: subtitleParts.join(' • '),
             codeBadge: entry.row.code || undefined,
@@ -599,10 +695,6 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
               isStandalone: entry.isStandalone
             }
           });
-
-          if (scoredCandidates >= MAX_SCORED_LOG_ROWS_CANDIDATES) {
-            break;
-          }
         }
       }
     }
@@ -637,6 +729,8 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
               id: `logfile:${log.id}`,
               category: 'excel-log-sheets',
               scope: 'excel-logs',
+              projectId: log.projectId,
+              projectName: resolvedProjectName,
               title: log.fileName,
               subtitle: [
                 resolvedProjectName,
@@ -685,6 +779,8 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
                   id: `logsheet:${log.id}:${sheet.sheetIndex}:${sheet.sheetName}`,
                   category: 'excel-log-sheets',
                   scope: 'excel-logs',
+                  projectId: log.projectId,
+                  projectName: resolvedProjectName,
                   title: `${sheet.sheetName} — ${resolvedProjectName}`,
                   subtitle: [
                     `${sheet.totalRows.toLocaleString('en-US')} بند`,
@@ -740,6 +836,8 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
             id: `report:${r.id}`,
             category: 'daily-reports',
             scope: 'daily-reports',
+            projectId: r.projectId,
+            projectName: r.projectName,
             title: `تقرير يومي — ${r.projectName}`,
             subtitle: [r.senderName, r.notes ? r.notes.slice(0, 65) : undefined]
               .filter(Boolean)
@@ -776,6 +874,8 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
               id: `sub:report:${r.id}:${dedupKey}`,
               category: 'report-submittals',
               scope: 'daily-reports',
+              projectId: r.projectId,
+              projectName: r.projectName,
               title: desc || code || 'تقديمة',
               subtitle: `${r.projectName} • ${r.reportDate}`,
               codeBadge: code || undefined,
@@ -807,6 +907,8 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
               id: `att:report:${r.id}:${att.id || att.name}`,
               category: 'report-attachments',
               scope: 'daily-reports',
+              projectId: r.projectId,
+              projectName: r.projectName,
               title: att.name,
               subtitle: `مرفق تقرير يومي • ${r.projectName} • ${r.reportDate}`,
               tabLabel: reportTab === 'reports' ? 'التقارير اليومية' : 'تقديماتي',
@@ -822,16 +924,136 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
       }
     }
 
+    return {
+      excelLogRowsAll,
+      excelLogSheetsAll,
+      reportSubmittalsAll,
+      dailyReportsAll,
+      reportAttachmentsAll
+    };
+  }, [
+    normQuery,
+    preparedQuery,
+    selectedProjectId,
+    canSearchExcelLogs,
+    canSearchReports,
+    canExcelLogsTab,
+    canExcelLogsDashboard,
+    canExcelLogsUploadCenter,
+    canReportsTab,
+    canMySubmissions,
+    preparedLogRows,
+    accessibleLogs,
+    projectNameById,
+    reports,
+    currentUser
+  ]);
+
+  // Dynamic Project Filter Options:
+  // - When searching: ONLY projects that have results matching the current query (within active scope), sorted by match count
+  // - When idle (empty query): uploaded projects (with uploaded logs and/or daily reports)
+  const projectFilterOptions = useMemo<ProjectFilterOption[]>(() => {
+    if (!normQuery) {
+      return baseUploadedProjects
+        .filter((p) => {
+          if (scope === 'excel-logs') return p.logsCount > 0;
+          if (scope === 'daily-reports') return p.reportsCount > 0;
+          return p.logsCount > 0 || p.reportsCount > 0;
+        })
+        .map((p) => ({
+          projectId: p.projectId,
+          projectName: p.projectName,
+          count:
+            scope === 'excel-logs'
+              ? p.logsCount
+              : scope === 'daily-reports'
+                ? p.reportsCount
+                : p.logsCount + p.reportsCount,
+          isStandalone: p.isStandalone
+        }));
+    }
+
+    const pools: SearchResultItem[][] =
+      scope === 'excel-logs'
+        ? [rawSearchLists.excelLogRowsAll, rawSearchLists.excelLogSheetsAll]
+        : scope === 'daily-reports'
+          ? [
+              rawSearchLists.reportSubmittalsAll,
+              rawSearchLists.dailyReportsAll,
+              rawSearchLists.reportAttachmentsAll
+            ]
+          : [
+              rawSearchLists.excelLogRowsAll,
+              rawSearchLists.excelLogSheetsAll,
+              rawSearchLists.reportSubmittalsAll,
+              rawSearchLists.dailyReportsAll,
+              rawSearchLists.reportAttachmentsAll
+            ];
+
+    const map = new Map<string, ProjectFilterOption>();
+    for (const list of pools) {
+      for (const item of list) {
+        if (!item.projectId) continue;
+        const existing = map.get(item.projectId);
+        if (existing) {
+          existing.count += 1;
+        } else {
+          map.set(item.projectId, {
+            projectId: item.projectId,
+            projectName:
+              item.projectName ||
+              projectNameById.get(item.projectId) ||
+              'مشروع',
+            count: 1,
+            isStandalone: Boolean(item.isStandalone || isStandaloneLogProjectId(item.projectId))
+          });
+        }
+      }
+    }
+
+    return Array.from(map.values()).sort((a, b) => {
+      if (b.count !== a.count) return b.count - a.count;
+      return a.projectName.localeCompare(b.projectName, 'ar');
+    });
+  }, [normQuery, scope, rawSearchLists, baseUploadedProjects, projectNameById]);
+
+  const totalProjectsFacetMatches = useMemo(
+    () => projectFilterOptions.reduce((sum, p) => sum + p.count, 0),
+    [projectFilterOptions]
+  );
+
+  const selectedProjectLabel = useMemo(() => {
+    if (selectedProjectId === 'all') return null;
+    const fromOptions = projectFilterOptions.find((p) => p.projectId === selectedProjectId);
+    if (fromOptions) return fromOptions.projectName;
+    const fromBase = baseUploadedProjects.find((p) => p.projectId === selectedProjectId);
+    if (fromBase) return fromBase.projectName;
+    return projectNameById.get(selectedProjectId) || 'مشروع محدد';
+  }, [selectedProjectId, projectFilterOptions, baseUploadedProjects, projectNameById]);
+
+  // Apply selectedProjectId filter on top of raw search lists
+  const searchResultsBundle = useMemo(() => {
+    const filterByProject = (list: SearchResultItem[]) =>
+      selectedProjectId === 'all'
+        ? list
+        : list.filter((item) => item.projectId === selectedProjectId);
+
+    const excelLogRows = filterByProject(rawSearchLists.excelLogRowsAll);
+    const excelLogSheets = filterByProject(rawSearchLists.excelLogSheetsAll);
+    const reportSubmittals = filterByProject(rawSearchLists.reportSubmittalsAll);
+    const dailyReports = filterByProject(rawSearchLists.dailyReportsAll);
+    const reportAttachments = filterByProject(rawSearchLists.reportAttachmentsAll);
+
     const rawGroups: Array<{
       id: GlobalSearchCategoryId;
       label: string;
       list: SearchResultItem[];
     }> = [
-      { id: 'excel-log-rows', label: 'بنود شيتات اللوج المرفوعة', list: excelLogRowsAll },
-      { id: 'excel-log-sheets', label: 'ملفات وأوراق شيتات اللوج', list: excelLogSheetsAll },
-      { id: 'report-submittals', label: 'تقديمات التقارير اليومية (Submittal / IR)', list: reportSubmittalsAll },
-      { id: 'daily-reports', label: 'التقارير اليومية', list: dailyReportsAll },
-      { id: 'report-attachments', label: 'مرفقات التقارير اليومية', list: reportAttachmentsAll }
+      { id: 'excel-log-rows', label: 'بنود شيتات اللوج المرفوعة', list: excelLogRows },
+      { id: 'excel-log-sheets', label: 'ملفات وأوراق شيتات اللوج', list: excelLogSheets },
+      { id: 'report-submittals', label: 'تقديمات التقارير اليومية (Submittal / IR)', list: reportSubmittals },
+      { id: 'daily-reports', label: 'التقارير اليومية', list: dailyReports },
+      { id: 'report-attachments', label: 'مرفقات التقارير اليومية', list: reportAttachments }
     ];
 
     const allGroups = rawGroups
@@ -850,31 +1072,16 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
       .sort((a, b) => (b.topScore !== a.topScore ? b.topScore - a.topScore : a.orderIdx - b.orderIdx))
       .map(({ orderIdx: _orderIdx, ...rest }) => rest);
 
-    const excelLogsTotal = excelLogRowsAll.length + excelLogSheetsAll.length;
+    const excelLogsTotal = excelLogRows.length + excelLogSheets.length;
     const dailyReportsTotal =
-      reportSubmittalsAll.length + dailyReportsAll.length + reportAttachmentsAll.length;
+      reportSubmittals.length + dailyReports.length + reportAttachments.length;
 
     return {
       allGroups,
       excelLogsTotal,
       dailyReportsTotal
     };
-  }, [
-    normQuery,
-    preparedQuery,
-    canSearchExcelLogs,
-    canSearchReports,
-    canExcelLogsTab,
-    canExcelLogsDashboard,
-    canExcelLogsUploadCenter,
-    canReportsTab,
-    canMySubmissions,
-    preparedLogRows,
-    accessibleLogs,
-    projectNameById,
-    reports,
-    currentUser
-  ]);
+  }, [rawSearchLists, selectedProjectId]);
 
   const groups = useMemo(() => {
     if (scope === 'all') return searchResultsBundle.allGroups;
@@ -906,11 +1113,12 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
 
   useEffect(() => {
     setActiveIndex(0);
-  }, [normQuery, scope]);
+  }, [normQuery, scope, selectedProjectId]);
 
   const closeAll = useCallback(() => {
     setIsDesktopOpen(false);
     setIsMobileModalOpen(false);
+    setIsProjectMenuOpen(false);
   }, []);
 
   const handleSelect = useCallback(
@@ -987,11 +1195,24 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
     const handleMouseDown = (e: MouseEvent) => {
       if (desktopContainerRef.current && !desktopContainerRef.current.contains(e.target as Node)) {
         setIsDesktopOpen(false);
+        setIsProjectMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', handleMouseDown);
     return () => document.removeEventListener('mousedown', handleMouseDown);
   }, [isDesktopOpen]);
+
+  // Click outside project filter menu
+  useEffect(() => {
+    if (!isProjectMenuOpen) return;
+    const handleMouseDown = (e: MouseEvent) => {
+      if (projectMenuRef.current && !projectMenuRef.current.contains(e.target as Node)) {
+        setIsProjectMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleMouseDown);
+    return () => document.removeEventListener('mousedown', handleMouseDown);
+  }, [isProjectMenuOpen]);
 
   // Autofocus mobile modal input
   useEffect(() => {
@@ -1026,62 +1247,196 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
   };
 
   const renderScopeBar = () => (
-    <div className="px-3 py-2 border-b border-slate-100 dark:border-[#262626] bg-slate-50/70 dark:bg-[#121215] flex flex-wrap items-center justify-between gap-2">
-      <div className="inline-flex items-center gap-1 bg-slate-200/70 dark:bg-[#1A1A1F] p-0.5 rounded-lg">
-        <button
-          type="button"
-          onClick={() => setScope('all')}
-          className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
-            scope === 'all'
-              ? 'bg-white dark:bg-[#F5B301] text-slate-900 dark:text-[#0A0A0A] shadow-xs'
-              : 'text-slate-600 dark:text-[#A1A1AA] hover:text-slate-900 dark:hover:text-white'
-          }`}
-        >
-          الكل
-          {normQuery && (
-            <span className="mr-1 text-[10px] opacity-80 tabular-nums">
-              ({searchResultsBundle.excelLogsTotal + searchResultsBundle.dailyReportsTotal})
-            </span>
+    <div className="px-3 py-2 border-b border-slate-100 dark:border-[#262626] bg-slate-50/70 dark:bg-[#121215] flex flex-wrap items-center justify-between gap-2 shrink-0 relative z-20">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <div className="inline-flex items-center gap-1 bg-slate-200/70 dark:bg-[#1A1A1F] p-0.5 rounded-lg">
+          <button
+            type="button"
+            onClick={() => setScope('all')}
+            className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+              scope === 'all'
+                ? 'bg-white dark:bg-[#F5B301] text-slate-900 dark:text-[#0A0A0A] shadow-xs'
+                : 'text-slate-600 dark:text-[#A1A1AA] hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            الكل
+            {normQuery && (
+              <span className="mr-1 text-[10px] opacity-80 tabular-nums">
+                ({searchResultsBundle.excelLogsTotal + searchResultsBundle.dailyReportsTotal})
+              </span>
+            )}
+          </button>
+          {canSearchExcelLogs && (
+            <button
+              type="button"
+              onClick={() => setScope('excel-logs')}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+                scope === 'excel-logs'
+                  ? 'bg-white dark:bg-[#F5B301] text-slate-900 dark:text-[#0A0A0A] shadow-xs'
+                  : 'text-slate-600 dark:text-[#A1A1AA] hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <FileSpreadsheet className="w-3 h-3" />
+              <span>شيتات اللوج</span>
+              {normQuery && (
+                <span className="text-[10px] opacity-80 tabular-nums">
+                  ({searchResultsBundle.excelLogsTotal})
+                </span>
+              )}
+            </button>
           )}
-        </button>
-        {canSearchExcelLogs && (
-          <button
-            type="button"
-            onClick={() => setScope('excel-logs')}
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
-              scope === 'excel-logs'
-                ? 'bg-white dark:bg-[#F5B301] text-slate-900 dark:text-[#0A0A0A] shadow-xs'
-                : 'text-slate-600 dark:text-[#A1A1AA] hover:text-slate-900 dark:hover:text-white'
+          {canSearchReports && (
+            <button
+              type="button"
+              onClick={() => setScope('daily-reports')}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+                scope === 'daily-reports'
+                  ? 'bg-white dark:bg-[#F5B301] text-slate-900 dark:text-[#0A0A0A] shadow-xs'
+                  : 'text-slate-600 dark:text-[#A1A1AA] hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <FileText className="w-3 h-3" />
+              <span>التقارير اليومية</span>
+              {normQuery && (
+                <span className="text-[10px] opacity-80 tabular-nums">
+                  ({searchResultsBundle.dailyReportsTotal})
+                </span>
+              )}
+            </button>
+          )}
+        </div>
+
+        {/* Dynamic Project Filter (right next to Daily Reports) */}
+        <div ref={projectMenuRef} className="relative">
+          <div
+            className={`inline-flex items-center rounded-lg border transition-colors ${
+              selectedProjectId !== 'all'
+                ? 'bg-amber-50 dark:bg-[#F5B301]/15 border-amber-300 dark:border-[#F5B301]/50 text-amber-800 dark:text-[#F5B301]'
+                : 'bg-slate-200/70 dark:bg-[#1A1A1F] border-slate-200/80 dark:border-[#2C2C34] text-slate-700 dark:text-[#D4D4D8] hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            <FileSpreadsheet className="w-3 h-3" />
-            <span>شيتات اللوج</span>
-            {normQuery && (
-              <span className="text-[10px] opacity-80 tabular-nums">
-                ({searchResultsBundle.excelLogsTotal})
+            <button
+              type="button"
+              onClick={() => setIsProjectMenuOpen((prev) => !prev)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold cursor-pointer"
+              title="تصفية النتائج حسب المشروع"
+            >
+              <Building2 className="w-3 h-3 shrink-0" />
+              <span className="max-w-[125px] truncate">
+                {selectedProjectLabel || 'المشروع'}
               </span>
+              {selectedProjectId === 'all' && normQuery && projectFilterOptions.length > 0 && (
+                <span className="px-1 py-0.2 rounded bg-amber-100 dark:bg-[#F5B301]/20 text-amber-800 dark:text-[#F5B301] text-[10px] font-extrabold tabular-nums">
+                  {projectFilterOptions.length}
+                </span>
+              )}
+              <ChevronDown
+                className={`w-3 h-3 shrink-0 transition-transform ${
+                  isProjectMenuOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+            {selectedProjectId !== 'all' && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setSelectedProjectId('all');
+                  setIsProjectMenuOpen(false);
+                }}
+                title="إلغاء فلتر المشروع"
+                aria-label="إلغاء فلتر المشروع"
+                className="pl-1.5 pr-1 py-1 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer transition-colors"
+              >
+                <X className="w-3 h-3" />
+              </button>
             )}
-          </button>
-        )}
-        {canSearchReports && (
-          <button
-            type="button"
-            onClick={() => setScope('daily-reports')}
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
-              scope === 'daily-reports'
-                ? 'bg-white dark:bg-[#F5B301] text-slate-900 dark:text-[#0A0A0A] shadow-xs'
-                : 'text-slate-600 dark:text-[#A1A1AA] hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            <FileText className="w-3 h-3" />
-            <span>التقارير اليومية</span>
-            {normQuery && (
-              <span className="text-[10px] opacity-80 tabular-nums">
-                ({searchResultsBundle.dailyReportsTotal})
-              </span>
-            )}
-          </button>
-        )}
+          </div>
+
+          {isProjectMenuOpen && (
+            <div className="absolute top-full mt-1.5 right-0 w-64 max-h-64 overflow-y-auto rounded-xl bg-white dark:bg-[#141419] border border-slate-200 dark:border-[#2C2C35] shadow-2xl z-50 py-1 text-right">
+              <div className="px-3 py-1.5 border-b border-slate-100 dark:border-[#24242C] flex items-center justify-between text-[10px] font-bold text-slate-500 dark:text-[#A1A1AA]">
+                <span>
+                  {normQuery ? 'المشاريع المرتبطة بكلمة البحث' : 'المشاريع المرفوعة'}
+                </span>
+                <span className="tabular-nums">{projectFilterOptions.length}</span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedProjectId('all');
+                  setIsProjectMenuOpen(false);
+                }}
+                className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-[11px] font-bold transition-colors cursor-pointer ${
+                  selectedProjectId === 'all'
+                    ? 'bg-blue-50 dark:bg-[#F5B301]/15 text-blue-700 dark:text-[#F5B301]'
+                    : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1D1D24]'
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  {selectedProjectId === 'all' ? (
+                    <Check className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <span className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span>كل المشاريع</span>
+                </span>
+                {normQuery && (
+                  <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#23232B] text-[10px] text-slate-600 dark:text-slate-300 tabular-nums">
+                    {totalProjectsFacetMatches}
+                  </span>
+                )}
+              </button>
+
+              {projectFilterOptions.length === 0 ? (
+                <div className="px-3 py-4 text-center text-[11px] text-slate-400 dark:text-slate-500">
+                  {normQuery
+                    ? 'لا توجد مشاريع مرتبطة بكلمة البحث الحالية'
+                    : 'لا توجد مشاريع مرفوعة حالياً'}
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100/70 dark:divide-[#202028]">
+                  {projectFilterOptions.map((proj) => {
+                    const isSelected = selectedProjectId === proj.projectId;
+                    return (
+                      <button
+                        key={proj.projectId}
+                        type="button"
+                        onClick={() => {
+                          setSelectedProjectId(proj.projectId);
+                          setIsProjectMenuOpen(false);
+                        }}
+                        className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-[11px] font-semibold transition-colors cursor-pointer ${
+                          isSelected
+                            ? 'bg-amber-50 dark:bg-[#F5B301]/15 text-amber-800 dark:text-[#F5B301] font-bold'
+                            : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1D1D24]'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-1.5 min-w-0">
+                          {isSelected ? (
+                            <Check className="w-3.5 h-3.5 shrink-0" />
+                          ) : (
+                            <Building2 className="w-3 h-3 text-slate-400 shrink-0" />
+                          )}
+                          <span className="truncate">{proj.projectName}</span>
+                          {proj.isStandalone && (
+                            <span className="px-1 py-0.2 rounded bg-amber-50 dark:bg-amber-500/10 border border-amber-200/70 dark:border-amber-500/25 text-[9px] font-bold text-amber-700 dark:text-amber-300 shrink-0">
+                              مركز الرفع
+                            </span>
+                          )}
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#23232B] text-[10px] font-bold text-slate-600 dark:text-slate-300 tabular-nums shrink-0">
+                          {proj.count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       {canSearchExcelLogs && indexStats.totalLogs > 0 && (
@@ -1119,9 +1474,9 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
   const renderResultsList = () => {
     if (!normQuery) {
       return (
-        <div>
+        <div className={`flex flex-col min-h-0 flex-1 ${isProjectMenuOpen ? 'min-h-[260px]' : ''}`}>
           {renderScopeBar()}
-          <div className="p-3 space-y-2.5">
+          <div className="p-3 space-y-2.5 overflow-y-auto">
             {recentSearches.length > 0 && (
               <div className="space-y-1.5">
                 <div className="px-1.5 flex items-center justify-between text-[11px] font-bold text-slate-500 dark:text-slate-400">
@@ -1179,27 +1534,38 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
 
     if (groups.length === 0) {
       return (
-        <div>
+        <div className="flex flex-col min-h-0 flex-1">
           {renderScopeBar()}
-          <div className="px-4 py-8 text-center">
+          <div className="px-4 py-8 text-center overflow-y-auto">
             <Search className="w-7 h-7 mx-auto mb-2 text-slate-300 dark:text-slate-600" />
             <p className="text-xs sm:text-sm font-bold text-slate-700 dark:text-slate-200">
               لا توجد نتائج مطابقة لـ «{query.trim()}»
+              {selectedProjectLabel ? ` داخل مشروع «${selectedProjectLabel}»` : ''}
             </p>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
               {syncProgress?.isSyncing
                 ? 'جاري استكمال فهرسة شيتات اللوج، ستظهر النتائج تلقائياً فور اكتمال الفهرسة...'
                 : 'جرّب البحث بجزء من الكود أو كلمة أخرى، أو بدّل بين شيتات اللوج والتقارير اليومية.'}
             </p>
+            {selectedProjectId !== 'all' && (
+              <button
+                type="button"
+                onClick={() => setSelectedProjectId('all')}
+                className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 dark:bg-[#F5B301]/15 border border-amber-300 dark:border-[#F5B301]/40 text-amber-800 dark:text-[#F5B301] text-xs font-bold hover:bg-amber-100 dark:hover:bg-[#F5B301]/25 transition-colors cursor-pointer"
+              >
+                <Building2 className="w-3.5 h-3.5" />
+                <span>البحث في كل المشاريع ({totalProjectsFacetMatches})</span>
+              </button>
+            )}
           </div>
         </div>
       );
     }
 
     return (
-      <div>
+      <div className="flex flex-col min-h-0 flex-1">
         {renderScopeBar()}
-        <div className="divide-y divide-slate-100 dark:divide-[#242429]">
+        <div className="divide-y divide-slate-100 dark:divide-[#242429] overflow-y-auto flex-1">
           {groups.map((group) => (
             <div key={group.id} className="py-1.5">
               <div className="px-3.5 py-1 flex items-center justify-between gap-2 text-[11px] font-bold text-slate-500 dark:text-[#A1A1AA]">
@@ -1370,7 +1736,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
         </div>
 
         {isDesktopOpen && (
-          <div className="absolute top-full mt-2 right-0 w-[min(94vw,600px)] max-h-[72vh] overflow-y-auto rounded-2xl bg-white dark:bg-[#101014] border border-slate-200 dark:border-[#26262E] shadow-2xl z-50">
+          <div className="absolute top-full mt-2 right-0 w-[min(94vw,660px)] max-h-[72vh] flex flex-col rounded-2xl bg-white dark:bg-[#101014] border border-slate-200 dark:border-[#26262E] shadow-2xl z-50">
             {renderResultsList()}
           </div>
         )}
@@ -1430,7 +1796,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
                 إغلاق
               </button>
             </div>
-            <div className="flex-1 overflow-y-auto">{renderResultsList()}</div>
+            <div className="flex-1 min-h-0 flex flex-col overflow-hidden">{renderResultsList()}</div>
           </div>
         </div>
       )}

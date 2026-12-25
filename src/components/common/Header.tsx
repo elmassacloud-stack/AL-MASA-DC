@@ -76,7 +76,7 @@ export const Header: React.FC<Props> = ({
   }, [mobileMenuOpen]);
 
   return (
-    <header className="sticky top-0 z-40 bg-white/95 dark:bg-[#0F0F0F] backdrop-blur-md dark:backdrop-blur-none border-b border-slate-200 dark:border-[#262626] transition-colors">
+    <header className="sticky top-0 z-40 bg-white dark:bg-[#0F0F0F] border-b border-[#D8E1EE] dark:border-[#262626] shadow-[0_2px_10px_-4px_rgba(15,23,42,0.08)] dark:shadow-none transition-colors">
       <div className="w-full px-2 sm:px-5 lg:px-6 h-12 sm:h-16 flex items-center justify-between gap-1.5 sm:gap-3">
         {/* Mobile Sidebar Toggle + Logo and Department Brand */}
         <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1 md:flex-none md:shrink-0 overflow-hidden">
