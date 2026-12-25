@@ -6,7 +6,6 @@ import {
   X,
   ArrowUpLeft,
   AlertTriangle,
-  Menu,
   ChevronLeft,
   Building2,
   Eye
@@ -770,6 +769,7 @@ export default function App() {
           onLogout={handleLogout}
           onOpenShare={() => setIsShareOpen(true)}
           notifications={notifications}
+          onOpenMobileMenu={() => setIsMobileSidebarOpen(true)}
           searchSlot={
             <GlobalSearchBar
               currentUser={currentUser}
@@ -786,27 +786,21 @@ export default function App() {
           }
         />
 
-        {/* Compact Breadcrumb & Mobile Sidebar Trigger Bar */}
-        <div className="bg-white/85 dark:bg-[#0F0F0F] backdrop-blur-sm dark:backdrop-blur-none border-b border-slate-200 dark:border-[#262626] px-3 sm:px-5 lg:px-6 py-2.5">
+        {/* Compact Breadcrumb Bar (always visible on desktop; on mobile only when drilling into a specific project) */}
+        <div
+          className={`${
+            activeSelectedProject && activeSubTabInfo ? 'block' : 'hidden lg:block'
+          } bg-white/85 dark:bg-[#0F0F0F] backdrop-blur-sm dark:backdrop-blur-none border-b border-slate-200 dark:border-[#262626] px-2.5 sm:px-5 lg:px-6 py-2 sm:py-2.5`}
+        >
           <div className="w-full flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0 text-xs sm:text-sm">
-              <button
-                type="button"
-                onClick={() => setIsMobileSidebarOpen(true)}
-                aria-label="فتح القائمة الجانبية"
-                className="lg:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-[#1A1A1A] dark:hover:bg-[#262626] text-slate-700 dark:text-[#F4F4F5] font-bold cursor-pointer shrink-0"
-              >
-                <Menu className="w-4 h-4" />
-                <span>القائمة</span>
-              </button>
-
               {activeSelectedProject && activeSubTabInfo ? (
                 <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                   <span className="text-slate-500 dark:text-[#A1A1AA] font-semibold">
                     المشاريع
                   </span>
                   <ChevronLeft className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-blue-50 dark:bg-[#F59E0B]/10 text-blue-700 dark:text-[#F59E0B] border border-blue-200/80 dark:border-[#F59E0B]/30 font-extrabold truncate max-w-[220px] sm:max-w-xs">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-blue-50 dark:bg-[#F59E0B]/10 text-blue-700 dark:text-[#F59E0B] border border-blue-200/80 dark:border-[#F59E0B]/30 font-extrabold truncate max-w-[200px] sm:max-w-xs">
                     <Building2 className="w-3.5 h-3.5 shrink-0" />
                     <span className="truncate">{activeSelectedProject.name}</span>
                   </span>
@@ -842,7 +836,7 @@ export default function App() {
         {isViewOnly && (
           <div
             role="status"
-            className="bg-amber-50/90 dark:bg-amber-950/50 border-b border-amber-200 dark:border-amber-800/80 px-3 sm:px-5 lg:px-6 py-2"
+            className="bg-amber-50/90 dark:bg-amber-950/50 border-b border-amber-200 dark:border-amber-800/80 px-2.5 sm:px-5 lg:px-6 py-2"
           >
             <div className="w-full flex items-center gap-2 text-xs font-bold text-amber-900 dark:text-amber-200">
               <Eye className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
@@ -854,7 +848,7 @@ export default function App() {
         )}
 
         {/* Main Content Area */}
-        <main className="flex-1 w-full px-3 py-4 sm:px-5 sm:py-5 lg:px-6 lg:py-6 transition-all pb-12 dc-main-fluid">
+        <main className="flex-1 w-full px-2.5 py-3 sm:px-5 sm:py-5 lg:px-6 lg:py-6 transition-all pb-12 dc-main-fluid">
           <Suspense
             fallback={
               <div className="flex flex-col items-center justify-center py-20 gap-3 text-slate-600 dark:text-slate-300">

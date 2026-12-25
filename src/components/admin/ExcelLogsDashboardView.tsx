@@ -588,16 +588,16 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
   const isInitialSkeleton = isLoadingCloud && !hasLoadedOnce && scopedLogs.length === 0;
 
   return (
-    <div className="w-full space-y-5 bg-[#F8FAFC] dark:bg-transparent p-3 sm:p-5 dark:p-0 rounded-2xl text-[#0F172A] dark:text-[#F4F4F5]">
+    <div className="w-full space-y-4 sm:space-y-5 bg-[#F8FAFC] dark:bg-transparent p-2 sm:p-5 dark:p-0 rounded-2xl text-[#0F172A] dark:text-[#F4F4F5]">
       {/* Top Executive Toolbar */}
-      <div className="bg-white dark:bg-[#141414] border border-[#E2E8F0] dark:border-[#2E2E2E] dark:border-r-4 dark:border-r-[#F59E0B] shadow-sm dark:shadow-none rounded-xl sm:rounded-2xl p-4 sm:p-5">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-          <div className="flex items-start gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-lg bg-[#FFF7ED] dark:bg-[#F59E0B]/10 border border-[#FED7AA] dark:border-[#F59E0B]/25 text-[#EA580C] dark:text-[#F59E0B] flex items-center justify-center shrink-0 mt-0.5">
-              <BarChart3 className="w-5 h-5" />
+      <div className="bg-white dark:bg-[#141414] border border-[#E2E8F0] dark:border-[#2E2E2E] dark:border-r-4 dark:border-r-[#F59E0B] shadow-sm dark:shadow-none rounded-xl sm:rounded-2xl p-3.5 sm:p-5">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 sm:gap-4">
+          <div className="flex items-start gap-2.5 sm:gap-3 min-w-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-[#FFF7ED] dark:bg-[#F59E0B]/10 border border-[#FED7AA] dark:border-[#F59E0B]/25 text-[#EA580C] dark:text-[#F59E0B] flex items-center justify-center shrink-0 mt-0.5">
+              <BarChart3 className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
             </div>
             <div className="min-w-0">
-              <h1 className="text-lg sm:text-xl font-extrabold text-[#0F172A] dark:text-[#F4F4F5] tracking-tight">
+              <h1 className="text-base sm:text-xl font-extrabold text-[#0F172A] dark:text-[#F4F4F5] tracking-tight">
                 لوحة تحليل اللوجات
               </h1>
               <p className="text-xs sm:text-sm text-[#64748B] dark:text-[#A1A1AA] mt-0.5">
@@ -625,29 +625,32 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="grid grid-cols-[1fr_auto_auto] sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2 w-full lg:w-auto shrink-0">
             {/* Exclude Projects Popover Control */}
-            <div className="relative" ref={excludeMenuRef}>
+            <div className="relative min-w-0" ref={excludeMenuRef}>
               <button
                 type="button"
                 onClick={() => setIsExcludeMenuOpen((prev) => !prev)}
-                className={`inline-flex items-center gap-2 h-9 px-3 rounded-lg border text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                className={`w-full sm:w-auto inline-flex items-center justify-center gap-1.5 sm:gap-2 h-9 px-2.5 sm:px-3 rounded-lg border text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                   kpis.excludedProjectsCount > 0
                     ? 'bg-[#FFF7ED] dark:bg-[#F59E0B]/10 border-[#FED7AA] dark:border-[#F59E0B]/35 text-[#EA580C] dark:text-[#F59E0B]'
                     : 'bg-white dark:bg-[#1A1A1A] border-[#E2E8F0] dark:border-[#262626] text-[#475569] dark:text-[#F4F4F5] hover:bg-[#FFF7ED] dark:hover:bg-[#222222] hover:border-[#FED7AA] dark:hover:border-[#333333] hover:text-[#EA580C] dark:hover:text-[#F59E0B]'
                 }`}
               >
                 <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-                <span>نطاق المشاريع</span>
+                <span className="truncate">نطاق المشاريع</span>
                 {kpis.excludedProjectsCount > 0 && (
-                  <span className="font-mono tabular-nums px-1.5 py-0.5 rounded bg-[#FED7AA] dark:bg-[#F59E0B]/20 text-[#EA580C] dark:text-[#F59E0B] text-[10px]">
+                  <span
+                    dir="ltr"
+                    className="font-mono tabular-nums px-1.5 py-0.5 rounded bg-[#FED7AA] dark:bg-[#F59E0B]/20 text-[#EA580C] dark:text-[#F59E0B] text-[10px]"
+                  >
                     -{kpis.excludedProjectsCount}
                   </span>
                 )}
               </button>
 
               {isExcludeMenuOpen && (
-                <div className="absolute left-0 mt-2 w-72 sm:w-80 z-30 bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#262626] rounded-xl shadow-lg dark:shadow-none p-3 space-y-2.5">
+                <div className="absolute right-0 sm:right-auto sm:left-0 mt-2 w-[calc(100vw-2rem)] max-w-[320px] sm:w-80 z-30 bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#262626] rounded-xl shadow-lg dark:shadow-none p-3 space-y-2.5">
                   <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E2E8F0] dark:border-[#262626]">
                     <span className="text-xs font-extrabold text-[#0F172A] dark:text-[#F4F4F5]">
                       المشاريع الداخلة في التحليل
@@ -714,7 +717,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
               type="button"
               onClick={() => void refreshFromCloud()}
               disabled={isLoadingCloud}
-              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-[#E2E8F0] dark:border-[#262626] bg-white dark:bg-[#1A1A1A] hover:bg-[#FFF7ED] dark:hover:bg-[#222222] hover:border-[#FED7AA] dark:hover:border-[#333333] text-[#475569] dark:text-[#F4F4F5] hover:text-[#EA580C] dark:hover:text-[#F59E0B] text-xs font-bold transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-lg border border-[#E2E8F0] dark:border-[#262626] bg-white dark:bg-[#1A1A1A] hover:bg-[#FFF7ED] dark:hover:bg-[#222222] hover:border-[#FED7AA] dark:hover:border-[#333333] text-[#475569] dark:text-[#F4F4F5] hover:text-[#EA580C] dark:hover:text-[#F59E0B] text-[11px] sm:text-xs font-bold transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isLoadingCloud ? 'animate-spin' : ''}`} />
               <span>تحديث</span>
@@ -724,14 +727,14 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
               type="button"
               onClick={() => void handleExportPdf()}
               disabled={isExportingPdf || includedProjectRows.length === 0}
-              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#F97316] hover:bg-[#EA580C] dark:bg-[#DC2626] dark:hover:bg-[#B91C1C] text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shadow-sm dark:shadow-none"
+              className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3.5 rounded-lg bg-[#F97316] hover:bg-[#EA580C] dark:bg-[#DC2626] dark:hover:bg-[#B91C1C] text-white text-[11px] sm:text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shadow-sm dark:shadow-none"
             >
               {isExportingPdf ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
                 <FileDown className="w-3.5 h-3.5" />
               )}
-              <span>{isExportingPdf ? 'جاري تجهيز PDF...' : 'تصدير PDF'}</span>
+              <span>{isExportingPdf ? 'جاري التجهيز...' : 'تصدير PDF'}</span>
             </button>
           </div>
         </div>

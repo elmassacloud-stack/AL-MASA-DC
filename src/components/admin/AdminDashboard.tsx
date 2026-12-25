@@ -268,14 +268,14 @@ export const AdminDashboard: React.FC<Props> = ({
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-16">
       {/* Top Banner / Welcome */}
-      <div className="dc-dashboard-hero bg-gradient-to-l from-blue-700 via-blue-600 to-indigo-800 dark:bg-none dark:bg-[#141414] dark:border dark:border-[#2E2E2E] dark:border-r-4 dark:border-r-[#F59E0B] rounded-3xl p-5 sm:p-7 text-white dark:text-[#F4F4F5] shadow-lg dark:shadow-none relative overflow-hidden">
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="dc-dashboard-hero bg-gradient-to-l from-blue-700 via-blue-600 to-indigo-800 dark:bg-none dark:bg-[#141414] dark:border dark:border-[#2E2E2E] dark:border-r-4 dark:border-r-[#F59E0B] rounded-2xl sm:rounded-3xl p-4 sm:p-7 text-white dark:text-[#F4F4F5] shadow-lg dark:shadow-none relative overflow-hidden">
+        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-3.5 sm:gap-4">
           <div className="max-w-2xl">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 dark:bg-[#F59E0B]/10 dark:text-[#F59E0B] dark:border dark:border-[#F59E0B]/25 backdrop-blur-md dark:backdrop-blur-none text-xs font-semibold mb-3">
+            <div className="inline-flex items-center gap-2 px-2.5 sm:px-3 py-1 rounded-full bg-white/15 dark:bg-[#F59E0B]/10 dark:text-[#F59E0B] dark:border dark:border-[#F59E0B]/25 backdrop-blur-md dark:backdrop-blur-none text-[11px] sm:text-xs font-semibold mb-2.5 sm:mb-3">
               <Layers className="w-3.5 h-3.5" />
               <span>لوحة المؤشرات والرقابة المركزية DC</span>
             </div>
-            <h2 className="text-xl sm:text-2xl md:text-3xl font-extrabold tracking-tight dark:text-[#F4F4F5]">
+            <h2 className="text-lg sm:text-2xl md:text-3xl font-extrabold tracking-tight dark:text-[#F4F4F5]">
               متابعة مشاريع ومواقع العمل الميدانية
             </h2>
             <p className="text-blue-100 dark:text-[#A1A1AA] text-xs sm:text-sm mt-1.5 leading-relaxed">
@@ -283,27 +283,27 @@ export const AdminDashboard: React.FC<Props> = ({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full md:w-auto shrink-0">
             <button
               type="button"
               disabled={isExportingPdf}
               onClick={() => void handleExportDashboardPdf()}
-              className="dc-dashboard-hero-pdf-btn min-h-[42px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 dark:bg-[#DC2626] dark:hover:bg-[#B91C1C] disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold flex items-center gap-2 cursor-pointer shadow-sm dark:shadow-none transition-colors whitespace-nowrap"
+              className="dc-dashboard-hero-pdf-btn min-h-[38px] sm:min-h-[42px] px-2.5 sm:px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 dark:bg-[#DC2626] dark:hover:bg-[#B91C1C] disabled:opacity-60 text-white text-[11px] sm:text-sm font-extrabold flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer shadow-sm dark:shadow-none transition-colors whitespace-nowrap"
             >
               {isExportingPdf ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Loader2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin" />
               ) : (
-                <FileDown className="w-4 h-4" />
+                <FileDown className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               )}
               <span>{isExportingPdf ? 'جاري التصدير...' : 'تصدير الملخص PDF'}</span>
             </button>
             <button
               type="button"
               onClick={() => onNavigateTab('projects')}
-              className="min-h-[42px] px-4 py-2 rounded-xl bg-white text-blue-700 hover:bg-blue-50 dark:bg-[#F59E0B] dark:text-[#0A0A0A] dark:hover:bg-[#D97706] text-xs sm:text-sm font-extrabold flex items-center gap-2 cursor-pointer shadow-sm dark:shadow-none transition-colors whitespace-nowrap"
+              className="min-h-[38px] sm:min-h-[42px] px-2.5 sm:px-4 py-2 rounded-xl bg-white text-blue-700 hover:bg-blue-50 dark:bg-[#F59E0B] dark:text-[#0A0A0A] dark:hover:bg-[#D97706] text-[11px] sm:text-sm font-extrabold flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer shadow-sm dark:shadow-none transition-colors whitespace-nowrap"
             >
-              <Building className="w-4 h-4" />
-              <span>إدارة المشاريع (<span className="font-mono tabular-nums">{projects.length}</span>)</span>
+              <Building className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              <span>إدارة المشاريع (<span dir="ltr" className="font-mono tabular-nums">{projects.length}</span>)</span>
             </button>
           </div>
         </div>
