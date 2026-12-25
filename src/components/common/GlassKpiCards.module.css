@@ -686,8 +686,20 @@
 @media (max-width: 639px) {
   .stage,
   :global(.dark) .stage {
-    padding: 12px 10px;
-    border-radius: 20px;
+    padding: 0;
+    border-radius: 18px;
+    background-color: transparent;
+    border: none;
+    box-shadow: none;
+    overflow: visible;
+  }
+
+  .blobs {
+    display: none;
+  }
+
+  .grid {
+    gap: 10px;
   }
 
   .gridCols3 > :last-child:nth-child(odd),
@@ -696,13 +708,34 @@
   }
 
   .cardTiltWrap {
-    border-radius: 16px;
+    border-radius: 18px;
   }
 
   .card {
-    border-radius: 16px;
-    padding: 12px 12px 11px;
-    min-height: 112px;
+    border-radius: 18px;
+    padding: 13px 13px 12px;
+    min-height: 114px;
+    background-image: none;
+    background-color: #ffffff;
+    border: 1px solid #e2e8f0;
+    box-shadow: 0 2px 10px -4px rgba(15, 23, 42, 0.08);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  :global(.dark) .card {
+    background-color: #121212;
+    border: 1px solid #262626;
+    box-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.07),
+      0 6px 20px rgba(0, 0, 0, 0.32);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .gridCols3 > :last-child:nth-child(odd) .card,
+  .gridCols5 > :last-child:nth-child(odd) .card {
+    min-height: 92px;
   }
 
   .cardContent {
@@ -711,7 +744,7 @@
 
   .topRow {
     gap: 6px;
-    align-items: flex-start;
+    align-items: center;
   }
 
   .topRight {
@@ -720,19 +753,19 @@
   }
 
   .title {
-    font-size: 0.74rem;
+    font-size: 0.75rem;
     line-height: 1.3;
   }
 
   .iconBox {
-    width: 30px;
-    height: 30px;
-    border-radius: 9px;
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
   }
 
   .iconBox svg {
-    width: 15px;
-    height: 15px;
+    width: 16px;
+    height: 16px;
   }
 
   .metricRow {
@@ -740,16 +773,16 @@
   }
 
   .number {
-    font-size: 1.55rem;
+    font-size: 1.6rem;
     line-height: 1.08;
   }
 
   .numberLg {
-    font-size: 1.7rem;
+    font-size: 1.75rem;
   }
 
   .numberCode {
-    font-size: 0.88rem;
+    font-size: 0.9rem;
   }
 
   .unit {
@@ -757,12 +790,19 @@
   }
 
   .unitMono {
-    font-size: 0.84rem;
+    font-size: 0.85rem;
   }
 
   .noteRow {
-    font-size: 0.68rem;
+    font-size: 0.69rem;
     gap: 5px;
+    min-width: 0;
+  }
+
+  .noteRow > span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
 

@@ -565,19 +565,19 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
       </div>
 
       {/* Row 1: Task Status Pie Chart (5 cols) + Task Completion Per Project (7 cols) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 sm:gap-5">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 sm:gap-5">
         {/* =====================================================================
             CHART 0 (NEW): Task Status Distribution Pie Chart (Completed / In Progress / Overdue)
             ===================================================================== */}
-        <div className="xl:col-span-5 bg-white dark:bg-[#121212] rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-[#262626] shadow-xs dark:shadow-none flex flex-col justify-between gap-4">
+        <div className="xl:col-span-5 bg-white dark:bg-[#121212] rounded-2xl p-3.5 sm:p-5 border border-slate-200 dark:border-[#262626] shadow-xs dark:shadow-none flex flex-col justify-between gap-3 sm:gap-4">
           <div className="space-y-3">
-            <div className="flex flex-wrap items-start justify-between gap-2.5">
-              <div>
-                <h4 className="font-bold text-sm sm:text-base text-slate-900 dark:text-[#F4F4F5] flex items-center gap-2">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h4 className="font-bold text-sm sm:text-base text-slate-900 dark:text-[#F4F4F5] flex items-center gap-1.5 sm:gap-2">
                   <PieChartIcon className="w-4 h-4 text-blue-600 dark:text-[#F59E0B] shrink-0" />
-                  <span>توزيع المهام حسب الحالة</span>
+                  <span className="truncate">توزيع المهام حسب الحالة</span>
                 </h4>
-                <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-[#A1A1AA] mt-1">
+                <div className="flex items-center gap-2 text-[11px] sm:text-xs text-slate-600 dark:text-[#A1A1AA] mt-0.5 sm:mt-1">
                   <span>
                     إجمالي المهام:{' '}
                     <span className="font-mono tabular-nums text-slate-900 dark:text-[#F4F4F5] font-semibold">
@@ -600,7 +600,7 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
                 value={statusPieProjectFilter}
                 onChange={(e) => setStatusPieProjectFilter(e.target.value)}
                 aria-label="تصفية المهام حسب المشروع"
-                className="h-8 px-2.5 rounded-xl bg-slate-100 dark:bg-[#1A1A1A] border border-slate-200/80 dark:border-[#262626] text-xs font-semibold text-slate-700 dark:text-[#F4F4F5] focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:focus:ring-[#F59E0B]/30 cursor-pointer max-w-[165px]"
+                className="h-8 px-2 sm:px-2.5 rounded-xl bg-slate-100 dark:bg-[#1A1A1A] border border-slate-200/80 dark:border-[#262626] text-[11px] sm:text-xs font-semibold text-slate-700 dark:text-[#F4F4F5] focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:focus:ring-[#F59E0B]/30 cursor-pointer max-w-[130px] sm:max-w-[165px] shrink-0"
               >
                 <option value="all">جميع المشاريع</option>
                 {projects.map((p) => (
@@ -612,28 +612,31 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
             </div>
 
             {filteredPieTotal === 0 ? (
-              <div className="h-72 flex flex-col items-center justify-center text-center bg-slate-50/70 dark:bg-[#0F0F0F] rounded-xl border border-dashed border-slate-200 dark:border-[#262626] p-6">
-                <PieChartIcon className="w-8 h-8 text-slate-300 dark:text-[#52525B] mb-2" />
-                <p className="text-sm font-bold text-slate-600 dark:text-[#F4F4F5]">
+              <div className="h-44 sm:h-72 flex flex-col items-center justify-center text-center bg-slate-50/70 dark:bg-[#0F0F0F] rounded-xl border border-dashed border-slate-200 dark:border-[#262626] p-5 sm:p-6">
+                <PieChartIcon className="w-7 h-7 sm:w-8 sm:h-8 text-slate-300 dark:text-[#52525B] mb-2" />
+                <p className="text-xs sm:text-sm font-bold text-slate-600 dark:text-[#F4F4F5]">
                   لا توجد مهام في النطاق المحدد
                 </p>
-                <p className="text-xs text-slate-500 dark:text-[#A1A1AA] mt-1">
+                <p className="text-[11px] sm:text-xs text-slate-500 dark:text-[#A1A1AA] mt-1">
                   سيظهر توزيع الحالات (مكتملة، قيد التنفيذ، متأخرة) تلقائياً عند إضافة مهام.
                 </p>
               </div>
             ) : (
-              <div className="min-h-72 grid grid-cols-1 sm:grid-cols-12 items-center gap-4 pt-1">
-                {/* Donut Pie Chart */}
-                <div dir="ltr" className="sm:col-span-6 w-full h-56 relative">
+              <div className="sm:min-h-72 grid grid-cols-12 items-center gap-3 sm:gap-4 pt-0.5 sm:pt-1">
+                {/* Donut Pie Chart (Compact side-by-side on mobile, full on sm+) */}
+                <div dir="ltr" className="col-span-5 sm:col-span-6 w-full h-36 sm:h-56 relative">
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
-                      <circle
+                      <Pie
+                        data={[{ value: 1 }]}
+                        dataKey="value"
                         cx="50%"
                         cy="50%"
-                        r={69}
-                        fill="none"
-                        stroke="var(--chart-track)"
-                        strokeWidth={30}
+                        innerRadius="62%"
+                        outerRadius="88%"
+                        fill="var(--chart-track)"
+                        stroke="none"
+                        isAnimationActive={false}
                       />
                       <Pie
                         data={taskStatusSlices}
@@ -641,9 +644,9 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
                         nameKey="name"
                         cx="50%"
                         cy="50%"
-                        innerRadius={54}
-                        outerRadius={84}
-                        paddingAngle={3}
+                        innerRadius="62%"
+                        outerRadius="88%"
+                        paddingAngle={taskStatusSlices.length > 1 ? 3 : 0}
                         stroke="none"
                       >
                         {taskStatusSlices.map((slice) => (
@@ -654,27 +657,27 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
                     </PieChart>
                   </ResponsiveContainer>
                   <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                    <span className="text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-[#F4F4F5]">
+                    <span className="text-lg sm:text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-[#F4F4F5] leading-none">
                       {pieCompletionRate}%
                     </span>
-                    <span className="text-[11px] font-semibold text-slate-500 dark:text-[#A1A1AA]">
+                    <span className="text-[10px] sm:text-[11px] font-semibold text-slate-500 dark:text-[#A1A1AA] mt-0.5">
                       مكتملة
                     </span>
                   </div>
                 </div>
 
-                {/* Status Breakdown Cards */}
-                <div className="sm:col-span-6 space-y-2.5 text-xs">
+                {/* Status Breakdown Rows (Sleek compact rows on mobile, boxed cards on sm+) */}
+                <div className="col-span-7 sm:col-span-6 space-y-2 sm:space-y-2.5 text-xs">
                   {/* Completed */}
-                  <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-[#161616] border border-emerald-200/70 dark:border-[#262626]">
+                  <div className="py-1.5 px-2.5 sm:p-3 rounded-xl bg-emerald-50/70 dark:bg-[#161616] border border-emerald-200/70 dark:border-[#262626]">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-2 font-bold text-emerald-900 dark:text-[#F4F4F5]">
-                        <span className="w-2.5 h-2.5 rounded-xs bg-emerald-500 dark:bg-[#34D399] shrink-0" />
+                      <span className="inline-flex items-center gap-1.5 sm:gap-2 font-bold text-emerald-900 dark:text-[#F4F4F5]">
+                        <span className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full sm:rounded-xs bg-emerald-500 dark:bg-[#34D399] shrink-0" />
                         <span>مكتملة</span>
                       </span>
                       <span className="font-mono tabular-nums font-extrabold text-emerald-700 dark:text-[#34D399]">
                         {pieCompletedCount}
-                        <span className="text-[11px] font-semibold text-emerald-600/80 dark:text-[#A1A1AA] mr-1">
+                        <span className="hidden sm:inline text-[11px] font-semibold text-emerald-600/80 dark:text-[#A1A1AA] mr-1">
                           ({filteredPieTotal > 0 ? Math.round((pieCompletedCount / filteredPieTotal) * 100) : 0}%)
                         </span>
                       </span>
@@ -682,21 +685,21 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
                   </div>
 
                   {/* In Progress */}
-                  <div className="p-3 rounded-xl bg-blue-50/70 dark:bg-[#161616] border border-blue-200/70 dark:border-[#262626]">
+                  <div className="py-1.5 px-2.5 sm:p-3 rounded-xl bg-blue-50/70 dark:bg-[#161616] border border-blue-200/70 dark:border-[#262626]">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-2 font-bold text-blue-900 dark:text-[#F4F4F5]">
-                        <span className="w-2.5 h-2.5 rounded-xs bg-blue-500 dark:bg-[#F59E0B] shrink-0" />
+                      <span className="inline-flex items-center gap-1.5 sm:gap-2 font-bold text-blue-900 dark:text-[#F4F4F5]">
+                        <span className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full sm:rounded-xs bg-blue-500 dark:bg-[#F59E0B] shrink-0" />
                         <span>قيد التنفيذ</span>
                       </span>
                       <span className="font-mono tabular-nums font-extrabold text-blue-700 dark:text-[#F59E0B]">
                         {pieInProgressCount}
-                        <span className="text-[11px] font-semibold text-blue-600/80 dark:text-[#A1A1AA] mr-1">
+                        <span className="hidden sm:inline text-[11px] font-semibold text-blue-600/80 dark:text-[#A1A1AA] mr-1">
                           ({filteredPieTotal > 0 ? Math.round((pieInProgressCount / filteredPieTotal) * 100) : 0}%)
                         </span>
                       </span>
                     </div>
                     {piePendingOnTrackOnly > 0 && (
-                      <p className="text-[11px] text-blue-800/75 dark:text-[#A1A1AA] mt-1">
+                      <p className="hidden sm:block text-[11px] text-blue-800/75 dark:text-[#A1A1AA] mt-1">
                         جارية: <span className="font-mono tabular-nums">{pieInProgressActiveOnly}</span> · بانتظار البدء:{' '}
                         <span className="font-mono tabular-nums">{piePendingOnTrackOnly}</span>
                       </p>
@@ -704,15 +707,15 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
                   </div>
 
                   {/* Overdue */}
-                  <div className="p-3 rounded-xl bg-rose-50/70 dark:bg-[#161616] border border-rose-200/70 dark:border-[#262626]">
+                  <div className="py-1.5 px-2.5 sm:p-3 rounded-xl bg-rose-50/70 dark:bg-[#161616] border border-rose-200/70 dark:border-[#262626]">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-2 font-bold text-rose-900 dark:text-[#F4F4F5]">
-                        <span className="w-2.5 h-2.5 rounded-xs bg-rose-500 dark:bg-[#F87171] shrink-0" />
+                      <span className="inline-flex items-center gap-1.5 sm:gap-2 font-bold text-rose-900 dark:text-[#F4F4F5]">
+                        <span className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full sm:rounded-xs bg-rose-500 dark:bg-[#F87171] shrink-0" />
                         <span>متأخرة</span>
                       </span>
                       <span className="font-mono tabular-nums font-extrabold text-rose-700 dark:text-[#F87171]">
                         {pieOverdueCount}
-                        <span className="text-[11px] font-semibold text-rose-600/80 dark:text-[#A1A1AA] mr-1">
+                        <span className="hidden sm:inline text-[11px] font-semibold text-rose-600/80 dark:text-[#A1A1AA] mr-1">
                           ({filteredPieTotal > 0 ? Math.round((pieOverdueCount / filteredPieTotal) * 100) : 0}%)
                         </span>
                       </span>
@@ -724,18 +727,19 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
           </div>
 
           {/* Footer Action */}
-          <div className="pt-3 border-t border-slate-100 dark:border-[#262626] flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-500 dark:text-[#A1A1AA]">
+          <div className="pt-2.5 sm:pt-3 border-t border-slate-100 dark:border-[#262626] flex items-center justify-between gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-500 dark:text-[#A1A1AA] truncate">
               <Clock className="w-3.5 h-3.5 text-slate-400 dark:text-[#71717A] shrink-0" />
-              <span>
-                تحديث لحظي حسب موعد اليوم (<span className="font-mono tabular-nums">{todayStr}</span>)
+              <span className="truncate">
+                تحديث <span className="hidden sm:inline">لحظي حسب موعد اليوم </span>(
+                <span className="font-mono tabular-nums">{todayStr}</span>)
               </span>
             </span>
 
             <button
               type="button"
               onClick={() => onNavigateTab('tasks')}
-              className="text-xs font-bold text-blue-600 dark:text-[#F59E0B] hover:underline inline-flex items-center gap-1 cursor-pointer"
+              className="text-xs font-bold text-blue-600 dark:text-[#F59E0B] hover:underline inline-flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
             >
               <span>متابعة المهام</span>
               <ArrowUpLeft className="w-3.5 h-3.5" />
@@ -798,17 +802,17 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
 
             {/* Chart Area */}
             {taskChartData.length === 0 || totalTasksCount === 0 ? (
-              <div className="h-72 flex flex-col items-center justify-center text-center bg-slate-50/70 dark:bg-[#0F0F0F] rounded-xl border border-dashed border-slate-200 dark:border-[#262626] p-6">
-                <CheckSquare className="w-8 h-8 text-slate-300 dark:text-[#52525B] mb-2" />
-                <p className="text-sm font-bold text-slate-600 dark:text-[#F4F4F5]">
+              <div className="h-52 sm:h-72 flex flex-col items-center justify-center text-center bg-slate-50/70 dark:bg-[#0F0F0F] rounded-xl border border-dashed border-slate-200 dark:border-[#262626] p-5 sm:p-6">
+                <CheckSquare className="w-7 h-7 sm:w-8 sm:h-8 text-slate-300 dark:text-[#52525B] mb-2" />
+                <p className="text-xs sm:text-sm font-bold text-slate-600 dark:text-[#F4F4F5]">
                   لا توجد مهام مسجلة لعرض الرسم البياني بعد
                 </p>
-                <p className="text-xs text-slate-500 dark:text-[#A1A1AA] mt-1">
+                <p className="text-[11px] sm:text-xs text-slate-500 dark:text-[#A1A1AA] mt-1">
                   سيظهر معدل الإنجاز تلقائياً بمجرد إسناد مهام للمشاريع.
                 </p>
               </div>
             ) : (
-              <div dir="ltr" className="w-full h-72 pt-2">
+              <div dir="ltr" className="w-full h-56 sm:h-72 pt-2">
                 <ResponsiveContainer width="100%" height="100%">
                   {taskChartMode === 'rate' ? (
                     <BarChart
@@ -1036,17 +1040,17 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
 
             {/* Chart Area */}
             {totalSubmittalsCount === 0 ? (
-              <div className="h-72 flex flex-col items-center justify-center text-center bg-slate-50/70 dark:bg-[#0F0F0F] rounded-xl border border-dashed border-slate-200 dark:border-[#262626] p-6">
-                <FileCheck2 className="w-8 h-8 text-slate-300 dark:text-[#52525B] mb-2" />
-                <p className="text-sm font-bold text-slate-600 dark:text-[#F4F4F5]">
+              <div className="h-52 sm:h-72 flex flex-col items-center justify-center text-center bg-slate-50/70 dark:bg-[#0F0F0F] rounded-xl border border-dashed border-slate-200 dark:border-[#262626] p-5 sm:p-6">
+                <FileCheck2 className="w-7 h-7 sm:w-8 sm:h-8 text-slate-300 dark:text-[#52525B] mb-2" />
+                <p className="text-xs sm:text-sm font-bold text-slate-600 dark:text-[#F4F4F5]">
                   لا توجد تقديمات هندسية مسجلة بعد
                 </p>
-                <p className="text-xs text-slate-500 dark:text-[#A1A1AA] mt-1">
+                <p className="text-[11px] sm:text-xs text-slate-500 dark:text-[#A1A1AA] mt-1">
                   سيتم احتساب نسب القبول (A/B) والرفض (C/D) تلقائياً من التقارير اليومية.
                 </p>
               </div>
             ) : submittalChartMode === 'byProject' ? (
-              <div dir="ltr" className="w-full h-72 pt-2">
+              <div dir="ltr" className="w-full h-56 sm:h-72 pt-2">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart
                     data={submittalChartData}
@@ -1108,17 +1112,20 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
                 </ResponsiveContainer>
               </div>
             ) : (
-              <div className="h-72 grid grid-cols-1 sm:grid-cols-2 items-center gap-4 pt-2">
-                <div dir="ltr" className="w-full h-60 relative">
+              <div className="sm:h-72 grid grid-cols-12 sm:grid-cols-2 items-center gap-3 sm:gap-4 pt-1 sm:pt-2">
+                <div dir="ltr" className="col-span-5 sm:col-span-1 w-full h-36 sm:h-60 relative">
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
-                      <circle
+                      <Pie
+                        data={[{ value: 1 }]}
+                        dataKey="value"
                         cx="50%"
                         cy="50%"
-                        r={73}
-                        fill="none"
-                        stroke="var(--chart-track)"
-                        strokeWidth={30}
+                        innerRadius="62%"
+                        outerRadius="88%"
+                        fill="var(--chart-track)"
+                        stroke="none"
+                        isAnimationActive={false}
                       />
                       <Pie
                         data={donutSlices}
@@ -1126,9 +1133,9 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
                         nameKey="name"
                         cx="50%"
                         cy="50%"
-                        innerRadius={58}
-                        outerRadius={88}
-                        paddingAngle={3}
+                        innerRadius="62%"
+                        outerRadius="88%"
+                        paddingAngle={donutSlices.length > 1 ? 3 : 0}
                         stroke="none"
                       >
                         {donutSlices.map((slice) => (
@@ -1139,37 +1146,37 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
                     </PieChart>
                   </ResponsiveContainer>
                   <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                    <span className="text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-[#F4F4F5]">
+                    <span className="text-lg sm:text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-[#F4F4F5] leading-none">
                       {totalApproved + totalRejected > 0 ? `${overallAcceptanceRate}%` : '—'}
                     </span>
-                    <span className="text-[11px] font-semibold text-slate-500 dark:text-[#A1A1AA]">
+                    <span className="text-[10px] sm:text-[11px] font-semibold text-slate-500 dark:text-[#A1A1AA] mt-0.5">
                       معدل القبول
                     </span>
                   </div>
                 </div>
 
-                <div className="space-y-3 text-xs">
-                  <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-[#161616] border border-emerald-200/70 dark:border-[#262626] flex items-center justify-between">
-                    <span className="font-bold text-emerald-900 dark:text-[#F4F4F5]">
-                      تقديمات مقبولة (A / B)
+                <div className="col-span-7 sm:col-span-1 space-y-2 sm:space-y-3 text-xs">
+                  <div className="py-1.5 px-2.5 sm:p-3 rounded-xl bg-emerald-50/70 dark:bg-[#161616] border border-emerald-200/70 dark:border-[#262626] flex items-center justify-between gap-2">
+                    <span className="font-bold text-emerald-900 dark:text-[#F4F4F5] truncate">
+                      مقبولة (A / B)
                     </span>
-                    <span className="font-mono tabular-nums font-extrabold text-emerald-700 dark:text-[#34D399]">
+                    <span className="font-mono tabular-nums font-extrabold text-emerald-700 dark:text-[#34D399] shrink-0">
                       {totalApproved}
                     </span>
                   </div>
-                  <div className="p-3 rounded-xl bg-rose-50/70 dark:bg-[#161616] border border-rose-200/70 dark:border-[#262626] flex items-center justify-between">
-                    <span className="font-bold text-rose-900 dark:text-[#F4F4F5]">
-                      مرفوضة / إعادة (C / D)
+                  <div className="py-1.5 px-2.5 sm:p-3 rounded-xl bg-rose-50/70 dark:bg-[#161616] border border-rose-200/70 dark:border-[#262626] flex items-center justify-between gap-2">
+                    <span className="font-bold text-rose-900 dark:text-[#F4F4F5] truncate">
+                      مرفوضة (C / D)
                     </span>
-                    <span className="font-mono tabular-nums font-extrabold text-rose-700 dark:text-[#F87171]">
+                    <span className="font-mono tabular-nums font-extrabold text-rose-700 dark:text-[#F87171] shrink-0">
                       {totalRejected}
                     </span>
                   </div>
-                  <div className="p-3 rounded-xl bg-amber-50/70 dark:bg-[#161616] border border-amber-200/70 dark:border-[#262626] flex items-center justify-between">
-                    <span className="font-bold text-amber-900 dark:text-[#F4F4F5]">
-                      قيد المراجعة (W)
+                  <div className="py-1.5 px-2.5 sm:p-3 rounded-xl bg-amber-50/70 dark:bg-[#161616] border border-amber-200/70 dark:border-[#262626] flex items-center justify-between gap-2">
+                    <span className="font-bold text-amber-900 dark:text-[#F4F4F5] truncate">
+                      مراجعة (W)
                     </span>
-                    <span className="font-mono tabular-nums font-extrabold text-amber-700 dark:text-[#FBBF24]">
+                    <span className="font-mono tabular-nums font-extrabold text-amber-700 dark:text-[#FBBF24] shrink-0">
                       {totalUnderReview}
                     </span>
                   </div>
