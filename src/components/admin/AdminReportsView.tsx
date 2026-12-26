@@ -1075,8 +1075,8 @@ export const AdminReportsView: React.FC<Props> = ({
   return (
     <div className="space-y-5 max-w-7xl mx-auto pb-16">
       {/* Header Bar */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 border border-slate-200 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="min-w-0">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-3 md:p-6 border border-slate-200 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-3 md:gap-4">
+        <div className="hidden md:block min-w-0">
           <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
             <FileText className="w-5 h-5 text-blue-600 shrink-0" />
             <span>
@@ -1090,7 +1090,7 @@ export const AdminReportsView: React.FC<Props> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-4 shrink-0">
+        <div className="w-full md:w-auto flex flex-wrap items-center justify-between md:justify-end gap-3 md:gap-4 shrink-0">
           <span className="text-sm font-bold text-slate-900 dark:text-white font-mono tabular-nums whitespace-nowrap">
             {filteredReports.length}{' '}
             <span className="font-sans font-semibold text-slate-500 dark:text-slate-400">
@@ -1210,7 +1210,7 @@ export const AdminReportsView: React.FC<Props> = ({
           </div>
 
           {/* 2. Searchable Engineer Name Combobox */}
-          <div ref={engineerDropdownRef} className="relative">
+          <div ref={engineerDropdownRef} className="hidden md:block relative">
             <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
               اسم المهندس
             </label>
@@ -1319,7 +1319,7 @@ export const AdminReportsView: React.FC<Props> = ({
           </div>
 
           {/* 3. Activity Type & Scope Filter */}
-          <div ref={activityDropdownRef} className="relative">
+          <div ref={activityDropdownRef} className="hidden md:block relative">
             <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
               نوع النشاط المذكور في التقرير
             </label>
@@ -1468,7 +1468,7 @@ export const AdminReportsView: React.FC<Props> = ({
           </div>
 
           {/* 4. Text Search Input */}
-          <div>
+          <div className="hidden md:block">
             <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
               بحث نصي في البنود والأكواد
             </label>

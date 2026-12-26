@@ -689,7 +689,7 @@ export const DailyReportForm: React.FC<Props> = ({
     <div className="space-y-6 max-w-5xl mx-auto pb-16">
       {/* Form Header Card */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-xs transition-colors">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4 mb-4">
+        <div className="hidden md:flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4 mb-4">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-xl bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 flex items-center justify-center shrink-0">
               <FileSpreadsheet className="w-6 h-6" />
@@ -869,7 +869,7 @@ export const DailyReportForm: React.FC<Props> = ({
           </div>
 
           {excelLogIndex && (
-            <div className="px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 flex flex-wrap items-center justify-between gap-2">
+            <div className="hidden md:flex px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 flex-wrap items-center justify-between gap-2">
               <span>مرتبط بشيت اللوج للمشروع: <span className="font-mono text-slate-900 dark:text-white" dir="ltr">{excelLogIndex.fileName}</span></span>
               <span className="text-slate-500 dark:text-slate-400">
                 {excelLogIndex.sheetsCount} ورقة • {excelLogIndex.source === 'workbook' ? 'مطابقة كاملة للأكواد' : 'مطابقة مع آخر أكواد الأوراق'}
@@ -1251,7 +1251,7 @@ export const DailyReportForm: React.FC<Props> = ({
         {/* Notes and Attachments Card */}
         <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
           <div>
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+            <label className="hidden md:block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
               ملاحظات عامة وتوضيحات الموقع (يمكن الاكتفاء بها في حال عدم وجود تقديمات أو استلامات)
             </label>
             <textarea
@@ -1270,7 +1270,7 @@ export const DailyReportForm: React.FC<Props> = ({
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
                 مرفقات التقرير (PDF أو صور الموقع أو Excel)
               </label>
-              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              <span className="hidden md:inline text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                 الحد الأقصى: {formatFileSize(MAX_REPORT_ATTACHMENT_SIZE_BYTES)} للملف • حتى {MAX_REPORT_ATTACHMENTS} مرفقات ({pendingAttachments.length}/{MAX_REPORT_ATTACHMENTS})
               </span>
             </div>

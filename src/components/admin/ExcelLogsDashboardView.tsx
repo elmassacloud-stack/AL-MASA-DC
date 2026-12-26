@@ -1264,7 +1264,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
           {/* Projects Comparison Table */}
           <section className="bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#262626] shadow-sm dark:shadow-none rounded-2xl overflow-hidden">
             <div className="p-4 sm:p-5 border-b border-[#E2E8F0] dark:border-[#262626] flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-              <div>
+              <div className="hidden md:block">
                 <h2 className="text-sm sm:text-base font-extrabold text-[#0F172A] dark:text-[#F4F4F5]">
                   جدول مقارنة المشاريع (<span className="font-mono tabular-nums">{displayedProjectRows.length}</span>)
                 </h2>
@@ -1344,29 +1344,11 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                                 </span>
                               )}
                             </div>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] text-[#64748B] dark:text-[#A1A1AA]">
-                              {row.project.code && (
-                                <span dir="ltr" className="font-mono font-semibold">
-                                  {row.project.code}
-                                </span>
-                              )}
-                              {row.hasLog && row.updatedAtIso && (
-                                <>
-                                  {row.project.code && <span aria-hidden="true">·</span>}
-                                  <span className="font-mono tabular-nums">
-                                    {formatShortArabicDate(row.updatedAtIso)}
-                                  </span>
-                                </>
-                              )}
-                              {!row.hasLog && (
-                                <>
-                                  {row.project.code && <span aria-hidden="true">·</span>}
-                                  <span className="text-[#DC2626] dark:text-[#F87171] font-semibold">
-                                    بدون لوج
-                                  </span>
-                                </>
-                              )}
-                            </div>
+                            {!row.hasLog && (
+                              <div className="mt-0.5 text-[10px] text-[#DC2626] dark:text-[#F87171] font-semibold">
+                                بدون لوج
+                              </div>
+                            )}
                           </div>
 
                           <div className="flex items-center gap-1.5 shrink-0">
@@ -1539,7 +1521,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
             {/* Document Type / Sheet Categories Analysis (7 cols) */}
             <section className="xl:col-span-7 bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#262626] shadow-sm dark:shadow-none rounded-2xl overflow-hidden flex flex-col">
-              <div className="p-4 sm:p-5 border-b border-[#E2E8F0] dark:border-[#262626]">
+              <div className="hidden md:block p-4 sm:p-5 border-b border-[#E2E8F0] dark:border-[#262626]">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Filter className="w-4 h-4 text-[#F97316] dark:text-[#F59E0B] shrink-0" />
