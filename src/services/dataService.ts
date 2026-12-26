@@ -3234,19 +3234,27 @@ class DataService {
       throw new Error('DAILY_REPORT_ALREADY_EXISTS');
     }
 
-    const baseKeptAttachments = (updates.attachments ?? existing.attachments ?? []).map((att) =>
-      stripUndefined({
+    const baseKeptAttachments = (updates.attachments ?? existing.attachments ?? []).map((att) => {
+      const normalizedType =
+        typeof att.type === 'string' && att.type.trim().length > 0
+          ? att.type.trim().toLowerCase() === 'image/jpg'
+            ? 'image/jpeg'
+            : att.type.trim()
+          : undefined;
+      const normalizedR2Key =
+        typeof att.r2Key === 'string' && att.r2Key.trim().length > 0 ? att.r2Key.trim() : undefined;
+      return stripUndefined({
         id: att.id,
         name: att.name,
         url: att.url,
         size: att.size,
-        type: att.type,
+        type: normalizedType,
         chunkCount: att.chunkCount,
         storageMode: att.storageMode,
-        r2Key: att.r2Key,
+        r2Key: normalizedR2Key,
         uploadedAt: att.uploadedAt
-      })
-    );
+      });
+    });
 
     if (baseKeptAttachments.length + pendingNewAttachments.length > MAX_REPORT_ATTACHMENTS) {
       throw new Error(`الحد الأقصى للمرفقات في التقرير الواحد هو ${MAX_REPORT_ATTACHMENTS} ملفات.`);
@@ -3407,6 +3415,32 @@ class DataService {
       } else {
         if (uploadedR2Keys.length > 0) {
           await Promise.allSettled(uploadedR2Keys.map((key) => deleteR2Object(key)));
+        }
+        if (errCode === 'permission-denied' && auth.currentUser?.uid) {
+          try {
+            const liveUserSnap = await getDoc(doc(db, 'users', auth.currentUser.uid));
+            if (liveUserSnap.exists()) {
+              const liveUser = liveUserSnap.data() as Partial<UserProfile>;
+              if (liveUser.status === 'disabled') {
+                throw new Error('حسابك معطّل حالياً. يرجى التواصل مع مدير النظام.');
+              }
+              if (liveUser.accessMode === 'view') {
+                throw new Error('حسابك مضبوط على وضع «عرض فقط» ولا يسمح بحفظ التعديلات.');
+              }
+              if (liveUser.role !== 'admin' && liveUser.canEditDailyReports === false) {
+                throw new Error('صلاحية تعديل التقارير اليومية غير مفعّلة لحسابك حالياً. يمكن للمدير تفعيلها من «إدارة المستخدمين».');
+              }
+            }
+          } catch (diagnosticError) {
+            if (
+              diagnosticError instanceof Error &&
+              (diagnosticError.message.includes('معطّل') ||
+                diagnosticError.message.includes('عرض فقط') ||
+                diagnosticError.message.includes('تعديل التقارير اليومية'))
+            ) {
+              throw diagnosticError;
+            }
+          }
         }
         handleFirestoreError(error, OperationType.UPDATE, `reports/${reportId}`);
       }

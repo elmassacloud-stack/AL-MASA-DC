@@ -110,7 +110,13 @@ service cloud.firestore {
     }
 
     function userDataIsReportOwner(u, reportData) {
-      return 'senderId' in reportData && reportData.senderId == request.auth.uid;
+      return ('senderId' in reportData && reportData.senderId == request.auth.uid)
+        || (
+          'email' in u && u.email is string && u.email.size() > 0 && (
+            ('senderEmail' in reportData && reportData.senderEmail is string && reportData.senderEmail.lower() == u.email.lower()) ||
+            ('originalSenderEmail' in reportData && reportData.originalSenderEmail is string && reportData.originalSenderEmail.lower() == u.email.lower())
+          )
+        );
     }
 
     // Single-fetch wrapper helpers (max 1 exists + 1 get each)
@@ -183,7 +189,7 @@ service cloud.firestore {
       return userDataIsAdminEditor(u) || (
         userDataCanEdit(u)
         && userDataIsReportOwner(u, ext)
-        && (!('senderId' in ext) || inc.senderId == ext.senderId)
+        && (!('senderId' in ext) || !('senderId' in inc) || inc.senderId == ext.senderId)
         && inc.diff(ext).affectedKeys().hasOnly([
           'senderName',
           'senderEmail',
@@ -198,17 +204,19 @@ service cloud.firestore {
           (
             userDataIsReportOwner(u, ext)
             && (
-              (userDataHasProjectAccess(u, ext.projectId) && userDataHasProjectAccess(u, inc.projectId)) ||
-              inc.projectId == ext.projectId
+              !('projectId' in ext) ||
+              inc.projectId == ext.projectId ||
+              (userDataHasProjectAccess(u, ext.projectId) && userDataHasProjectAccess(u, inc.projectId))
             )
           ) ||
           (
-            userDataHasProjectAccess(u, ext.projectId)
+            'projectId' in ext
+            && userDataHasProjectAccess(u, ext.projectId)
             && userDataHasProjectAccess(u, inc.projectId)
           )
         )
-        && (!('senderId' in ext) || inc.senderId == ext.senderId)
-        && (!('senderEmail' in ext) || inc.senderEmail == ext.senderEmail)
+        && (!('senderId' in ext) || !('senderId' in inc) || inc.senderId == ext.senderId)
+        && (!('senderEmail' in ext) || !('senderEmail' in inc) || inc.senderEmail == ext.senderEmail)
         && inc.status == 'submitted'
         && inc.diff(ext).affectedKeys().hasOnly([
           'projectId',
@@ -747,17 +755,23 @@ service cloud.firestore {
     }
 
     function isAllowedUploadMimeType(mime) {
-      return mime is string && mime in [
+      return mime is string && mime.lower() in [
         'application/pdf',
         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.template',
         'application/vnd.ms-excel',
         'application/vnd.ms-excel.sheet.macroenabled.12',
         'text/csv',
         'text/tab-separated-values',
+        'text/plain',
         'application/csv',
         'image/jpeg',
+        'image/jpg',
         'image/png',
         'image/webp',
+        'image/gif',
+        'image/heic',
+        'image/heif',
         'application/msword',
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
         'application/acad',
@@ -810,7 +824,7 @@ service cloud.firestore {
             'submittal-tracker', 'my-submissions', 'excel-logs',
             'excel-logs-dashboard', 'excel-logs-upload-center', 'project-reviews',
             'dashboard', 'issues', 'report-issue', 'tasks', 'my-tasks',
-            'personal-notes', 'my-expenses', 'export-center', 'projects', 'users'
+            'personal-notes', 'my-expenses', 'export-center', 'education', 'projects', 'users'
           ])
         ))
         && data.assignedProjects is list && data.assignedProjects.size() <= 100
@@ -847,6 +861,19 @@ service cloud.firestore {
         && data.updatedAt is string && data.updatedAt.size() <= 64;
     }
 
+    function isValidReportAttachmentList(attachments) {
+      return attachments is list
+        && attachments.size() <= 5
+        && (
+          attachments.size() == 0 || (
+            attachments[0] is map
+            && (!('type' in attachments[0]) || attachments[0].type == null || attachments[0].type == '' || isAllowedUploadMimeType(attachments[0].type))
+            && (!('mimeType' in attachments[0]) || attachments[0].mimeType == null || attachments[0].mimeType == '' || isAllowedUploadMimeType(attachments[0].mimeType))
+            && (!('r2Key' in attachments[0]) || attachments[0].r2Key == null || attachments[0].r2Key == '' || isValidR2Key(attachments[0].r2Key))
+          )
+        );
+    }
+
     function isValidDailyReport(data) {
       return data.keys().hasAll(['id', 'projectId', 'projectName', 'reportDate', 'senderId', 'senderName', 'senderEmail', 'submittedWorks', 'receivedWorks', 'status', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['id', 'projectId', 'projectName', 'reportDate', 'senderId', 'senderName', 'senderEmail', 'originalSenderName', 'originalSenderEmail', 'identitySyncedAt', 'submittedWorks', 'receivedWorks', 'notes', 'attachments', 'status', 'adminFeedback', 'createdAt', 'updatedAt'])
@@ -865,22 +892,40 @@ service cloud.firestore {
         && data.receivedWorks is list && data.receivedWorks.size() <= 200
         && (data.receivedWorks.size() == 0 || data.receivedWorks[0] is map)
         && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 4000))
-        && (!('attachments' in data) || data.attachments == null || (
-          data.attachments is list
-          && data.attachments.size() <= 5
-          && (
-            data.attachments.size() == 0 || (
-              data.attachments[0] is map
-              && (!('type' in data.attachments[0]) || isAllowedUploadMimeType(data.attachments[0].type))
-              && (!('mimeType' in data.attachments[0]) || isAllowedUploadMimeType(data.attachments[0].mimeType))
-              && (!('r2Key' in data.attachments[0]) || isValidR2Key(data.attachments[0].r2Key))
-            )
-          )
-        ))
+        && (!('attachments' in data) || data.attachments == null || isValidReportAttachmentList(data.attachments))
         && (data.status == 'submitted' || data.status == 'reviewed' || data.status == 'needs_revision')
         && (!('adminFeedback' in data) || data.adminFeedback == null || (data.adminFeedback is string && data.adminFeedback.size() <= 2000))
         && data.createdAt is string && data.createdAt.size() <= 64
         && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidDailyReportUpdate(inc, ext) {
+      return inc.diff(ext).addedKeys().hasOnly([
+          'id', 'projectId', 'projectName', 'reportDate', 'senderId', 'senderName', 'senderEmail',
+          'originalSenderName', 'originalSenderEmail', 'identitySyncedAt',
+          'submittedWorks', 'receivedWorks', 'notes', 'attachments', 'status', 'adminFeedback',
+          'createdAt', 'updatedAt'
+        ])
+        && (!('id' in inc) || inc.id == null || isValidId(inc.id))
+        && isValidId(inc.projectId)
+        && inc.projectName is string && inc.projectName.size() <= 200
+        && inc.reportDate is string && inc.reportDate.size() <= 20
+        && (!('senderId' in inc) || inc.senderId == null || (inc.senderId is string && inc.senderId.size() <= 128))
+        && (!('senderName' in inc) || inc.senderName == null || (inc.senderName is string && inc.senderName.size() <= 150))
+        && (!('senderEmail' in inc) || inc.senderEmail == null || (inc.senderEmail is string && inc.senderEmail.size() <= 200))
+        && (!('originalSenderName' in inc) || inc.originalSenderName == null || (inc.originalSenderName is string && inc.originalSenderName.size() <= 150))
+        && (!('originalSenderEmail' in inc) || inc.originalSenderEmail == null || (inc.originalSenderEmail is string && inc.originalSenderEmail.size() <= 200))
+        && (!('identitySyncedAt' in inc) || inc.identitySyncedAt == null || (inc.identitySyncedAt is string && inc.identitySyncedAt.size() <= 64))
+        && inc.submittedWorks is list && inc.submittedWorks.size() <= 200
+        && (inc.submittedWorks.size() == 0 || inc.submittedWorks[0] is map)
+        && inc.receivedWorks is list && inc.receivedWorks.size() <= 200
+        && (inc.receivedWorks.size() == 0 || inc.receivedWorks[0] is map)
+        && (!('notes' in inc) || inc.notes == null || (inc.notes is string && inc.notes.size() <= 4000))
+        && (!('attachments' in inc) || inc.attachments == null || isValidReportAttachmentList(inc.attachments))
+        && (inc.status == 'submitted' || inc.status == 'reviewed' || inc.status == 'needs_revision')
+        && (!('adminFeedback' in inc) || inc.adminFeedback == null || (inc.adminFeedback is string && inc.adminFeedback.size() <= 2000))
+        && (!('createdAt' in inc) || inc.createdAt == null || inc.createdAt is timestamp || (inc.createdAt is string && inc.createdAt.size() <= 64))
+        && inc.updatedAt is string && inc.updatedAt.size() <= 64;
     }
 
     function isValidIssueReport(data) {
@@ -1264,17 +1309,17 @@ service cloud.firestore {
         && (!('originalSenderEmail' in incoming()) || incoming().originalSenderEmail == incoming().senderEmail)
         && canCreateReport(reportId, incoming());
       allow update: if isValidId(reportId)
-        && isValidDailyReport(incoming())
+        && isValidDailyReportUpdate(incoming(), existing())
         && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
-        && (!('originalSenderName' in incoming()) || (
+        && (!('originalSenderName' in incoming()) || incoming().originalSenderName == null || (
           ('originalSenderName' in existing() && existing().originalSenderName != null)
             ? incoming().originalSenderName == existing().originalSenderName
-            : incoming().originalSenderName == existing().senderName
+            : (!('senderName' in existing()) || incoming().originalSenderName == existing().senderName)
         ))
-        && (!('originalSenderEmail' in incoming()) || (
+        && (!('originalSenderEmail' in incoming()) || incoming().originalSenderEmail == null || (
           ('originalSenderEmail' in existing() && existing().originalSenderEmail != null)
             ? incoming().originalSenderEmail == existing().originalSenderEmail
-            : incoming().originalSenderEmail == existing().senderEmail
+            : (!('senderEmail' in existing()) || incoming().originalSenderEmail == existing().senderEmail)
         ))
         && canUpdateReport(incoming(), existing());
       allow delete: if isValidId(reportId) && isAdminEditor();
