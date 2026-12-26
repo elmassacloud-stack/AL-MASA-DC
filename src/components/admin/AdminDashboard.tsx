@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useState } from 'react';
+import React, { lazy, Suspense, useMemo, useState } from 'react';
 import {
   Building,
   CheckCircle2,
@@ -8,7 +8,11 @@ import {
   Search,
   Plus,
   FileDown,
-  Loader2
+  Loader2,
+  AlertTriangle,
+  Clock,
+  Copy,
+  Check
 } from 'lucide-react';
 import {
   Project,
@@ -17,12 +21,16 @@ import {
   ProjectTask
 } from '../../types';
 import { getTodayDateStr } from '../../seedData';
-import { WORK_DISCIPLINE_CONFIG, ISSUE_TYPES_CONFIG } from '../../config';
+import { DEFAULT_STALLED_DAYS_THRESHOLD, WORK_DISCIPLINE_CONFIG, ISSUE_TYPES_CONFIG } from '../../config';
 import {
   generateTabularSectionPdfBlob,
   triggerPdfDownload,
   TabularPdfSection
 } from '../../utils/pdfReportExporter';
+import {
+  analyzeSubmittalsWithSla,
+  buildOverdueEscalationText
+} from '../../utils/submittalSla';
 import { GlassKpiSection } from './GlassKpiSection';
 
 const AdminAnalyticsCharts = lazy(() =>
@@ -34,8 +42,10 @@ interface Props {
   reports: DailyReport[];
   issues: IssueReport[];
   tasks: ProjectTask[];
+  stalledDaysThreshold?: number;
   onNavigateTab: (tabId: string) => void;
   onOpenReport?: (reportId: string) => void;
+  onOpenSubmittalTrackerProject?: (projectId?: string) => void;
 }
 
 export const AdminDashboard: React.FC<Props> = ({
@@ -43,7 +53,9 @@ export const AdminDashboard: React.FC<Props> = ({
   reports,
   issues,
   tasks,
-  onNavigateTab
+  stalledDaysThreshold = DEFAULT_STALLED_DAYS_THRESHOLD,
+  onNavigateTab,
+  onOpenSubmittalTrackerProject
 }) => {
   const todayStr = getTodayDateStr();
   const activeProjects = projects.filter((p) => p.status === 'active');
@@ -79,6 +91,40 @@ export const AdminDashboard: React.FC<Props> = ({
   }
 
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [copiedSlaSummary, setCopiedSlaSummary] = useState(false);
+
+  const slaAnalysis = useMemo(
+    () => analyzeSubmittalsWithSla(reports, stalledDaysThreshold),
+    [reports, stalledDaysThreshold]
+  );
+
+  const urgentSubmittalsPreview = useMemo(
+    () =>
+      slaAnalysis.submittals
+        .filter(
+          (s) =>
+            s.slaSeverity === 'critical' ||
+            s.slaSeverity === 'overdue' ||
+            s.slaSeverity === 'approaching'
+        )
+        .slice(0, 4),
+    [slaAnalysis.submittals]
+  );
+
+  const handleCopyDashboardSla = async () => {
+    try {
+      const text = buildOverdueEscalationText(
+        slaAnalysis.submittals,
+        stalledDaysThreshold,
+        'كافة المشاريع'
+      );
+      await navigator.clipboard.writeText(text);
+      setCopiedSlaSummary(true);
+      setTimeout(() => setCopiedSlaSummary(false), 2400);
+    } catch {
+      // ignore clipboard denial
+    }
+  };
 
   const handleExportDashboardPdf = async () => {
     if (isExportingPdf) return;
@@ -322,6 +368,170 @@ export const AdminDashboard: React.FC<Props> = ({
         avgResolutionDays={avgResolutionDays}
         onNavigateTab={onNavigateTab}
       />
+
+      {/* =========================================================================
+          AUTOMATIC OVERDUE SUBMITTAL SLA RADAR (EXECUTIVE ALERT STRIP)
+          ========================================================================= */}
+      {slaAnalysis.summary.totalOpenWaiting > 0 && (
+        <section
+          aria-label="رادار التقديمات المتأخرة عن الرد"
+          className={`rounded-xl sm:rounded-2xl p-3 sm:p-5 border shadow-xs dark:shadow-none space-y-3 ${
+            slaAnalysis.summary.criticalCount > 0
+              ? 'bg-rose-50/70 dark:bg-[#171112] border-rose-200 dark:border-rose-900/60'
+              : slaAnalysis.summary.stalledTotal > 0
+                ? 'bg-amber-50/70 dark:bg-[#16140F] border-amber-200 dark:border-amber-900/60'
+                : 'bg-white dark:bg-[#121212] border-slate-200 dark:border-[#262626]'
+          }`}
+        >
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <div
+                className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center shrink-0 border ${
+                  slaAnalysis.summary.criticalCount > 0
+                    ? 'bg-rose-100 dark:bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-500/30'
+                    : slaAnalysis.summary.stalledTotal > 0
+                      ? 'bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-500/30'
+                      : 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/30'
+                }`}
+              >
+                {slaAnalysis.summary.stalledTotal > 0 ? (
+                  <AlertTriangle className="w-4 h-4 sm:w-5 sm:h-5" />
+                ) : (
+                  <Clock className="w-4 h-4 sm:w-5 sm:h-5" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-xs sm:text-base font-extrabold text-slate-900 dark:text-[#F4F4F5] flex flex-wrap items-center gap-2">
+                  <span>رادار التقديمات المتأخرة عن رد الاستشاري (SLA · {stalledDaysThreshold} أيام)</span>
+                </h3>
+                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-[#A1A1AA]">
+                  <span>
+                    مفتوح (W):{' '}
+                    <strong className="font-mono tabular-nums text-slate-900 dark:text-white">
+                      {slaAnalysis.summary.totalOpenWaiting}
+                    </strong>
+                  </span>
+                  {slaAnalysis.summary.criticalCount > 0 && (
+                    <span className="text-rose-700 dark:text-rose-400 font-bold">
+                      حرج (≥{stalledDaysThreshold * 2} يوم):{' '}
+                      <strong className="font-mono tabular-nums">
+                        {slaAnalysis.summary.criticalCount}
+                      </strong>
+                    </span>
+                  )}
+                  {slaAnalysis.summary.overdueCount > 0 && (
+                    <span className="text-amber-700 dark:text-amber-400 font-bold">
+                      متجاوز المدة:{' '}
+                      <strong className="font-mono tabular-nums">
+                        {slaAnalysis.summary.overdueCount}
+                      </strong>
+                    </span>
+                  )}
+                  {slaAnalysis.summary.approachingCount > 0 && (
+                    <span className="text-yellow-700 dark:text-yellow-300 font-bold">
+                      يقترب من التأخير:{' '}
+                      <strong className="font-mono tabular-nums">
+                        {slaAnalysis.summary.approachingCount}
+                      </strong>
+                    </span>
+                  )}
+                  <span>
+                    متوسط الانتظار:{' '}
+                    <strong className="font-mono tabular-nums text-slate-900 dark:text-white">
+                      {slaAnalysis.summary.avgWaitingDays}
+                    </strong>{' '}
+                    يوم
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {slaAnalysis.summary.stalledTotal + slaAnalysis.summary.approachingCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void handleCopyDashboardSla()}
+                  className={`px-3 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold border transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                    copiedSlaSummary
+                      ? 'bg-emerald-600 text-white border-emerald-600'
+                      : 'bg-white dark:bg-[#1A1A1A] text-slate-700 dark:text-[#F4F4F5] border-slate-200 dark:border-[#303030] hover:border-blue-400 dark:hover:border-[#F59E0B]'
+                  }`}
+                >
+                  {copiedSlaSummary ? (
+                    <Check className="w-3.5 h-3.5" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>{copiedSlaSummary ? 'تم النسخ!' : 'نسخ ملخص المتأخرات'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenSubmittalTrackerProject
+                    ? onOpenSubmittalTrackerProject(undefined)
+                    : onNavigateTab('submittal-tracker')
+                }
+                className="px-3 py-1.5 sm:py-2 rounded-xl bg-blue-600 hover:bg-blue-700 dark:bg-[#F59E0B] dark:hover:bg-[#D97706] text-white dark:text-[#0A0A0A] text-[11px] sm:text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+              >
+                <span>متابعة الكل</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Top Urgent Overdue Items Preview */}
+          {urgentSubmittalsPreview.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 pt-1">
+              {urgentSubmittalsPreview.map((sub) => {
+                const isCritical = sub.slaSeverity === 'critical';
+                const isApproaching = sub.slaSeverity === 'approaching';
+                return (
+                  <button
+                    key={sub.key}
+                    type="button"
+                    onClick={() =>
+                      onOpenSubmittalTrackerProject
+                        ? onOpenSubmittalTrackerProject(sub.projectId)
+                        : onNavigateTab('submittal-tracker')
+                    }
+                    className="text-right bg-white dark:bg-[#121212] hover:bg-slate-50 dark:hover:bg-[#181818] border border-slate-200/90 dark:border-[#262626] rounded-xl p-2.5 transition-colors cursor-pointer space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span
+                        dir="ltr"
+                        className="font-mono text-[11px] font-extrabold text-blue-700 dark:text-[#F59E0B] truncate"
+                      >
+                        {sub.submittalNumber}
+                      </span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded-md font-mono text-[10px] font-extrabold shrink-0 ${
+                          isCritical
+                            ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
+                            : isApproaching
+                              ? 'bg-yellow-100 text-yellow-800 dark:bg-yellow-950/70 dark:text-yellow-300'
+                              : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                        }`}
+                      >
+                        {sub.stalledDays} يوم
+                      </span>
+                    </div>
+                    <p className="text-[11px] font-semibold text-slate-800 dark:text-[#E4E4E7] line-clamp-1">
+                      {sub.itemDescription}
+                    </p>
+                    <div className="flex items-center justify-between gap-1 text-[10px] text-slate-500 dark:text-[#A1A1AA]">
+                      <span className="truncate">{sub.projectName}</span>
+                      <span dir="ltr" className="font-mono shrink-0">
+                        R{sub.latestEntry.rev}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* =========================================================================
           INTERACTIVE ANALYTICS CHARTS (RECHARTS)

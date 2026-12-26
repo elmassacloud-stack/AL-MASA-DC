@@ -102,6 +102,13 @@ service cloud.firestore {
       );
     }
 
+    function userDataCanEditDailyReports(u) {
+      return userDataIsAdminEditor(u) || (
+        userDataCanEdit(u) &&
+        (!('canEditDailyReports' in u) || u.canEditDailyReports != false)
+      );
+    }
+
     function userDataIsReportOwner(u, reportData) {
       return 'senderId' in reportData && reportData.senderId == request.auth.uid;
     }
@@ -186,7 +193,7 @@ service cloud.firestore {
           'updatedAt'
         ])
       ) || (
-        userDataCanEdit(u)
+        userDataCanEditDailyReports(u)
         && (
           (
             userDataIsReportOwner(u, ext)
@@ -784,7 +791,7 @@ service cloud.firestore {
 
     function isValidUserProfile(data) {
       return data.keys().hasAll(['id', 'email', 'displayName', 'role', 'assignedProjects', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'email', 'displayName', 'jobTitle', 'role', 'accessMode', 'allProjects', 'canAccessExecutedWorks', 'canAccessSiteDeliverables', 'allowedTabs', 'assignedProjects', 'reviewAllProjects', 'reviewAssignedProjects', 'status', 'phone', 'photoUrl', 'notificationPreferences', 'sessionNonce', 'sessionsRevokedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'email', 'displayName', 'jobTitle', 'role', 'accessMode', 'allProjects', 'canAccessExecutedWorks', 'canAccessSiteDeliverables', 'canEditDailyReports', 'allowedTabs', 'assignedProjects', 'reviewAllProjects', 'reviewAssignedProjects', 'status', 'phone', 'photoUrl', 'notificationPreferences', 'sessionNonce', 'sessionsRevokedAt', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 150
@@ -794,6 +801,7 @@ service cloud.firestore {
         && (!('allProjects' in data) || data.allProjects == null || data.allProjects is bool)
         && (!('canAccessExecutedWorks' in data) || data.canAccessExecutedWorks == null || data.canAccessExecutedWorks is bool)
         && (!('canAccessSiteDeliverables' in data) || data.canAccessSiteDeliverables == null || data.canAccessSiteDeliverables is bool)
+        && (!('canEditDailyReports' in data) || data.canEditDailyReports == null || data.canEditDailyReports is bool)
         && (!('allowedTabs' in data) || data.allowedTabs == null || (
           data.allowedTabs is list
           && data.allowedTabs.size() <= 24

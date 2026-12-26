@@ -14,7 +14,11 @@ import {
   Image as ImageIcon,
   Pencil,
   ClipboardPaste,
-  X
+  X,
+  History,
+  Search,
+  ChevronDown,
+  Calendar
 } from 'lucide-react';
 import {
   UserProfile,
@@ -35,7 +39,13 @@ import {
 } from '../../services/dataService';
 import { isR2UploadAbortedError } from '../../services/r2Storage';
 import { getTodayDateStr } from '../../seedData';
-import { getAccessibleProjects, canUserEdit } from '../../utils/accessControl';
+import {
+  getAccessibleProjects,
+  canUserEdit,
+  canUserEditDailyReports,
+  canUserEditReport
+} from '../../utils/accessControl';
+import { matchesSmartSearch, prepareSmartSearchQuery } from '../../utils/smartSearch';
 import {
   prepareReportAttachmentFile,
   PreparedReportAttachment,
@@ -43,6 +53,7 @@ import {
 } from '../../utils/pdfUtils';
 import { EditDailyReportModal } from './EditDailyReportModal';
 import { UploadProgressCard } from '../common/UploadProgressCard';
+import { LoadOlderButton } from '../common/LoadOlderButton';
 import {
   parseExcelSubmittalRows,
   parseTsvMatrix,
@@ -134,7 +145,9 @@ export const DailyReportForm: React.FC<Props> = ({
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [uploadProgress, setUploadProgress] = useState<ReportUploadProgress | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
-  const [isEditModalOpen, setIsEditModalOpen] = useState<boolean>(false);
+  const [editingTargetReport, setEditingTargetReport] = useState<DailyReport | null>(null);
+  const [isPreviousReportsOpen, setIsPreviousReportsOpen] = useState<boolean>(false);
+  const [previousReportsSearch, setPreviousReportsSearch] = useState<string>('');
   const [editSuccessMsg, setEditSuccessMsg] = useState<string | null>(null);
   const uploadAbortRef = useRef<AbortController | null>(null);
 
@@ -177,9 +190,42 @@ export const DailyReportForm: React.FC<Props> = ({
   }, [pasteModalTarget, submittedWorks, receivedWorks]);
 
   const allReports = reports ?? dataService.getReports();
+  const canEditDailyReports = canUserEditDailyReports(currentUser);
+  const canEditReportItem = (rep: DailyReport): boolean => canUserEditReport(currentUser, rep);
+
   const existingReportForDate = allReports.find(
     (r) => r.projectId === selectedProjectId && r.reportDate === reportDate
   );
+
+  const editableProjectReports = useMemo(() => {
+    return allReports
+      .filter((r) => {
+        if (selectedProjectId && r.projectId !== selectedProjectId) return false;
+        return canEditReportItem(r);
+      })
+      .sort((a, b) => {
+        const byDate = (b.reportDate || '').localeCompare(a.reportDate || '');
+        if (byDate !== 0) return byDate;
+        return (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || '');
+      });
+  }, [allReports, selectedProjectId, canEdit, currentUser]);
+
+  const filteredEditableReports = useMemo(() => {
+    const pq = prepareSmartSearchQuery(previousReportsSearch);
+    if (!pq.norm) return editableProjectReports;
+    return editableProjectReports.filter((r) =>
+      matchesSmartSearch(pq, [
+        r.reportDate,
+        r.projectName,
+        r.senderName,
+        r.notes || '',
+        ...r.submittedWorks.flatMap((s) => [s.submittalNumber, s.itemDescription]),
+        ...r.receivedWorks.flatMap((s) => [s.submittalNumber, s.itemDescription])
+      ])
+    );
+  }, [editableProjectReports, previousReportsSearch]);
+
+  const todayDateStr = getTodayDateStr();
 
   // Live Excel Log index for the selected project
   const [excelLogIndex, setExcelLogIndex] = useState<ProjectExcelLogIndex | null>(null);
@@ -775,6 +821,149 @@ export const DailyReportForm: React.FC<Props> = ({
             />
           </div>
         </div>
+
+        {/* Direct Edit Existing / Previous Daily Reports Bar (Visible on Desktop & Mobile) */}
+        {canEditDailyReports && selectedProjectId && (
+          <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300">
+                <History className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                <span>تعديل التقارير اليومية المرسلة لهذا المشروع</span>
+                <span className="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 font-mono text-[11px]">
+                  {editableProjectReports.length}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {existingReportForDate && canEditReportItem(existingReportForDate) && (
+                  <button
+                    type="button"
+                    onClick={() => setEditingTargetReport(existingReportForDate)}
+                    className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>تعديل تقرير {reportDate}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setIsPreviousReportsOpen((prev) => !prev)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border transition-colors cursor-pointer ${
+                    isPreviousReportsOpen
+                      ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 border-amber-300 dark:border-amber-700'
+                      : 'bg-slate-50 hover:bg-amber-50/80 dark:bg-slate-800/80 dark:hover:bg-amber-950/40 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  <Pencil className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                  <span>{isPreviousReportsOpen ? 'إخفاء قائمة التقارير' : 'تعديل تقرير سابق'}</span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 transition-transform ${
+                      isPreviousReportsOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+              </div>
+            </div>
+
+            {isPreviousReportsOpen && (
+              <div className="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 p-3 space-y-2.5">
+                {editableProjectReports.length > 4 && (
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={previousReportsSearch}
+                      onChange={(e) => setPreviousReportsSearch(e.target.value)}
+                      placeholder="ابحث بالتاريخ أو رقم التقديم أو وصف البند أو المرسل..."
+                      className="w-full h-9 pr-9 pl-3 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-amber-500 focus:outline-none dark:text-white"
+                    />
+                  </div>
+                )}
+
+                {filteredEditableReports.length === 0 ? (
+                  <p className="text-xs text-center text-slate-500 dark:text-slate-400 py-3">
+                    {editableProjectReports.length === 0
+                      ? 'لا توجد تقارير مرسلة خلال آخر 30 يوماً لهذا المشروع. يمكنك تحميل التقارير الأقدم بالأسفل.'
+                      : 'لا توجد تقارير مطابقة للبحث.'}
+                  </p>
+                ) : (
+                  <div className="max-h-64 overflow-y-auto divide-y divide-slate-200/80 dark:divide-slate-700/70 rounded-lg border border-slate-200/80 dark:border-slate-700/70 bg-white dark:bg-slate-900">
+                    {filteredEditableReports.map((rep) => {
+                      const isTodayRep = rep.reportDate === todayDateStr;
+                      const isCurrentSelectedDate = rep.reportDate === reportDate;
+                      return (
+                        <div
+                          key={rep.id}
+                          className={`p-2.5 sm:px-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 transition-colors ${
+                            isCurrentSelectedDate
+                              ? 'bg-amber-50/60 dark:bg-amber-950/20'
+                              : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                          }`}
+                        >
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="inline-flex items-center gap-1 font-mono font-bold text-xs text-slate-900 dark:text-white">
+                                <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                <span>{rep.reportDate}</span>
+                              </span>
+                              {isTodayRep && (
+                                <span className="px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300 text-[10px] font-bold">
+                                  تقرير اليوم
+                                </span>
+                              )}
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                  rep.status === 'reviewed'
+                                    ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
+                                    : 'bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300'
+                                }`}
+                              >
+                                {rep.status === 'reviewed' ? 'تمت المراجعة' : 'قيد المراجعة'}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                              <span>
+                                مقدم:{' '}
+                                <strong className="text-blue-600 dark:text-blue-400 font-mono">
+                                  {rep.submittedWorks.length}
+                                </strong>
+                              </span>
+                              <span>•</span>
+                              <span>
+                                مستلم:{' '}
+                                <strong className="text-emerald-600 dark:text-emerald-400 font-mono">
+                                  {rep.receivedWorks.length}
+                                </strong>
+                              </span>
+                              {rep.attachments && rep.attachments.length > 0 && (
+                                <>
+                                  <span>•</span>
+                                  <span>{rep.attachments.length} مرفق</span>
+                                </>
+                              )}
+                              <span>•</span>
+                              <span className="truncate max-w-[160px]">{rep.senderName}</span>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => setEditingTargetReport(rep)}
+                            className="px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/70 dark:hover:bg-amber-900/70 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                            <span>تعديل التقرير</span>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <LoadOlderButton collectionName="reports" label="تحميل تقارير أقدم للتعديل" />
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Empty Assigned Projects Warning */}
@@ -797,14 +986,16 @@ export const DailyReportForm: React.FC<Props> = ({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setIsEditModalOpen(true)}
-            className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs sm:text-sm rounded-xl shadow-xs flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-colors"
-          >
-            <Pencil className="w-4 h-4" />
-            <span>تعديل وحفظ التقرير المرسل</span>
-          </button>
+          {canEditReportItem(existingReportForDate) && (
+            <button
+              type="button"
+              onClick={() => setEditingTargetReport(existingReportForDate)}
+              className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs sm:text-sm rounded-xl shadow-xs flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+            >
+              <Pencil className="w-4 h-4" />
+              <span>تعديل وحفظ التقرير المرسل</span>
+            </button>
+          )}
         </div>
       )}
 
@@ -1369,10 +1560,10 @@ export const DailyReportForm: React.FC<Props> = ({
 
         {/* Submit Actions Button Bar */}
         <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
-          {existingReportForDate ? (
+          {existingReportForDate && canEditReportItem(existingReportForDate) ? (
             <button
               type="button"
-              onClick={() => setIsEditModalOpen(true)}
+              onClick={() => setEditingTargetReport(existingReportForDate)}
               className="w-full sm:w-auto px-8 py-3.5 bg-amber-600 hover:bg-amber-700 active:bg-amber-800 text-white font-bold text-sm sm:text-base rounded-xl shadow-md shadow-amber-500/25 flex items-center justify-center gap-2 cursor-pointer transition-all touch-manipulation"
             >
               <Pencil className="w-5 h-5" />
@@ -1632,14 +1823,15 @@ export const DailyReportForm: React.FC<Props> = ({
         </div>
       )}
 
-      {isEditModalOpen && existingReportForDate && (
+      {editingTargetReport && (
         <EditDailyReportModal
-          report={existingReportForDate}
+          report={editingTargetReport}
           currentUser={currentUser}
           projects={projects}
-          onClose={() => setIsEditModalOpen(false)}
+          reports={allReports}
+          onClose={() => setEditingTargetReport(null)}
           onSaved={(updatedTitle) => {
-            setIsEditModalOpen(false);
+            setEditingTargetReport(null);
             setValidationError(null);
             setEditSuccessMsg(`تم تعديل وحفظ التقرير اليومي (${updatedTitle}) وإرساله للإدارة بنجاح.`);
             setTimeout(() => setEditSuccessMsg(null), 5000);

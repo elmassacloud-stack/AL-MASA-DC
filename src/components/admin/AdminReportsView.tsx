@@ -45,7 +45,7 @@ import { EditDailyReportModal } from '../site/EditDailyReportModal';
 import { LoadOlderButton } from '../common/LoadOlderButton';
 import { matchesSmartSearch, prepareSmartSearchQuery } from '../../utils/smartSearch';
 import { GlassKpiStage, GlassKpiCard } from '../common/GlassKpiCards';
-import { canUserEdit } from '../../utils/accessControl';
+import { canUserEdit, canUserEditReport } from '../../utils/accessControl';
 import { normalizeSubmittalNumberKey } from '../../utils/submittalTracking';
 import { DEFAULT_STALLED_DAYS_THRESHOLD } from '../../config';
 import {
@@ -342,6 +342,7 @@ export const AdminReportsView: React.FC<Props> = ({
   const isAdmin = currentUser.role === 'admin';
   const canEdit = canUserEdit(currentUser);
   const canAdminManage = isAdmin && canEdit;
+  const canEditReport = (report: DailyReport): boolean => canUserEditReport(currentUser, report);
 
   useEffect(() => {
     let cancelled = false;
@@ -1772,20 +1773,21 @@ export const AdminReportsView: React.FC<Props> = ({
                       )}
                       <span>PDF</span>
                     </button>
-                  </div>
-
-                  <div className="flex items-center gap-1">
-                    {canAdminManage && (
+                    {canEditReport(report) && (
                       <button
                         type="button"
                         onClick={() => setEditingReport(report)}
-                        className="p-2 rounded-lg text-slate-500 hover:text-amber-700 hover:bg-amber-50 dark:text-slate-400 dark:hover:text-amber-300 dark:hover:bg-amber-950/60 transition-colors cursor-pointer"
+                        className="min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-bold bg-amber-50 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 border border-amber-200 dark:border-amber-800 hover:bg-amber-100 dark:hover:bg-amber-900/60 transition-colors inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                         title="تعديل التقرير"
                         aria-label="تعديل التقرير"
                       >
                         <Pencil className="w-3.5 h-3.5" />
+                        <span>تعديل</span>
                       </button>
                     )}
+                  </div>
+
+                  <div className="flex items-center gap-1">
                     <button
                       type="button"
                       onClick={() => handleCopyReportSummary(report)}
@@ -2220,7 +2222,7 @@ export const AdminReportsView: React.FC<Props> = ({
                   )}
                   <span>تصدير إلى PDF</span>
                 </button>
-                {canAdminManage && (
+                {canEditReport(selectedReport) && (
                   <button
                     type="button"
                     onClick={() => {
@@ -2635,11 +2637,12 @@ export const AdminReportsView: React.FC<Props> = ({
         </div>
       )}
 
-      {canAdminManage && editingReport && (
+      {editingReport && canEditReport(editingReport) && (
         <EditDailyReportModal
           report={editingReport}
           currentUser={currentUser}
           projects={projects}
+          reports={reports}
           onClose={() => setEditingReport(null)}
           onSaved={(updatedTitle) => {
             setEditingReport(null);

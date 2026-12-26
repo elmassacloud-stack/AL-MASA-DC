@@ -231,6 +231,7 @@ export function normalizeUserProfile(
     allProjects: role === 'admin' ? true : raw.allProjects === true,
     canAccessExecutedWorks: resolvedExecutedWorks,
     canAccessSiteDeliverables: true,
+    canEditDailyReports: role === 'admin' ? true : raw.canEditDailyReports !== false,
     allowedTabs: normalizedTabs,
     assignedProjects: normalizeAssignedProjectsList(raw.assignedProjects),
     reviewAllProjects: role === 'admin' ? true : raw.reviewAllProjects === true,
@@ -267,6 +268,7 @@ export interface CreateUserPayload {
   allProjects: boolean;
   canAccessExecutedWorks: boolean;
   canAccessSiteDeliverables: boolean;
+  canEditDailyReports?: boolean;
   allowedTabs?: AppTabId[];
   assignedProjects: string[];
   reviewAllProjects?: boolean;

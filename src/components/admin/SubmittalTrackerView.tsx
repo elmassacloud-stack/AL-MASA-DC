@@ -16,7 +16,11 @@ import {
   Eye,
   EyeOff,
   Trash2,
-  FileText
+  FileText,
+  Copy,
+  Check,
+  Calendar,
+  ArrowDownUp
 } from 'lucide-react';
 import { DailyReport, SubmittalStatusCode, Project } from '../../types';
 import { StatusBadge } from '../common/StatusBadge';
@@ -28,11 +32,15 @@ import {
   TabularPdfSection,
   TabularPdfTone
 } from '../../utils/pdfReportExporter';
+import { normalizeSubmittalNumberKey } from '../../utils/submittalTracking';
 import {
-  normalizeSubmittalNumberKey,
-  compareSubmittalCurrentStatus,
-  compareSubmittalTimeline
-} from '../../utils/submittalTracking';
+  AnalyzedSubmittal,
+  analyzeSubmittalsWithSla,
+  buildOverdueEscalationText,
+  DOC_TYPE_LABELS,
+  SlaSeverity,
+  SubmittalDocTypeCode
+} from '../../utils/submittalSla';
 import { matchesSmartSearch, prepareSmartSearchQuery } from '../../utils/smartSearch';
 
 interface Props {
@@ -46,31 +54,10 @@ interface Props {
   projectSelectionTick?: number;
 }
 
-interface SubmittalHistoryEntry {
-  reportId: string;
-  reportDate: string;
-  timestamp: string;
-  projectId: string;
-  projectName: string;
-  senderName: string;
-  sourceType: 'submitted' | 'received';
-  itemDescription: string;
-  submittalNumber: string;
-  rev: number;
-  status: SubmittalStatusCode;
-}
-
-interface GroupedSubmittal {
-  key: string;
-  submittalNumber: string;
-  itemDescription: string;
-  projectName: string;
-  projectId: string;
-  latestEntry: SubmittalHistoryEntry;
-  history: SubmittalHistoryEntry[];
-  isStalled: boolean;
-  stalledDays: number;
-}
+type GroupedSubmittal = AnalyzedSubmittal;
+type DateWindowFilter = 'all' | '7d' | '30d' | '90d';
+type SortMode = 'urgency' | 'newest' | 'highest_rev';
+type SlaTierFilter = 'all' | SlaSeverity;
 
 const RESPONSE_CODES: SubmittalStatusCode[] = ['A', 'B', 'C', 'D', 'H'];
 let hasAutoSyncedTrackerReports = false;
@@ -90,6 +77,10 @@ export const SubmittalTrackerView: React.FC<Props> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [filterProject, setFilterProject] = useState<string>(selectedProjectId || 'all');
   const [filterStatus, setFilterStatus] = useState<string>('all');
+  const [filterSlaTier, setFilterSlaTier] = useState<SlaTierFilter>('all');
+  const [filterDocType, setFilterDocType] = useState<'all' | SubmittalDocTypeCode>('all');
+  const [filterDateWindow, setFilterDateWindow] = useState<DateWindowFilter>('all');
+  const [sortMode, setSortMode] = useState<SortMode>('urgency');
   // By default, exclude/hide all responded submittals (A/B/C/D/H) so only open Waiting (W) items remain
   const [hideResponded, setHideResponded] = useState<boolean>(true);
   const [thresholdDays, setThresholdDays] = useState<number>(stalledDaysThreshold);
@@ -102,10 +93,15 @@ export const SubmittalTrackerView: React.FC<Props> = ({
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
   const [busySubmittalKey, setBusySubmittalKey] = useState<string | null>(null);
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
+  const [copiedOverdueSummary, setCopiedOverdueSummary] = useState<boolean>(false);
 
   useEffect(() => {
     setFilterProject(selectedProjectId || 'all');
   }, [selectedProjectId, projectSelectionTick]);
+
+  useEffect(() => {
+    setThresholdDays(stalledDaysThreshold);
+  }, [stalledDaysThreshold]);
 
   const handleSyncAllReports = useCallback(async (forceRefreshLatest: boolean, silentIfNoNew = false) => {
     setIsSyncingReports(true);
@@ -147,113 +143,11 @@ export const SubmittalTrackerView: React.FC<Props> = ({
     void handleSyncAllReports(false, true);
   }, [handleSyncAllReports]);
 
-  // Aggregate all submittal entries across all loaded reports
-  const allSubmittals = useMemo(() => {
-    const list: SubmittalHistoryEntry[] = [];
-
-    reports.forEach((report) => {
-      const reportTs = report.updatedAt || report.createdAt || '';
-      report.submittedWorks.forEach((item) => {
-        const cleanedNo = (item.submittalNumber || '')
-          .replace(/[\u200B-\u200F\u202A-\u202E\uFEFF]/g, '')
-          .trim();
-        if (cleanedNo) {
-          const normalizedStatus = (String(item.status || 'W').trim().toUpperCase() || 'W') as SubmittalStatusCode;
-          list.push({
-            reportId: report.id,
-            reportDate: report.reportDate,
-            timestamp: reportTs,
-            projectId: report.projectId,
-            projectName: report.projectName,
-            senderName: report.senderName,
-            sourceType: 'submitted',
-            itemDescription: item.itemDescription,
-            submittalNumber: cleanedNo,
-            rev: Number.isFinite(Number(item.rev)) ? Number(item.rev) : 0,
-            status: normalizedStatus
-          });
-        }
-      });
-
-      report.receivedWorks.forEach((item) => {
-        const cleanedNo = (item.submittalNumber || '')
-          .replace(/[\u200B-\u200F\u202A-\u202E\uFEFF]/g, '')
-          .trim();
-        if (cleanedNo) {
-          const normalizedStatus = (String(item.status || 'W').trim().toUpperCase() || 'W') as SubmittalStatusCode;
-          list.push({
-            reportId: report.id,
-            reportDate: report.reportDate,
-            timestamp: reportTs,
-            projectId: report.projectId,
-            projectName: report.projectName,
-            senderName: report.senderName,
-            sourceType: 'received',
-            itemDescription: item.itemDescription,
-            submittalNumber: cleanedNo,
-            rev: Number.isFinite(Number(item.rev)) ? Number(item.rev) : 0,
-            status: normalizedStatus
-          });
-        }
-      });
-    });
-
-    return list;
-  }, [reports]);
-
-  // Group by project + normalized submittal number so projects never collide and minor formatting differences still merge
-  const groupedSubmittals = useMemo(() => {
-    const map = new Map<string, SubmittalHistoryEntry[]>();
-
-    allSubmittals.forEach((entry) => {
-      const normalizedKey = normalizeSubmittalNumberKey(entry.submittalNumber);
-      const key = `${entry.projectId}::${normalizedKey}`;
-      if (!map.has(key)) {
-        map.set(key, []);
-      }
-      map.get(key)!.push(entry);
-    });
-
-    const now = new Date().getTime();
-    const result: GroupedSubmittal[] = [];
-
-    map.forEach((entries, groupKey) => {
-      // 1. Determine authoritative current status (highest REV -> received code over W on same REV -> latest date)
-      const statusSorted = [...entries].sort(compareSubmittalCurrentStatus);
-      const latest = statusSorted[0];
-
-      // 2. Keep expanded history timeline sorted chronologically (newest date first, received above submitted on same day)
-      const timelineSorted = [...entries].sort(compareSubmittalTimeline);
-
-      const latestDateMs = new Date(latest.reportDate).getTime();
-      const elapsedDays = Number.isFinite(latestDateMs)
-        ? Math.max(0, Math.floor((now - latestDateMs) / (1000 * 60 * 60 * 24)))
-        : 0;
-
-      // Stalled ONLY if authoritative current status on the highest REV is still 'W' for >= thresholdDays
-      const isStalled = latest.status === 'W' && elapsedDays >= thresholdDays;
-
-      result.push({
-        key: groupKey,
-        submittalNumber: latest.submittalNumber.toUpperCase(),
-        itemDescription: latest.itemDescription,
-        projectName: latest.projectName,
-        projectId: latest.projectId,
-        latestEntry: latest,
-        history: timelineSorted,
-        isStalled,
-        stalledDays: elapsedDays
-      });
-    });
-
-    // Sort open/stalled first, then newest report date
-    return result.sort((a, b) => {
-      if (a.isStalled !== b.isStalled) return a.isStalled ? -1 : 1;
-      if (a.latestEntry.status === 'W' && b.latestEntry.status !== 'W') return -1;
-      if (b.latestEntry.status === 'W' && a.latestEntry.status !== 'W') return 1;
-      return (b.latestEntry.reportDate || '').localeCompare(a.latestEntry.reportDate || '');
-    });
-  }, [allSubmittals, thresholdDays]);
+  // Analyze all submittals with unified SLA classification across loaded reports
+  const { entriesCount: allEntriesCount, submittals: groupedSubmittals } = useMemo(
+    () => analyzeSubmittalsWithSla(reports, thresholdDays),
+    [reports, thresholdDays]
+  );
 
   // Submittals pool respecting the hideResponded toggle
   const activeScopePool = useMemo(() => {
@@ -334,23 +228,105 @@ export const SubmittalTrackerView: React.FC<Props> = ({
     return allProjectScopedSubmittals.filter((s) => s.latestEntry.status === 'W');
   }, [allProjectScopedSubmittals, hideResponded]);
 
-  // Filtered by project, status, and search query
+  // SLA tier breakdown for currently selected project scope
+  const projectSlaBreakdown = useMemo(() => {
+    const open = allProjectScopedSubmittals.filter((s) => s.latestEntry.status === 'W');
+    let critical = 0;
+    let overdue = 0;
+    let approaching = 0;
+    let onTrack = 0;
+    let totalDays = 0;
+    let maxDays = 0;
+
+    open.forEach((s) => {
+      totalDays += s.stalledDays;
+      if (s.stalledDays > maxDays) maxDays = s.stalledDays;
+      if (s.slaSeverity === 'critical') critical += 1;
+      else if (s.slaSeverity === 'overdue') overdue += 1;
+      else if (s.slaSeverity === 'approaching') approaching += 1;
+      else onTrack += 1;
+    });
+
+    return {
+      critical,
+      overdue,
+      approaching,
+      onTrack,
+      avgDays: open.length > 0 ? Number((totalDays / open.length).toFixed(1)) : 0,
+      maxDays
+    };
+  }, [allProjectScopedSubmittals]);
+
+  // Document type counts within current project & hideResponded scope
+  const docTypeOptions = useMemo(() => {
+    const counts = new Map<SubmittalDocTypeCode, number>();
+    projectScopedSubmittals.forEach((s) => {
+      counts.set(s.docType, (counts.get(s.docType) || 0) + 1);
+    });
+    return Array.from(counts.entries())
+      .map(([code, count]) => ({ code, count, label: DOC_TYPE_LABELS[code] }))
+      .sort((a, b) => b.count - a.count);
+  }, [projectScopedSubmittals]);
+
+  // Filtered by project, status, SLA tier, doc type, date window, and search query + sorted
   const filteredSubmittals = useMemo(() => {
     const pq = prepareSmartSearchQuery(searchQuery);
-    return projectScopedSubmittals.filter((s) => {
+    const nowMs = Date.now();
+    const maxAgeDays =
+      filterDateWindow === '7d'
+        ? 7
+        : filterDateWindow === '30d'
+          ? 30
+          : filterDateWindow === '90d'
+            ? 90
+            : null;
+
+    const filtered = projectScopedSubmittals.filter((s) => {
       if (filterStatus === 'stalled' && !s.isStalled) return false;
       if (filterStatus !== 'all' && filterStatus !== 'stalled' && s.latestEntry.status !== filterStatus) {
         return false;
+      }
+      if (filterSlaTier !== 'all' && s.slaSeverity !== filterSlaTier) return false;
+      if (filterDocType !== 'all' && s.docType !== filterDocType) return false;
+      if (maxAgeDays !== null) {
+        const entryMs = new Date(s.latestEntry.reportDate).getTime();
+        if (Number.isFinite(entryMs)) {
+          const ageDays = Math.floor((nowMs - entryMs) / (1000 * 60 * 60 * 24));
+          if (ageDays > maxAgeDays) return false;
+        }
       }
       if (!pq.norm) return true;
       return matchesSmartSearch(pq, [
         s.submittalNumber,
         s.itemDescription,
         s.projectName,
-        s.latestEntry.senderName
+        s.latestEntry.senderName,
+        s.docType
       ]);
     });
-  }, [projectScopedSubmittals, searchQuery, filterStatus]);
+
+    if (sortMode === 'newest') {
+      return [...filtered].sort((a, b) =>
+        (b.latestEntry.reportDate || '').localeCompare(a.latestEntry.reportDate || '')
+      );
+    }
+    if (sortMode === 'highest_rev') {
+      return [...filtered].sort(
+        (a, b) =>
+          b.latestEntry.rev - a.latestEntry.rev ||
+          b.stalledDays - a.stalledDays
+      );
+    }
+    return filtered;
+  }, [
+    projectScopedSubmittals,
+    searchQuery,
+    filterStatus,
+    filterSlaTier,
+    filterDocType,
+    filterDateWindow,
+    sortMode
+  ]);
 
   // Stalled Submittals list (respects active project filter)
   const stalledSubmittals = useMemo(() => {
@@ -362,18 +338,46 @@ export const SubmittalTrackerView: React.FC<Props> = ({
   }, [projectScopedSubmittals]);
 
   const hasActiveFilters =
-    filterProject !== 'all' || filterStatus !== 'all' || searchQuery.trim().length > 0;
+    filterProject !== 'all' ||
+    filterStatus !== 'all' ||
+    filterSlaTier !== 'all' ||
+    filterDocType !== 'all' ||
+    filterDateWindow !== 'all' ||
+    searchQuery.trim().length > 0;
 
   const resetAllFilters = () => {
     setFilterProject('all');
     setFilterStatus('all');
+    setFilterSlaTier('all');
+    setFilterDocType('all');
+    setFilterDateWindow('all');
     setSearchQuery('');
+  };
+
+  const handleCopyOverdueSummary = async () => {
+    const selectedProj = projectOptions.find((p) => p.id === filterProject);
+    const text = buildOverdueEscalationText(
+      allProjectScopedSubmittals,
+      thresholdDays,
+      selectedProj ? selectedProj.name : 'كافة المشاريع'
+    );
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedOverdueSummary(true);
+      setTimeout(() => setCopiedOverdueSummary(false), 2400);
+    } catch {
+      setSyncNotice({
+        type: 'info',
+        message: 'تعذر النسخ التلقائي للحافظة في هذا المتصفح.'
+      });
+    }
   };
 
   const handleStatusFilterChange = (nextStatus: string) => {
     setFilterStatus(nextStatus);
     if (nextStatus !== 'all' && nextStatus !== 'W' && nextStatus !== 'stalled') {
       setHideResponded(false);
+      setFilterSlaTier('all');
     }
   };
 
@@ -633,7 +637,7 @@ export const SubmittalTrackerView: React.FC<Props> = ({
           {
             label: 'إجمالي التقديمات المعروضة',
             value: filteredSubmittals.length,
-            subtext: `من ${allSubmittals.length} حركة مسجلة`,
+            subtext: `من ${allEntriesCount} حركة مسجلة`,
             tone: 'blue'
           },
           {
@@ -837,42 +841,125 @@ export const SubmittalTrackerView: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Responded Exclusion Status Bar */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 sm:p-4 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5 text-xs">
-          <div className="px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 font-bold flex items-center gap-1.5">
-            <Clock className="w-3.5 h-3.5" />
-            <span>قيد المراجعة (W):</span>
-            <span className="font-mono font-extrabold">{openWaitingCount}</span>
+      {/* Responded Exclusion Status Bar + Interactive 4-Tier SLA Radar Strip */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 sm:p-4 border border-slate-200 dark:border-slate-800 shadow-xs space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5 text-xs">
+            <div className="px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 font-bold flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5" />
+              <span>قيد المراجعة (W):</span>
+              <span className="font-mono font-extrabold tabular-nums">{openWaitingCount}</span>
+            </div>
+
+            <div className="px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200 font-bold flex items-center gap-1.5">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>{hideResponded ? 'تم الرد عليه ومستبعد:' : 'تم الرد عليه (A/B/C/D/H):'}</span>
+              <span className="font-mono font-extrabold tabular-nums">{respondedCount}</span>
+            </div>
+
+            {openWaitingCount > 0 && (
+              <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                متوسط الانتظار:{' '}
+                <strong className="font-mono tabular-nums text-slate-900 dark:text-white">
+                  {projectSlaBreakdown.avgDays}
+                </strong>{' '}
+                يوم · أطول انتظار:{' '}
+                <strong className="font-mono tabular-nums text-rose-600 dark:text-rose-400">
+                  {projectSlaBreakdown.maxDays}
+                </strong>{' '}
+                يوم
+              </span>
+            )}
           </div>
 
-          <div className="px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200 font-bold flex items-center gap-1.5">
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>{hideResponded ? 'تم الرد عليه ومستبعد:' : 'تم الرد عليه (A/B/C/D/H):'}</span>
-            <span className="font-mono font-extrabold">{respondedCount}</span>
-          </div>
-
-          <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-            إجمالي التقارير المطابقة: <strong className="font-mono text-slate-700 dark:text-slate-200">{reports.length}</strong>
-          </span>
+          <button
+            type="button"
+            onClick={toggleHideResponded}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors flex items-center gap-1.5 cursor-pointer ${
+              hideResponded
+                ? 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border-slate-300 dark:border-slate-700'
+                : 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600'
+            }`}
+          >
+            {hideResponded ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+            <span>
+              {hideResponded
+                ? `إظهار اللي اترد عليه (${respondedCount})`
+                : 'إخفاء كل اللي اترد عليه (قيد المراجعة فقط)'}
+            </span>
+          </button>
         </div>
 
-        <button
-          type="button"
-          onClick={toggleHideResponded}
-          className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors flex items-center gap-1.5 cursor-pointer ${
-            hideResponded
-              ? 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border-slate-300 dark:border-slate-700'
-              : 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600'
-          }`}
-        >
-          {hideResponded ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
-          <span>
-            {hideResponded
-              ? `إظهار اللي اترد عليه (${respondedCount})`
-              : 'إخفاء كل اللي اترد عليه (قيد المراجعة فقط)'}
-          </span>
-        </button>
+        {/* 4-Tier Clickable SLA Aging Radar */}
+        {openWaitingCount > 0 && (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 pt-2.5 border-t border-slate-100 dark:border-slate-800">
+            {(
+              [
+                {
+                  id: 'critical' as const,
+                  label: `متأخر حرج (≥ ${thresholdDays * 2} يوم)`,
+                  count: projectSlaBreakdown.critical,
+                  activeClass:
+                    'bg-rose-600 text-white border-rose-600 dark:bg-rose-600 dark:border-rose-500',
+                  idleClass:
+                    'bg-rose-50/70 dark:bg-rose-950/35 border-rose-200 dark:border-rose-900/70 text-rose-900 dark:text-rose-200 hover:border-rose-400'
+                },
+                {
+                  id: 'overdue' as const,
+                  label: `متجاوز المدة (${thresholdDays}–${thresholdDays * 2 - 1} يوم)`,
+                  count: projectSlaBreakdown.overdue,
+                  activeClass:
+                    'bg-amber-600 text-white border-amber-600 dark:bg-amber-600 dark:border-amber-500',
+                  idleClass:
+                    'bg-amber-50/70 dark:bg-amber-950/35 border-amber-200 dark:border-amber-900/70 text-amber-900 dark:text-amber-200 hover:border-amber-400'
+                },
+                {
+                  id: 'approaching' as const,
+                  label: 'يقترب من التأخير (تنبيه مبكر)',
+                  count: projectSlaBreakdown.approaching,
+                  activeClass:
+                    'bg-yellow-500 text-slate-950 border-yellow-500',
+                  idleClass:
+                    'bg-yellow-50/70 dark:bg-yellow-950/30 border-yellow-200 dark:border-yellow-900/60 text-yellow-900 dark:text-yellow-200 hover:border-yellow-400'
+                },
+                {
+                  id: 'on_track' as const,
+                  label: 'ضمن مدة الرد التعاقدية',
+                  count: projectSlaBreakdown.onTrack,
+                  activeClass:
+                    'bg-emerald-600 text-white border-emerald-600',
+                  idleClass:
+                    'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/60 text-emerald-900 dark:text-emerald-200 hover:border-emerald-400'
+                }
+              ] as const
+            ).map((tier) => {
+              const isSelected = filterSlaTier === tier.id;
+              return (
+                <button
+                  key={tier.id}
+                  type="button"
+                  onClick={() => {
+                    setFilterSlaTier((prev) => (prev === tier.id ? 'all' : tier.id));
+                    setFilterStatus('all');
+                  }}
+                  className={`px-3 py-2 rounded-xl border text-right transition-all cursor-pointer flex items-center justify-between gap-2 ${
+                    isSelected ? tier.activeClass : tier.idleClass
+                  }`}
+                >
+                  <span className="text-[11px] font-bold leading-snug truncate">{tier.label}</span>
+                  <span
+                    dir="ltr"
+                    className={`px-2 py-0.5 rounded-lg font-mono tabular-nums text-xs font-extrabold shrink-0 ${
+                      isSelected ? 'bg-black/15' : 'bg-white/80 dark:bg-black/25'
+                    }`}
+                  >
+                    {tier.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* =========================================================================
@@ -978,37 +1065,70 @@ export const SubmittalTrackerView: React.FC<Props> = ({
           ========================================================================= */}
       {stalledSubmittals.length > 0 && (
         <div className="bg-amber-50/70 dark:bg-amber-950/40 rounded-2xl p-4 sm:p-5 border-2 border-amber-300 dark:border-amber-700 shadow-xs space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-lg bg-amber-500 text-white flex items-center justify-center font-bold">
-                <AlertTriangle className="w-5 h-5 animate-bounce" />
+              <div className="w-8 h-8 rounded-lg bg-amber-500 text-white flex items-center justify-center font-bold shrink-0">
+                <AlertTriangle className="w-5 h-5" />
               </div>
               <div>
                 <h3 className="font-bold text-sm sm:text-base text-amber-900 dark:text-amber-200">
-                  تقديمات متعثرة قيد المراجعة (W) لأكثر من {thresholdDays} أيام!
+                  تقديمات متعثرة قيد المراجعة (W) لأكثر من {thresholdDays} أيام
+                  {projectSlaBreakdown.critical > 0 && (
+                    <span className="mr-2 px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-rose-600 text-white font-mono">
+                      {projectSlaBreakdown.critical} حرج
+                    </span>
+                  )}
                 </h3>
                 <p className="text-xs text-amber-800 dark:text-amber-300">
                   يوجد {stalledSubmittals.length} تقديم لم يصدر عليه رد من الاستشاري المشرف، يلزم المتابعة العاجلة
                 </p>
               </div>
             </div>
+
+            <button
+              type="button"
+              onClick={() => void handleCopyOverdueSummary()}
+              className={`px-3 py-2 rounded-xl text-xs font-bold border transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                copiedOverdueSummary
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'bg-white dark:bg-slate-900 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-700 hover:bg-amber-100 dark:hover:bg-amber-900/50'
+              }`}
+            >
+              {copiedOverdueSummary ? (
+                <Check className="w-3.5 h-3.5" />
+              ) : (
+                <Copy className="w-3.5 h-3.5" />
+              )}
+              <span>{copiedOverdueSummary ? 'تم نسخ ملخص المتابعة!' : 'نسخ ملخص المتأخرات'}</span>
+            </button>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
             {stalledSubmittals.map((sub) => {
               const isActionOpen = activeActionKey === `stalled::${sub.key}`;
+              const isCritical = sub.slaSeverity === 'critical';
               return (
                 <div
                   key={sub.key}
-                  className="bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-amber-200 dark:border-amber-800 flex flex-col justify-between"
+                  className={`bg-white dark:bg-slate-900 p-3.5 rounded-xl border flex flex-col justify-between ${
+                    isCritical
+                      ? 'border-rose-300 dark:border-rose-800'
+                      : 'border-amber-200 dark:border-amber-800'
+                  }`}
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-1.5">
                       <span className="font-submittal font-mono font-bold text-sm text-blue-700 dark:text-blue-400">
                         {sub.submittalNumber}
                       </span>
-                      <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
-                        متعثر منذ {sub.stalledDays} يوم!
+                      <span
+                        className={`text-[11px] font-bold px-2 py-0.5 rounded-md border ${
+                          isCritical
+                            ? 'bg-rose-100 text-rose-900 dark:bg-rose-950 dark:text-rose-200 border-rose-300 dark:border-rose-800'
+                            : 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300 border-amber-300 dark:border-amber-800'
+                        }`}
+                      >
+                        {isCritical ? `حرج · ${sub.stalledDays} يوم` : `متعثر منذ ${sub.stalledDays} يوم`}
                       </span>
                     </div>
                     <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
@@ -1120,6 +1240,71 @@ export const SubmittalTrackerView: React.FC<Props> = ({
           )}
         </div>
 
+        {/* Advanced Filters Row: Document Type + Time Period + Sort */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+          {/* Document Type Filter Chips */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setFilterDocType('all')}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                filterDocType === 'all'
+                  ? 'bg-blue-600 text-white border-blue-600'
+                  : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-blue-400'
+              }`}
+            >
+              كل الأنواع
+            </button>
+            {docTypeOptions.map((opt) => (
+              <button
+                key={opt.code}
+                type="button"
+                onClick={() => setFilterDocType((prev) => (prev === opt.code ? 'all' : opt.code))}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer inline-flex items-center gap-1 ${
+                  filterDocType === opt.code
+                    ? 'bg-blue-600 text-white border-blue-600'
+                    : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-blue-400'
+                }`}
+              >
+                <span dir="ltr" className="font-mono">{opt.code}</span>
+                <span className="font-mono opacity-75">({opt.count})</span>
+              </button>
+            ))}
+          </div>
+
+          {/* Time Window & Sort Controls */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1">
+              <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <select
+                aria-label="تصفية التقديمات حسب الفترة الزمنية"
+                value={filterDateWindow}
+                onChange={(e) => setFilterDateWindow(e.target.value as DateWindowFilter)}
+                className="bg-transparent text-[11px] font-bold text-slate-700 dark:text-slate-200 focus:outline-none cursor-pointer"
+              >
+                <option value="all">كل الفترات</option>
+                <option value="7d">آخر 7 أيام</option>
+                <option value="30d">آخر 30 يوم</option>
+                <option value="90d">آخر 90 يوم</option>
+              </select>
+            </div>
+
+            <div className="inline-flex items-center gap-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1">
+              <ArrowDownUp className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <select
+                aria-label="ترتيب التقديمات"
+                value={sortMode}
+                onChange={(e) => setSortMode(e.target.value as SortMode)}
+                className="bg-transparent text-[11px] font-bold text-slate-700 dark:text-slate-200 focus:outline-none cursor-pointer"
+              >
+                <option value="urgency">الأكثر تأخيراً أولاً</option>
+                <option value="newest">الأحدث تاريخاً</option>
+                <option value="highest_rev">أعلى مراجعة (REV)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
         {/* Dynamic quick-search sample codes from current project */}
         {quickSampleCodes.length > 0 && (
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5">
@@ -1217,9 +1402,19 @@ export const SubmittalTrackerView: React.FC<Props> = ({
                         <span className="text-xs px-2 py-0.5 rounded-md font-mono bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                           REV {sub.latestEntry.rev}
                         </span>
-                        {sub.isStalled && (
+                        {sub.slaSeverity === 'critical' && (
+                          <span className="text-xs px-2 py-0.5 rounded-md font-bold bg-rose-100 text-rose-900 dark:bg-rose-950 dark:text-rose-200 border border-rose-300 dark:border-rose-800">
+                            متأخر حرج ({sub.stalledDays} يوم)
+                          </span>
+                        )}
+                        {sub.slaSeverity === 'overdue' && (
                           <span className="text-xs px-2 py-0.5 rounded-md font-bold bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
                             متعثر ({sub.stalledDays} يوم)
+                          </span>
+                        )}
+                        {sub.slaSeverity === 'approaching' && (
+                          <span className="text-xs px-2 py-0.5 rounded-md font-bold bg-yellow-100 text-yellow-900 dark:bg-yellow-950/60 dark:text-yellow-200 border border-yellow-300 dark:border-yellow-800">
+                            يقترب من التأخير ({sub.stalledDays} يوم)
                           </span>
                         )}
                       </div>

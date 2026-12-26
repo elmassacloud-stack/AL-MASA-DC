@@ -218,6 +218,41 @@ export function isViewOnlyUser(user?: UserProfile | null): boolean {
 }
 
 /**
+ * Returns true if the user is allowed to edit submitted daily reports.
+ * Active EDIT users default to true unless explicitly revoked via `canEditDailyReports: false`.
+ */
+export function canUserEditDailyReports(user?: UserProfile | null): boolean {
+  if (!user || user.status === 'disabled') return false;
+  if (!canUserEdit(user)) return false;
+  if (user.role === 'admin' || isSuperAdminEmail(user.email)) return true;
+  return user.canEditDailyReports !== false;
+}
+
+/**
+ * Checks whether the user can edit a specific daily report document.
+ * Matches Firestore security rules (`userDataCanUpdateReport`).
+ */
+export function canUserEditReport(
+  user: UserProfile | null | undefined,
+  report: {
+    projectId: string;
+    senderId?: string;
+    senderEmail?: string;
+    originalSenderEmail?: string;
+  }
+): boolean {
+  if (!canUserEditDailyReports(user) || !user) return false;
+  if (user.role === 'admin' || isSuperAdminEmail(user.email)) return true;
+  const normalizedEmail = (user.email || '').trim().toLowerCase();
+  const isOwner =
+    report.senderId === user.id ||
+    (!!normalizedEmail &&
+      ((report.senderEmail || '').trim().toLowerCase() === normalizedEmail ||
+        (report.originalSenderEmail || '').trim().toLowerCase() === normalizedEmail));
+  return isOwner || canAccessProject(user, report.projectId);
+}
+
+/**
  * Checks if a user has unrestricted access to all projects.
  */
 export function hasAllProjectsAccess(user?: UserProfile | null): boolean {

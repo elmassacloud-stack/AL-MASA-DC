@@ -24,7 +24,8 @@ import {
   SlidersHorizontal,
   FolderKanban,
   LayoutGrid,
-  ClipboardCheck
+  ClipboardCheck,
+  Pencil
 } from 'lucide-react';
 import { AppTabId, UserProfile, Project, ReviewOnlyProject, UserRole, UserAccessMode } from '../../types';
 import { dataService, formatFirestoreError } from '../../services/dataService';
@@ -32,6 +33,7 @@ import { translateFirebaseAuthError } from '../../services/firebase';
 import { isSuperAdminEmail } from '../../config';
 import {
   canUserEdit,
+  canUserEditDailyReports,
   getUserAccessMode,
   getTabOptionsForRole,
   getTabLabel
@@ -308,6 +310,8 @@ export const AdminUsersView: React.FC<Props> = ({
   const [accessMode, setAccessMode] = useState<UserAccessMode>('edit');
   const [allProjects, setAllProjects] = useState<boolean>(false);
   const [canAccessExecutedWorks, setCanAccessExecutedWorks] = useState<boolean>(true);
+  const [canEditDailyReports, setCanEditDailyReports] = useState<boolean>(true);
+  const [isApplyingBulkReportEdit, setIsApplyingBulkReportEdit] = useState<boolean>(false);
   const [restrictCreateTabs, setRestrictCreateTabs] = useState<boolean>(false);
   const [createAllowedTabs, setCreateAllowedTabs] = useState<AppTabId[]>([]);
   const [assignedProjects, setAssignedProjects] = useState<string[]>(
@@ -356,6 +360,7 @@ export const AdminUsersView: React.FC<Props> = ({
     setAccessMode('edit');
     setAllProjects(false);
     setCanAccessExecutedWorks(true);
+    setCanEditDailyReports(true);
     setRestrictCreateTabs(false);
     setCreateAllowedTabs([]);
     setAssignedProjects(projects[0]?.id ? [projects[0].id] : []);
@@ -423,6 +428,7 @@ export const AdminUsersView: React.FC<Props> = ({
             ? true
             : canAccessExecutedWorks,
         canAccessSiteDeliverables: true,
+        canEditDailyReports: role === 'admin' ? true : canEditDailyReports,
         allowedTabs: resolvedAllowedTabs,
         assignedProjects: role === 'admin' || allProjects ? projects.map((p) => p.id) : assignedProjects,
         reviewAllProjects: role === 'admin' ? true : reviewAllProjects,
@@ -500,6 +506,10 @@ export const AdminUsersView: React.FC<Props> = ({
             ? true
             : editingUser.canAccessExecutedWorks !== false,
         canAccessSiteDeliverables: true,
+        canEditDailyReports:
+          editingUser.role === 'admin' || isSuperTarget
+            ? true
+            : editingUser.canEditDailyReports !== false,
         allowedTabs: resolvedAllowedTabs,
         assignedProjects: isAll ? projects.map((p) => p.id) : editingUser.assignedProjects,
         reviewAllProjects:
@@ -533,6 +543,48 @@ export const AdminUsersView: React.FC<Props> = ({
       );
     } catch (err) {
       showToast(formatFirestoreError(err));
+    }
+  };
+
+  const toggleEditDailyReports = async (user: UserProfile) => {
+    if (!canEditUsers || isSuperAdminEmail(user.email) || user.role === 'admin') return;
+    const nextVal = user.canEditDailyReports === false;
+    try {
+      await dataService.updateUser(user.id, { canEditDailyReports: nextVal });
+      showToast(
+        nextVal
+          ? `تم تفعيل صلاحية تعديل التقرير اليومي للمستخدم ${user.displayName}.`
+          : `تم إيقاف صلاحية تعديل التقرير اليومي للمستخدم ${user.displayName}.`
+      );
+    } catch (err) {
+      showToast(formatFirestoreError(err));
+    }
+  };
+
+  const siteEditUsersWithoutReportEdit = users.filter(
+    (u) =>
+      u.role === 'site' &&
+      u.status === 'active' &&
+      getUserAccessMode(u) === 'edit' &&
+      u.canEditDailyReports === false
+  );
+
+  const handleEnableEditReportsForAllUsers = async () => {
+    if (!canEditUsers || isApplyingBulkReportEdit || siteEditUsersWithoutReportEdit.length === 0) return;
+    setIsApplyingBulkReportEdit(true);
+    try {
+      await Promise.all(
+        siteEditUsersWithoutReportEdit.map((u) =>
+          dataService.updateUser(u.id, { canEditDailyReports: true })
+        )
+      );
+      showToast(
+        `تم تفعيل صلاحية تعديل التقرير اليومي لعدد ${siteEditUsersWithoutReportEdit.length} مستخدم بنجاح.`
+      );
+    } catch (err) {
+      showToast(formatFirestoreError(err));
+    } finally {
+      setIsApplyingBulkReportEdit(false);
     }
   };
 
@@ -626,14 +678,31 @@ export const AdminUsersView: React.FC<Props> = ({
         </div>
 
         {canEditUsers && (
-          <button
-            type="button"
-            onClick={handleOpenCreateModal}
-            className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer shadow-xs self-start sm:self-auto transition-colors whitespace-nowrap"
-          >
-            <UserPlus className="w-4 h-4" />
-            <span>إضافة مستخدم جديد</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            {siteEditUsersWithoutReportEdit.length > 0 && (
+              <button
+                type="button"
+                disabled={isApplyingBulkReportEdit}
+                onClick={() => void handleEnableEditReportsForAllUsers()}
+                className="px-3.5 py-2.5 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/70 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap disabled:opacity-60"
+              >
+                {isApplyingBulkReportEdit ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Pencil className="w-3.5 h-3.5" />
+                )}
+                <span>تفعيل تعديل التقرير للجميع ({siteEditUsersWithoutReportEdit.length})</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleOpenCreateModal}
+              className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
+            >
+              <UserPlus className="w-4 h-4" />
+              <span>إضافة مستخدم جديد</span>
+            </button>
+          </div>
         )}
       </div>
 
@@ -931,6 +1000,48 @@ export const AdminUsersView: React.FC<Props> = ({
                     )
                   )}
                 </div>
+
+                {/* Daily Report Editing Permission Indicator & Quick Toggle */}
+                {user.role === 'site' && !isSuper && (
+                  <div className="flex items-center justify-between gap-2 text-xs pt-1 border-t border-slate-100 dark:border-slate-800/80">
+                    <span className="text-slate-600 dark:text-slate-400 font-medium flex items-center gap-1">
+                      <Pencil className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                      <span>تعديل التقرير اليومي:</span>
+                    </span>
+                    {userAccessMode === 'view' ? (
+                      <span className="text-[11px] px-2 py-0.5 rounded-md font-bold bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
+                        غير متاح (VIEW)
+                      </span>
+                    ) : canEditUsers ? (
+                      <button
+                        type="button"
+                        onClick={() => void toggleEditDailyReports(user)}
+                        className={`text-[11px] px-2 py-0.5 rounded-md font-bold border transition-colors cursor-pointer ${
+                          canUserEditDailyReports(user)
+                            ? 'bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100'
+                            : 'bg-rose-50 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800 hover:bg-rose-100'
+                        }`}
+                        title={
+                          canUserEditDailyReports(user)
+                            ? 'اضغط لإيقاف صلاحية تعديل التقرير اليومي'
+                            : 'اضغط لتفعيل صلاحية تعديل التقرير اليومي'
+                        }
+                      >
+                        {canUserEditDailyReports(user) ? 'مفعّل ✓' : 'معطّل'}
+                      </button>
+                    ) : (
+                      <span
+                        className={`text-[11px] px-2 py-0.5 rounded-md font-bold border ${
+                          canUserEditDailyReports(user)
+                            ? 'bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                            : 'bg-rose-50 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                        }`}
+                      >
+                        {canUserEditDailyReports(user) ? 'مفعّل' : 'معطّل'}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Action Buttons */}
@@ -1254,6 +1365,31 @@ export const AdminUsersView: React.FC<Props> = ({
               {/* Projects Access Permissions */}
               {editingUser.role === 'site' && (
                 <div className="space-y-2.5">
+                  {getUserAccessMode(editingUser) === 'edit' && (
+                    <label className="flex items-center gap-2.5 p-3 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={editingUser.canEditDailyReports !== false}
+                        onChange={(e) =>
+                          setEditingUser({
+                            ...editingUser,
+                            canEditDailyReports: e.target.checked
+                          })
+                        }
+                        className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500"
+                      />
+                      <div>
+                        <span className="font-bold text-blue-900 dark:text-blue-200 text-xs flex items-center gap-1.5">
+                          <Pencil className="w-3.5 h-3.5" />
+                          <span>السماح بتعديل التقرير اليومي بعد الإرسال</span>
+                        </span>
+                        <span className="text-[11px] text-blue-700 dark:text-blue-400">
+                          يتيح للمستخدم تعديل التقارير اليومية المرسلة لمشاريعه من «التقرير اليومي» و«التقارير» و«تقديماتي»
+                        </span>
+                      </div>
+                    </label>
+                  )}
+
                   {!Array.isArray(editingUser.allowedTabs) && (
                     <label className="flex items-center gap-2.5 p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 cursor-pointer">
                       <input
@@ -1701,6 +1837,21 @@ export const AdminUsersView: React.FC<Props> = ({
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
                     المشاريع والمواقع المصرح بها:
                   </label>
+
+                  {accessMode === 'edit' && (
+                    <label className="flex items-center gap-2.5 p-3 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={canEditDailyReports}
+                        onChange={(e) => setCanEditDailyReports(e.target.checked)}
+                        className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500"
+                      />
+                      <span className="font-bold text-blue-900 dark:text-blue-200 text-xs flex items-center gap-1.5">
+                        <Pencil className="w-3.5 h-3.5" />
+                        <span>السماح بتعديل التقرير اليومي بعد الإرسال</span>
+                      </span>
+                    </label>
+                  )}
 
                   {!restrictCreateTabs && (
                     <label className="flex items-center gap-2.5 p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 cursor-pointer">

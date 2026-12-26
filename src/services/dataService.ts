@@ -4364,6 +4364,7 @@ class DataService {
       sanitizedUpdates.reviewAllProjects = true;
       sanitizedUpdates.canAccessExecutedWorks = true;
       sanitizedUpdates.canAccessSiteDeliverables = true;
+      sanitizedUpdates.canEditDailyReports = true;
       sanitizedUpdates.allowedTabs = undefined;
     }
 

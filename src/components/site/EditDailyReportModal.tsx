@@ -57,6 +57,7 @@ interface Props {
   report: DailyReport;
   currentUser: UserProfile;
   projects: Project[];
+  reports?: DailyReport[];
   onClose: () => void;
   onSaved: (updatedTitle: string) => void;
 }
@@ -74,6 +75,7 @@ export const EditDailyReportModal: React.FC<Props> = ({
   report,
   currentUser,
   projects,
+  reports,
   onClose,
   onSaved
 }) => {
@@ -171,7 +173,10 @@ export const EditDailyReportModal: React.FC<Props> = ({
     };
   }, [selectedProjectId]);
 
-  const allReports = useMemo(() => dataService.getReports(), [selectedProjectId, report.id]);
+  const allReports = useMemo(
+    () => reports ?? dataService.getReports(),
+    [reports, selectedProjectId, report.id]
+  );
 
   // Strict duplicate detection excluding the current report being edited
   const duplicateConflicts = useMemo(

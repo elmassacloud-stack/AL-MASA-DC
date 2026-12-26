@@ -73,6 +73,7 @@ export async function createUserWithAuth(
     allProjects: isAdminUser ? true : Boolean(payload.allProjects),
     canAccessExecutedWorks: resolvedExecutedWorks,
     canAccessSiteDeliverables: true,
+    canEditDailyReports: isAdminUser ? true : payload.canEditDailyReports !== false,
     allowedTabs: resolvedAllowedTabs,
     assignedProjects:
       isAdminUser || payload.allProjects

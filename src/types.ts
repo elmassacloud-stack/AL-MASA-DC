@@ -202,6 +202,7 @@ export interface UserProfile {
   allProjects?: boolean;
   canAccessExecutedWorks?: boolean;
   canAccessSiteDeliverables?: boolean;
+  canEditDailyReports?: boolean;
   allowedTabs?: AppTabId[];
   assignedProjects: string[]; // array of project IDs
   reviewAllProjects?: boolean; // independent full access to all projects inside Reviews & Reports tab

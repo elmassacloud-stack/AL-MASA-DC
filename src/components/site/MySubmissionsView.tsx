@@ -25,7 +25,11 @@ import {
   generateTabularSectionPdfBlob,
   triggerPdfDownload
 } from '../../utils/pdfReportExporter';
-import { canAccessProject, getAccessibleProjects, canUserEdit } from '../../utils/accessControl';
+import {
+  canAccessProject,
+  getAccessibleProjects,
+  canUserEditReport
+} from '../../utils/accessControl';
 import { EditDailyReportModal } from './EditDailyReportModal';
 import { LoadOlderButton } from '../common/LoadOlderButton';
 
@@ -72,8 +76,7 @@ export const MySubmissionsView: React.FC<Props> = ({
   const getDisplaySenderName = (report: DailyReport) =>
     isOwnReport(report) ? currentUser.displayName : report.senderName;
 
-  const canEditReport = (report: DailyReport) =>
-    canUserEdit(currentUser) && (currentUser.role === 'admin' || isOwnReport(report));
+  const canEditReport = (report: DailyReport) => canUserEditReport(currentUser, report);
 
   // Filter strictly to user's assigned projects (or all if admin) and active project filter
   const allMyReports =
@@ -834,11 +837,12 @@ export const MySubmissionsView: React.FC<Props> = ({
       )}
 
       {/* Edit Daily Report Modal */}
-      {editingReport && (
+      {editingReport && canEditReport(editingReport) && (
         <EditDailyReportModal
           report={editingReport}
           currentUser={currentUser}
           projects={projects}
+          reports={reports}
           onClose={() => setEditingReport(null)}
           onSaved={(updatedTitle) => {
             setEditingReport(null);

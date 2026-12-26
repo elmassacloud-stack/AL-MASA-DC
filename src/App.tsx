@@ -1096,7 +1096,16 @@ export default function App() {
                   reports={reports}
                   issues={issues}
                   tasks={tasks}
+                  stalledDaysThreshold={stalledDays}
                   onNavigateTab={handleNavigateGlobalTab}
+                  onOpenSubmittalTrackerProject={(projectId) => {
+                    if (projectId) {
+                      setSelectedProjectId(projectId);
+                      setProjectSelectionTick((t) => t + 1);
+                    }
+                    setActiveTab('submittal-tracker');
+                    setIsMobileSidebarOpen(false);
+                  }}
                 />
               )}
 

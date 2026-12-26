@@ -20,7 +20,10 @@ import {
   SlidersHorizontal,
   UploadCloud,
   X,
-  XCircle
+  XCircle,
+  Calendar,
+  GitCompareArrows,
+  Check
 } from 'lucide-react';
 import {
   Cell,
@@ -70,8 +73,9 @@ type ProjectTableFilter = 'all' | 'analyzed' | 'needs_attention' | 'missing';
 type ProjectSourceScope = 'all' | 'app' | 'standalone';
 type ProjectSortKey = 'totalRows' | 'approvalRate' | 'pendingCount' | 'rejectedCount' | 'updatedAt' | 'name';
 type BottleneckMode = 'rejected' | 'pending';
+type LogFreshnessFilter = 'all' | '7d' | '30d' | 'stale';
 
-const STALE_DAYS_THRESHOLD = 7;
+const DEFAULT_STALE_DAYS_THRESHOLD = 7;
 
 function getExcludedStorageKey(userId: string): string {
   return `dc_excel_logs_dashboard_excluded_${userId}`;
@@ -164,15 +168,48 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
   // Hierarchical item / discipline filter (AND-combined with project scope)
   const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(() => new Set());
 
-  // Table search, filter, sort
+  // Table search, filter, freshness window, sort & side-by-side comparison
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [projectFilter, setProjectFilter] = useState<ProjectTableFilter>('all');
+  const [freshnessFilter, setFreshnessFilter] = useState<LogFreshnessFilter>('all');
+  const [staleDaysThreshold, setStaleDaysThreshold] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem('dc_excel_logs_stale_days'));
+      if (Number.isFinite(saved) && saved >= 1 && saved <= 60) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return DEFAULT_STALE_DAYS_THRESHOLD;
+  });
+  const [compareProjectIds, setCompareProjectIds] = useState<string[]>([]);
   const [sortKey, setSortKey] = useState<ProjectSortKey>('totalRows');
   const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc');
 
   // Interactive category drilldown & bottleneck switch
   const [expandedCategoryCode, setExpandedCategoryCode] = useState<string | null>(null);
   const [bottleneckMode, setBottleneckMode] = useState<BottleneckMode>('rejected');
+
+  const handleUpdateStaleDays = (nextVal: number) => {
+    const safe = Math.min(60, Math.max(1, Number.isFinite(nextVal) ? Math.round(nextVal) : DEFAULT_STALE_DAYS_THRESHOLD));
+    setStaleDaysThreshold(safe);
+    try {
+      localStorage.setItem('dc_excel_logs_stale_days', String(safe));
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const toggleCompareProject = useCallback((projectId: string) => {
+    setCompareProjectIds((prev) => {
+      if (prev.includes(projectId)) {
+        return prev.filter((id) => id !== projectId);
+      }
+      if (prev.length >= 4) {
+        return [...prev.slice(1), projectId];
+      }
+      return [...prev, projectId];
+    });
+  }, []);
 
   // Re-load user-specific excluded IDs when user changes
   useEffect(() => {
@@ -348,14 +385,51 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
         dashboardProjects,
         scopedLogs,
         effectiveExcludedIds,
-        STALE_DAYS_THRESHOLD,
+        staleDaysThreshold,
         selectedItemIds
       ),
-    [dashboardProjects, scopedLogs, effectiveExcludedIds, selectedItemIds]
+    [dashboardProjects, scopedLogs, effectiveExcludedIds, staleDaysThreshold, selectedItemIds]
   );
 
   const { kpis, includedProjectRows, allProjectRows, categories, topRejectedSheets, topPendingSheets, staleOrMissingProjects } =
     model;
+
+  // Automatic attention radar: stale logs OR high pending (W >= 20%) OR high rejection (C+D >= 15%)
+  const highRiskLogAlerts = useMemo(() => {
+    return includedProjectRows
+      .filter((row) => {
+        if (!row.hasLog || !row.hasSummary) return false;
+        const pendingRatio = row.totalRows > 0 ? (row.pendingCount / row.totalRows) * 100 : 0;
+        const rejectedRatio = row.totalRows > 0 ? (row.rejectedCount / row.totalRows) * 100 : 0;
+        return row.isStale || pendingRatio >= 20 || rejectedRatio >= 15;
+      })
+      .map((row) => {
+        const pendingRatio = row.totalRows > 0 ? Math.round((row.pendingCount / row.totalRows) * 100) : 0;
+        const rejectedRatio = row.totalRows > 0 ? Math.round((row.rejectedCount / row.totalRows) * 100) : 0;
+        return { row, pendingRatio, rejectedRatio };
+      })
+      .sort(
+        (a, b) =>
+          Number(b.row.isStale) - Number(a.row.isStale) ||
+          b.pendingRatio + b.rejectedRatio - (a.pendingRatio + a.rejectedRatio)
+      );
+  }, [includedProjectRows]);
+
+  const comparedRows = useMemo(() => {
+    if (compareProjectIds.length === 0) return [];
+    const byId = new Map(includedProjectRows.map((r) => [r.project.id, r]));
+    return compareProjectIds
+      .map((id) => byId.get(id))
+      .filter((r): r is ProjectLogAnalyticsRow => Boolean(r && r.hasSummary));
+  }, [compareProjectIds, includedProjectRows]);
+
+  const handleAutoCompareTopProjects = () => {
+    const topIds = includedProjectRows
+      .filter((r) => r.hasSummary && r.totalRows > 0)
+      .slice(0, 3)
+      .map((r) => r.project.id);
+    setCompareProjectIds(topIds);
+  };
 
   // Filtered & sorted rows for the Projects Comparison Table
   const displayedProjectRows = useMemo(() => {
@@ -377,6 +451,15 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
       ) {
         return false;
       }
+
+      if (freshnessFilter === '7d') {
+        if (row.daysSinceUpdate === null || row.daysSinceUpdate > 7) return false;
+      } else if (freshnessFilter === '30d') {
+        if (row.daysSinceUpdate === null || row.daysSinceUpdate > 30) return false;
+      } else if (freshnessFilter === 'stale') {
+        if (!row.isStale) return false;
+      }
+
       if (!pq.norm) return true;
       return matchesSmartSearch(pq, [
         row.project.name,
@@ -415,7 +498,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
     });
 
     return sorted;
-  }, [includedProjectRows, projectFilter, searchQuery, sortKey, sortDir, hasActiveItemFilter]);
+  }, [includedProjectRows, projectFilter, freshnessFilter, searchQuery, sortKey, sortDir, hasActiveItemFilter]);
 
   const handleSortColumn = (key: ProjectSortKey) => {
     if (sortKey === key) {
@@ -1099,6 +1182,65 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
             />
           </GlassKpiStage>
 
+          {/* Automatic Log Freshness & High-Backlog Alert Strip */}
+          {highRiskLogAlerts.length > 0 && (
+            <section className="bg-amber-50/70 dark:bg-[#17130E] border border-amber-200 dark:border-amber-900/50 rounded-2xl p-3.5 sm:p-4 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-[#F59E0B] shrink-0" />
+                  <h2 className="text-xs sm:text-sm font-extrabold text-amber-950 dark:text-[#F4F4F5]">
+                    تنبيهات متابعة اللوجات ({highRiskLogAlerts.length} مشروع يحتاج مراجعة)
+                  </h2>
+                </div>
+                <div className="flex items-center gap-2 text-[11px] font-bold text-amber-900 dark:text-amber-300">
+                  <span>حد تأخر تحديث اللوج:</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={60}
+                    value={staleDaysThreshold}
+                    onChange={(e) => handleUpdateStaleDays(parseInt(e.target.value, 10) || 7)}
+                    aria-label="حد أيام تأخر تحديث اللوج"
+                    className="w-12 h-7 px-1.5 rounded-lg bg-white dark:bg-[#1E1E1E] border border-amber-300 dark:border-[#333333] text-center font-mono font-extrabold text-slate-900 dark:text-white"
+                  />
+                  <span>أيام</span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {highRiskLogAlerts.slice(0, 6).map(({ row, pendingRatio, rejectedRatio }) => (
+                  <button
+                    key={`risk-${row.project.id}`}
+                    type="button"
+                    onClick={() => canOpenRowAction(row.project.id) && handleOpenRowAction(row.project.id)}
+                    className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-[#121212] border border-amber-200/90 dark:border-[#2C2C2C] hover:border-amber-400 dark:hover:border-[#F59E0B] text-right transition-colors cursor-pointer flex items-center gap-2 text-[11px]"
+                  >
+                    <span className="font-extrabold text-slate-900 dark:text-[#F4F4F5] max-w-[140px] truncate">
+                      {row.project.name}
+                    </span>
+                    <div className="flex items-center gap-1 font-mono tabular-nums">
+                      {row.isStale && (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-300 text-[10px] font-bold">
+                          تحديث {formatRelativeDaysAr(row.daysSinceUpdate)}
+                        </span>
+                      )}
+                      {pendingRatio >= 20 && (
+                        <span className="px-1.5 py-0.5 rounded bg-yellow-100 text-yellow-900 dark:bg-yellow-500/20 dark:text-yellow-300 text-[10px] font-bold">
+                          W {pendingRatio}%
+                        </span>
+                      )}
+                      {rejectedRatio >= 15 && (
+                        <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-300 text-[10px] font-bold">
+                          C+D {rejectedRatio}%
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
           {/* Status Breakdown Strip */}
           {kpis.totalRows > 0 && (
             <section className="bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#262626] shadow-sm dark:shadow-none rounded-2xl p-4 sm:p-5">
@@ -1304,21 +1446,136 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
             </section>
           )}
 
+          {/* Side-by-Side Multi-Project Comparison Matrix (2 to 4 pinned projects) */}
+          {comparedRows.length >= 2 && (
+            <section className="bg-white dark:bg-[#121212] border border-blue-200 dark:border-[#F59E0B]/35 shadow-sm dark:shadow-none rounded-2xl p-4 sm:p-5 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <GitCompareArrows className="w-4 h-4 text-blue-600 dark:text-[#F59E0B] shrink-0" />
+                  <h2 className="text-xs sm:text-sm font-extrabold text-[#0F172A] dark:text-[#F4F4F5]">
+                    مقارنة متقدمة جنباً إلى جنب ({comparedRows.length} مشاريع)
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCompareProjectIds([])}
+                  className="text-[11px] font-bold text-slate-500 dark:text-[#A1A1AA] hover:text-rose-600 dark:hover:text-rose-400 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>إغلاق المقارنة</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {(() => {
+                  const maxApproval = Math.max(...comparedRows.map((r) => r.approvalRate));
+                  return comparedRows.map((row) => {
+                    const total = Math.max(1, row.totalRows);
+                    const pendingPct = Math.round((row.pendingCount / total) * 100);
+                    const rejectedPct = Math.round((row.rejectedCount / total) * 100);
+                    const isTopApproval = row.approvalRate === maxApproval && maxApproval > 0;
+                    return (
+                      <div
+                        key={`cmp-${row.project.id}`}
+                        className="rounded-xl p-3.5 bg-[#F8FAFC] dark:bg-[#171717] border border-[#E2E8F0] dark:border-[#262626] space-y-2.5 flex flex-col justify-between"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-xs sm:text-sm font-extrabold text-[#0F172A] dark:text-[#F4F4F5] truncate">
+                              {row.project.name}
+                            </div>
+                            <div className="text-[10.5px] text-[#64748B] dark:text-[#A1A1AA] mt-0.5">
+                              تحديث: {formatCardUpdatedAgoAr(row.updatedAtIso)}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => toggleCompareProject(row.project.id)}
+                            aria-label={`إزالة ${row.project.name} من المقارنة`}
+                            className="p-1 rounded-md text-slate-400 hover:text-rose-500 cursor-pointer shrink-0"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        <div className="space-y-1.5 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[#64748B] dark:text-[#A1A1AA]">نسبة الاعتماد</span>
+                            <span
+                              dir="ltr"
+                              className={`font-mono font-extrabold tabular-nums inline-flex items-center gap-1 ${
+                                isTopApproval
+                                  ? 'text-emerald-600 dark:text-[#34D399]'
+                                  : 'text-[#0F172A] dark:text-[#F4F4F5]'
+                              }`}
+                            >
+                              {row.approvalRate}%
+                              {isTopApproval && (
+                                <span className="text-[9.5px] px-1.5 py-0.2 rounded bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-[#34D399] font-sans">
+                                  الأعلى
+                                </span>
+                              )}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[#64748B] dark:text-[#A1A1AA]">إجمالي البنود</span>
+                            <span dir="ltr" className="font-mono font-bold tabular-nums text-[#0F172A] dark:text-[#F4F4F5]">
+                              {row.totalRows.toLocaleString('en-US')} ({row.sheetsCount} شيت)
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[#64748B] dark:text-[#A1A1AA]">مراجعة (W)</span>
+                            <span dir="ltr" className="font-mono font-bold tabular-nums text-amber-600 dark:text-[#F5B301]">
+                              {row.pendingCount.toLocaleString('en-US')} ({pendingPct}%)
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[#64748B] dark:text-[#A1A1AA]">مرفوض (C+D)</span>
+                            <span dir="ltr" className="font-mono font-bold tabular-nums text-rose-600 dark:text-[#F87171]">
+                              {row.rejectedCount.toLocaleString('en-US')} ({rejectedPct}%)
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[#64748B] dark:text-[#A1A1AA]">معلّق (H)</span>
+                            <span dir="ltr" className="font-mono font-bold tabular-nums text-purple-600 dark:text-purple-400">
+                              {row.holdCount.toLocaleString('en-US')}
+                            </span>
+                          </div>
+                        </div>
+
+                        {canOpenRowAction(row.project.id) && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenRowAction(row.project.id)}
+                            className="w-full py-1.5 rounded-lg bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#2A2A2A] hover:border-blue-400 dark:hover:border-[#F59E0B] text-[11px] font-bold text-blue-600 dark:text-[#F59E0B] inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                          >
+                            <span>فتح اللوج</span>
+                            <ArrowUpLeft className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  });
+                })()}
+              </div>
+            </section>
+          )}
+
           {/* Projects Comparison Table */}
           <section className="bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#262626] shadow-sm dark:shadow-none rounded-2xl overflow-hidden">
-            <div className="p-4 sm:p-5 border-b border-[#E2E8F0] dark:border-[#262626] flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+            <div className="p-4 sm:p-5 border-b border-[#E2E8F0] dark:border-[#262626] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
               <div className="hidden md:block">
                 <h2 className="text-sm sm:text-base font-extrabold text-[#0F172A] dark:text-[#F4F4F5]">
                   جدول مقارنة المشاريع (<span className="font-mono tabular-nums">{displayedProjectRows.length}</span>)
                 </h2>
                 <p className="text-xs text-[#64748B] dark:text-[#A1A1AA] mt-0.5">
-                  اضغط على عناوين الأعمدة للترتيب، أو افتح شيت اللوج الخاص بأي مشروع مباشرة.
+                  اضغط على عناوين الأعمدة للترتيب، أو حدد حتى 4 مشاريع للمقارنة جنباً إلى جنب.
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
                 {/* Search input */}
-                <div className="relative flex-1 sm:flex-initial sm:w-56">
+                <div className="relative flex-1 sm:flex-initial sm:w-48">
                   <Search className="w-3.5 h-3.5 text-[#64748B] dark:text-[#A1A1AA] absolute right-2.5 top-2.5 pointer-events-none" />
                   <input
                     type="text"
@@ -1328,6 +1585,46 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                     className="w-full h-8.5 pr-8 pl-3 rounded-lg bg-[#F8FAFC] dark:bg-[#1A1A1A] border border-[#E2E8F0] dark:border-[#262626] text-xs text-[#0F172A] dark:text-[#F4F4F5] placeholder:text-[#94A3B8] dark:placeholder:text-[#71717A] focus:outline-none focus:ring-2 focus:ring-[#F97316]/30 dark:focus:ring-[#F59E0B]/30 focus:border-[#F97316] dark:focus:border-[#F59E0B]"
                   />
                 </div>
+
+                {/* Freshness Time-Window Filter */}
+                <div className="inline-flex items-center gap-1 h-8.5 px-2 rounded-lg bg-[#F8FAFC] dark:bg-[#1A1A1A] border border-[#E2E8F0] dark:border-[#262626]">
+                  <Calendar className="w-3.5 h-3.5 text-[#64748B] dark:text-[#A1A1AA] shrink-0" />
+                  <select
+                    aria-label="تصفية اللوجات حسب حداثة التحديث"
+                    value={freshnessFilter}
+                    onChange={(e) => setFreshnessFilter(e.target.value as LogFreshnessFilter)}
+                    className="bg-transparent text-[11px] font-bold text-[#0F172A] dark:text-[#F4F4F5] focus:outline-none cursor-pointer"
+                  >
+                    <option value="all">كل فترات التحديث</option>
+                    <option value="7d">محدّث آخر 7 أيام</option>
+                    <option value="30d">محدّث آخر 30 يوم</option>
+                    <option value="stale">متأخر التحديث (&gt;{staleDaysThreshold} يوم)</option>
+                  </select>
+                </div>
+
+                {/* Quick Compare Top 3 Projects Button */}
+                {includedProjectRows.filter((r) => r.hasSummary && r.totalRows > 0).length >= 2 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      compareProjectIds.length >= 2
+                        ? setCompareProjectIds([])
+                        : handleAutoCompareTopProjects()
+                    }
+                    className={`inline-flex items-center gap-1 h-8.5 px-2.5 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      compareProjectIds.length >= 2
+                        ? 'bg-blue-600 text-white border-blue-600 dark:bg-[#F59E0B] dark:text-[#0A0A0A] dark:border-[#F59E0B]'
+                        : 'bg-white dark:bg-[#1A1A1A] text-[#475569] dark:text-[#D4D4D8] border-[#E2E8F0] dark:border-[#262626] hover:border-blue-400 dark:hover:border-[#F59E0B]'
+                    }`}
+                  >
+                    <GitCompareArrows className="w-3.5 h-3.5" />
+                    <span>
+                      {compareProjectIds.length >= 2
+                        ? `مقارنة (${compareProjectIds.length})`
+                        : 'مقارنة سريعة'}
+                    </span>
+                  </button>
+                )}
 
                 {/* Segmented filter */}
                 <div className="inline-flex items-center p-0.5 rounded-lg bg-[#F1F5F9] dark:bg-[#1A1A1A] border border-[#E2E8F0] dark:border-[#262626]">
@@ -1476,6 +1773,9 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                   <table className="w-full text-right border-collapse">
                     <thead>
                       <tr className="bg-[#F8FAFC] dark:bg-[#161616] border-b border-[#E2E8F0] dark:border-[#262626] text-[11px] font-extrabold text-[#475569] dark:text-[#A1A1AA]">
+                        <th className="py-2.5 px-3 text-center whitespace-nowrap w-10" title="تحديد للمقارنة">
+                          مقارنة
+                        </th>
                         <th className="py-2.5 px-4 whitespace-nowrap">
                           <button
                             type="button"
@@ -1548,6 +1848,8 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                         <ProjectComparisonRow
                           key={row.project.id}
                           row={row}
+                          isCompared={compareProjectIds.includes(row.project.id)}
+                          onToggleCompare={() => toggleCompareProject(row.project.id)}
                           showActionColumn={canOpenProjectLog || canOpenUploadCenter}
                           canOpen={canOpenRowAction(row.project.id)}
                           onOpen={() => handleOpenRowAction(row.project.id)}
@@ -1874,7 +2176,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                       جميع المشاريع محدّثة ومحلّلة بالكامل
                     </div>
                     <p className="text-[11px] text-[#64748B] dark:text-[#A1A1AA]">
-                      كل مشروع لديه شيت لوج محدّث خلال آخر <span className="font-mono tabular-nums">{STALE_DAYS_THRESHOLD}</span> أيام.
+                      كل مشروع لديه شيت لوج محدّث خلال آخر <span className="font-mono tabular-nums">{staleDaysThreshold}</span> أيام.
                     </p>
                   </div>
                 ) : (
@@ -1943,6 +2245,8 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
 
 interface ProjectComparisonRowProps {
   row: ProjectLogAnalyticsRow;
+  isCompared: boolean;
+  onToggleCompare: () => void;
   showActionColumn: boolean;
   canOpen: boolean;
   onOpen: () => void;
@@ -1950,6 +2254,8 @@ interface ProjectComparisonRowProps {
 
 const ProjectComparisonRow: React.FC<ProjectComparisonRowProps> = ({
   row,
+  isCompared,
+  onToggleCompare,
   showActionColumn,
   canOpen,
   onOpen
@@ -1971,7 +2277,32 @@ const ProjectComparisonRow: React.FC<ProjectComparisonRowProps> = ({
         : 'bg-[#EF4444] dark:bg-[#F87171]';
 
   return (
-    <tr className="hover:bg-[#FFF7ED]/40 dark:hover:bg-[#1A1A1A] transition-colors">
+    <tr
+      className={`transition-colors ${
+        isCompared
+          ? 'bg-blue-50/50 dark:bg-[#F59E0B]/8'
+          : 'hover:bg-[#FFF7ED]/40 dark:hover:bg-[#1A1A1A]'
+      }`}
+    >
+      <td className="py-3 px-3 text-center">
+        {row.hasSummary ? (
+          <button
+            type="button"
+            onClick={onToggleCompare}
+            aria-pressed={isCompared}
+            title={isCompared ? 'إزالة من المقارنة' : 'إضافة للمقارنة جنباً إلى جنب'}
+            className={`w-6 h-6 rounded-md border inline-flex items-center justify-center transition-colors cursor-pointer ${
+              isCompared
+                ? 'bg-blue-600 border-blue-600 text-white dark:bg-[#F59E0B] dark:border-[#F59E0B] dark:text-[#0A0A0A]'
+                : 'bg-white dark:bg-[#1A1A1A] border-[#CBD5E1] dark:border-[#333333] text-transparent hover:border-blue-400 dark:hover:border-[#F59E0B]'
+            }`}
+          >
+            <Check className="w-3.5 h-3.5" />
+          </button>
+        ) : (
+          <span className="text-[#CBD5E1] dark:text-[#3F3F46]">—</span>
+        )}
+      </td>
       <td className="py-3 px-4">
         <div className="flex items-center gap-1.5 flex-wrap">
           <span className="font-bold text-[#0F172A] dark:text-[#F4F4F5] leading-snug">
