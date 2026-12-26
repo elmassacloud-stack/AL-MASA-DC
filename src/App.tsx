@@ -82,6 +82,9 @@ const ProjectReviewsView = lazy(() =>
 const ProjectArchiveView = lazy(() =>
   import('./components/admin/ProjectArchiveView').then((m) => ({ default: m.ProjectArchiveView }))
 );
+const EducationHubView = lazy(() =>
+  import('./components/common/EducationHubView').then((m) => ({ default: m.EducationHubView }))
+);
 
 import { dataService } from './services/dataService';
 import {
@@ -749,6 +752,7 @@ export default function App() {
     projects: 'إدارة المشاريع',
     users: 'إدارة المستخدمين',
     'export-center': 'مركز التصدير',
+    education: 'تعليمي',
     'personal-notes': 'مهامي الشخصية',
     'my-expenses': 'مصاريفي',
     profile: 'ملفي الشخصي',
@@ -1357,6 +1361,14 @@ export default function App() {
               currentUser={currentUser}
               expenses={personalExpenses}
               users={users}
+            />
+          )}
+
+          {/* SHARED EDUCATIONAL HUB SCREEN */}
+          {activeTab === 'education' && canAccessTab(currentUser, 'education') && (
+            <EducationHubView
+              currentUser={currentUser}
+              onNavigateTab={handleNavigateGlobalTab}
             />
           )}
 

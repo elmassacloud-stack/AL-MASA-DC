@@ -27,6 +27,7 @@ export const ALL_VALID_APP_TAB_IDS: readonly AppTabId[] = [
   'personal-notes',
   'my-expenses',
   'export-center',
+  'education',
   'projects',
   'users'
 ] as const;
@@ -87,6 +88,7 @@ export function getTabOptionsForRole(role: UserRole): readonly TabPermissionOpti
 }
 
 export function getTabLabel(tabId: AppTabId): string {
+  if (tabId === 'education') return 'تعليمي';
   const found =
     ADMIN_TAB_OPTIONS.find((t) => t.id === tabId) ||
     SITE_TAB_OPTIONS.find((t) => t.id === tabId);
@@ -312,7 +314,7 @@ export function canAccessTab(
   if (tabId === 'project-archive') {
     return user.role === 'admin' || isSuperAdminEmail(user.email);
   }
-  if (tabId === 'profile') return true;
+  if (tabId === 'profile' || tabId === 'education') return true;
   if (isSuperAdminEmail(user.email)) return true;
 
   const isViewOnly = isViewOnlyUser(user);
@@ -377,6 +379,7 @@ export function getDefaultLandingTab(user: UserProfile | null | undefined): stri
           'export-center',
           'personal-notes',
           'my-expenses',
+          'education',
           'projects',
           'users'
         ]
@@ -394,7 +397,8 @@ export function getDefaultLandingTab(user: UserProfile | null | undefined): stri
           'my-tasks',
           'report-issue',
           'personal-notes',
-          'my-expenses'
+          'my-expenses',
+          'education'
         ];
 
   for (const tabId of priorityOrder) {

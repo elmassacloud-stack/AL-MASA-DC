@@ -23,13 +23,11 @@ import {
   XCircle
 } from 'lucide-react';
 import {
-  Bar,
-  BarChart,
-  CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
   ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis
+  Tooltip
 } from 'recharts';
 import { Project, SharedExcelLogFile, UserProfile } from '../../types';
 import { dataService } from '../../services/dataService';
@@ -55,7 +53,6 @@ import {
   triggerPdfDownload
 } from '../../utils/pdfReportExporter';
 import { GlassKpiStage, GlassKpiCard } from '../common/GlassKpiCards';
-import { ChartAxisTick, useIsCompactChart } from '../common/ChartAxisTick';
 import {
   ExcelLogActiveItemChips,
   ExcelLogItemFilterPopover
@@ -100,10 +97,22 @@ function saveExcludedIds(userId: string, ids: Set<string>): void {
   }
 }
 
-function truncateChartLabel(label: string, maxLen = 18): string {
-  const cleaned = (label || '').trim();
-  if (cleaned.length <= maxLen) return cleaned;
-  return `${cleaned.slice(0, maxLen - 1)}…`;
+function formatCardUpdatedAgoAr(iso?: string | null): string {
+  if (!iso) return '—';
+  const ts = new Date(iso).getTime();
+  if (Number.isNaN(ts)) return formatShortArabicDate(iso);
+  const diffMs = Date.now() - ts;
+  if (diffMs < 0) return 'الآن';
+  const diffMinutes = Math.floor(diffMs / 60000);
+  if (diffMinutes < 2) return 'الآن';
+  if (diffMinutes < 60) return `منذ ${diffMinutes} دقيقة`;
+  const diffHours = Math.floor(diffMinutes / 60);
+  if (diffHours === 1) return 'منذ ساعة';
+  if (diffHours === 2) return 'منذ ساعتين';
+  if (diffHours <= 10) return `منذ ${diffHours} ساعات`;
+  if (diffHours < 24) return `منذ ${diffHours} ساعة`;
+  const diffDays = Math.floor(diffHours / 24);
+  return formatRelativeDaysAr(diffDays);
 }
 
 export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
@@ -112,7 +121,6 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
   onOpenProjectExcelLog,
   onOpenUploadCenter
 }) => {
-  const isCompactChart = useIsCompactChart(640);
   const accessibleProjects = useMemo(
     () =>
       getAccessibleProjects(currentUser, projects).sort((a, b) => {
@@ -418,23 +426,29 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
     }
   };
 
-  // Chart data for projects with analyzed logs
+  // Per-project donut cards data for projects with analyzed logs
   const chartData = useMemo(
     () =>
       includedProjectRows
         .filter((row) => row.hasSummary && row.totalRows > 0)
         .slice(0, 12)
-        .map((row) => ({
-          projectId: row.project.id,
-          name: truncateChartLabel(row.project.name, 20),
-          fullName: row.project.name,
-          approved: row.approvedCount,
-          pending: row.pendingCount,
-          rejected: row.rejectedCount,
-          hold: row.holdCount,
-          total: row.totalRows,
-          approvalRate: row.approvalRate
-        })),
+        .map((row) => {
+          const preciseRate = Number(
+            ((row.approvedCount / Math.max(1, row.totalRows)) * 100).toFixed(1)
+          );
+          return {
+            projectId: row.project.id,
+            fullName: row.project.name,
+            updatedAtIso: row.updatedAtIso,
+            approved: row.approvedCount,
+            pending: row.pendingCount,
+            rejected: row.rejectedCount,
+            hold: row.holdCount,
+            total: row.totalRows,
+            approvalRate: row.approvalRate,
+            approvalRatePrecise: preciseRate
+          };
+        }),
     [includedProjectRows]
   );
 
@@ -1129,135 +1143,164 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
             </section>
           )}
 
-          {/* Stacked Bar Chart Comparing Projects */}
+          {/* Per-Project Donut Summary Cards Grid */}
           {chartData.length > 0 && (
-            <section className="bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#262626] shadow-sm dark:shadow-none rounded-2xl p-4 sm:p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-                <div>
-                  <h2 className="text-sm sm:text-base font-extrabold text-[#0F172A] dark:text-[#F4F4F5]">
-                    مقارنة الموقف التنفيذي للوجات بين المشاريع
-                  </h2>
-                  <p className="text-xs text-[#64748B] dark:text-[#A1A1AA] mt-0.5">
-                    توزيع البنود (معتمد، قيد المراجعة، مرفوض، معلّق) لأعلى المشاريع نشاطاً — اضغط على أي مشروع من الجدول لفتح شيت اللوج مباشرة.
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold text-[#475569] dark:text-[#A1A1AA]">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-xs bg-[#10B981] dark:bg-[#34D399]" />
-                    معتمد (A+B)
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-xs bg-[#F59E0B] dark:bg-[#F59E0B]" />
-                    مراجعة (W)
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-xs bg-[#EF4444] dark:bg-[#F87171]" />
-                    مرفوض (C+D)
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-xs bg-[#F97316] dark:bg-[#FB923C]" />
-                    معلّق (H)
-                  </span>
-                </div>
-              </div>
+            <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+              {chartData.map((item) => {
+                const knownSum = item.approved + item.pending + item.rejected + item.hold;
+                const otherCount = Math.max(0, item.total - knownSum);
+                const slices = [
+                  { name: 'معتمد (A+B)', value: item.approved, color: '#10C982' },
+                  { name: 'مراجعة (W)', value: item.pending, color: '#F5B301' },
+                  { name: 'مرفوض (C+D)', value: item.rejected, color: '#F44664' },
+                  { name: 'معلّق (H)', value: item.hold, color: '#A855F7' },
+                  ...(otherCount > 0
+                    ? [{ name: 'أخرى', value: otherCount, color: '#64748B' }]
+                    : [])
+                ].filter((s) => s.value > 0);
 
-              <div className="w-full h-64 sm:h-80" dir="ltr">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart
-                    data={chartData}
-                    margin={{ top: 8, right: 12, left: 0, bottom: 8 }}
-                    barSize={chartData.length > 6 ? 26 : 38}
+                const canOpen = canOpenRowAction(item.projectId);
+                const rateBadgeTone =
+                  item.approvalRatePrecise >= 75
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-[#10D189] dark:border-emerald-500/35'
+                    : item.approvalRatePrecise >= 45
+                      ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/35'
+                      : 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/10 dark:text-rose-400 dark:border-rose-500/35';
+
+                const legendStats = [
+                  { label: 'معتمد', value: item.approved, color: '#10C982' },
+                  { label: 'مراجعة', value: item.pending, color: '#F5B301' },
+                  { label: 'مرفوض', value: item.rejected, color: '#F44664' },
+                  { label: 'معلّق', value: item.hold, color: '#A855F7' }
+                ];
+
+                return (
+                  <article
+                    key={`donut-card-${item.projectId}`}
+                    onClick={canOpen ? () => handleOpenRowAction(item.projectId) : undefined}
+                    className={`bg-white dark:bg-[#11151B] border border-[#D8E1EE] dark:border-[#232A33] shadow-xs dark:shadow-none rounded-2xl p-5 flex flex-col justify-between transition-all ${
+                      canOpen
+                        ? 'cursor-pointer hover:border-blue-300 dark:hover:border-[#343E4C] hover:shadow-sm dark:hover:shadow-none'
+                        : ''
+                    }`}
                   >
-                    <CartesianGrid
-                      strokeDasharray="3 3"
-                      vertical={false}
-                      stroke="var(--chart-grid)"
-                    />
-                    <XAxis
-                      dataKey="name"
-                      tick={
-                        <ChartAxisTick
-                          angled={isCompactChart ? chartData.length >= 3 : chartData.length >= 5}
-                          isCompact={isCompactChart}
-                        />
-                      }
-                      axisLine={{ stroke: 'var(--chart-grid)' }}
-                      tickLine={false}
-                      interval={0}
-                      height={
-                        (isCompactChart ? chartData.length >= 3 : chartData.length >= 5)
-                          ? isCompactChart
-                            ? 64
-                            : 68
-                          : 32
-                      }
-                    />
-                    <YAxis
-                      tick={{
-                        fontSize: isCompactChart ? 10 : 11,
-                        fill: 'var(--chart-tick)',
-                        fontFamily: "'Inter', sans-serif"
-                      }}
-                      axisLine={false}
-                      tickLine={false}
-                      width={isCompactChart ? 40 : 46}
-                    />
-                    <Tooltip
-                      cursor={{ fill: 'var(--chart-cursor)' }}
-                      content={({ active, payload }) => {
-                        if (!active || !payload || payload.length === 0) return null;
-                        const row = payload[0].payload as (typeof chartData)[number];
-                        return (
-                          <div
-                            dir="rtl"
-                            className="bg-white dark:bg-[#1A1A1A] border border-[#FED7AA] dark:border-[#333333] rounded-xl shadow-lg dark:shadow-none p-3 text-xs space-y-1.5 min-w-[200px] text-[#0F172A] dark:text-[#F4F4F5]"
+                    {/* Top Row: Project Name + Last Updated + Approval Rate Badge */}
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <h3
+                          className="text-[15px] font-extrabold text-[#0F172A] dark:text-[#F4F4F5] truncate leading-snug"
+                          title={item.fullName}
+                        >
+                          {item.fullName}
+                        </h3>
+                        <p className="text-xs font-medium text-[#64748B] dark:text-[#8E99A8] mt-1">
+                          تحديث: {formatCardUpdatedAgoAr(item.updatedAtIso)}
+                        </p>
+                      </div>
+
+                      <span
+                        className={`px-3 py-1 rounded-full border text-xs font-extrabold whitespace-nowrap shrink-0 tabular-nums ${rateBadgeTone}`}
+                      >
+                        اعتماد <span dir="ltr" className="font-mono">{item.approvalRatePrecise}%</span>
+                      </span>
+                    </div>
+
+                    {/* Center Donut Chart */}
+                    <div className="relative w-full h-[196px] my-3" dir="ltr">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <PieChart>
+                          <Pie
+                            data={slices}
+                            dataKey="value"
+                            nameKey="name"
+                            cx="50%"
+                            cy="50%"
+                            innerRadius={62}
+                            outerRadius={86}
+                            startAngle={90}
+                            endAngle={-270}
+                            paddingAngle={slices.length > 1 ? 2.5 : 0}
+                            stroke="none"
+                            isAnimationActive={false}
                           >
-                            <div className="font-extrabold text-[#0F172A] dark:text-[#F4F4F5] border-b border-[#F1F5F9] dark:border-[#262626] pb-1.5">
-                              {row.fullName}
-                            </div>
-                            <div className="flex justify-between gap-4">
-                              <span className="text-[#64748B] dark:text-[#A1A1AA]">الإجمالي:</span>
-                              <span className="font-mono font-bold tabular-nums text-[#0F172A] dark:text-[#F4F4F5]">
-                                {row.total.toLocaleString('en-US')} ({row.approvalRate}%)
-                              </span>
-                            </div>
-                            <div className="flex justify-between gap-4 text-[#059669] dark:text-[#34D399]">
-                              <span>معتمد (A+B):</span>
-                              <span className="font-mono font-bold tabular-nums">
-                                {row.approved.toLocaleString('en-US')}
-                              </span>
-                            </div>
-                            <div className="flex justify-between gap-4 text-[#D97706] dark:text-[#FBBF24]">
-                              <span>قيد المراجعة (W):</span>
-                              <span className="font-mono font-bold tabular-nums">
-                                {row.pending.toLocaleString('en-US')}
-                              </span>
-                            </div>
-                            <div className="flex justify-between gap-4 text-[#DC2626] dark:text-[#F87171]">
-                              <span>مرفوض (C+D):</span>
-                              <span className="font-mono font-bold tabular-nums">
-                                {row.rejected.toLocaleString('en-US')}
-                              </span>
-                            </div>
-                            {row.hold > 0 && (
-                              <div className="flex justify-between gap-4 text-[#EA580C] dark:text-[#FB923C]">
-                                <span>معلّق (H):</span>
-                                <span className="font-mono font-bold tabular-nums">
-                                  {row.hold.toLocaleString('en-US')}
-                                </span>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      }}
-                    />
-                    <Bar dataKey="approved" stackId="a" fill="var(--chart-completed)" radius={[0, 0, 0, 0]} />
-                    <Bar dataKey="pending" stackId="a" fill="var(--chart-in-progress)" radius={[0, 0, 0, 0]} />
-                    <Bar dataKey="rejected" stackId="a" fill="var(--chart-overdue)" radius={[0, 0, 0, 0]} />
-                    <Bar dataKey="hold" stackId="a" fill="#FB923C" radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
+                            {slices.map((slice) => (
+                              <Cell key={slice.name} fill={slice.color} />
+                            ))}
+                          </Pie>
+                          <Tooltip
+                            content={({ active, payload }) => {
+                              if (!active || !payload || payload.length === 0) return null;
+                              const entry = payload[0].payload as {
+                                name: string;
+                                value: number;
+                                color: string;
+                              };
+                              const pct = Number(
+                                ((entry.value / Math.max(1, item.total)) * 100).toFixed(1)
+                              );
+                              return (
+                                <div
+                                  dir="rtl"
+                                  className="bg-white dark:bg-[#1A2029] border border-[#D8E1EE] dark:border-[#2F3946] rounded-xl shadow-lg px-3 py-2 text-xs text-[#0F172A] dark:text-[#F4F4F5] flex items-center gap-2"
+                                >
+                                  <span
+                                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                                    style={{ backgroundColor: entry.color }}
+                                  />
+                                  <span className="font-bold">{entry.name}:</span>
+                                  <span dir="ltr" className="font-mono font-extrabold tabular-nums">
+                                    {entry.value.toLocaleString('en-US')} ({pct}%)
+                                  </span>
+                                </div>
+                              );
+                            }}
+                          />
+                        </PieChart>
+                      </ResponsiveContainer>
+
+                      {/* Centered Total Overlay */}
+                      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+                        <span className="text-xs font-semibold text-[#64748B] dark:text-[#8E99A8]">
+                          الإجمالي
+                        </span>
+                        <span
+                          dir="ltr"
+                          className="text-2xl font-extrabold font-mono tabular-nums text-[#0F172A] dark:text-white tracking-tight mt-0.5"
+                        >
+                          {item.total.toLocaleString('en-US')}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Hairline Divider */}
+                    <div className="border-t border-[#E2E8F0] dark:border-[#232A33] mb-3.5" />
+
+                    {/* 2x2 Status Breakdown Grid */}
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {legendStats.map((stat) => (
+                        <div
+                          key={stat.label}
+                          className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#F8FAFC] dark:bg-[#161B22] border border-[#E2E8F0] dark:border-[#242B35]"
+                        >
+                          <span className="inline-flex items-center gap-2 text-xs font-semibold text-[#475569] dark:text-[#CBD5E1] whitespace-nowrap">
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: stat.color }}
+                            />
+                            <span>{stat.label}</span>
+                          </span>
+                          <span
+                            dir="ltr"
+                            className="font-mono tabular-nums text-xs sm:text-[13px] font-extrabold text-[#0F172A] dark:text-white"
+                          >
+                            {stat.value.toLocaleString('en-US')}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </article>
+                );
+              })}
             </section>
           )}
 

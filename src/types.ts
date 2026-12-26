@@ -21,6 +21,7 @@ export type AppTabId =
   | 'personal-notes'
   | 'my-expenses'
   | 'export-center'
+  | 'education'
   | 'projects'
   | 'users';
 

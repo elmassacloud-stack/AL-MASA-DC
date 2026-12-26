@@ -25,7 +25,8 @@ import {
   FolderArchive,
   Wallet,
   BarChart3,
-  UploadCloud
+  UploadCloud,
+  GraduationCap
 } from 'lucide-react';
 import { Project, UserProfile, UserRole } from '../../types';
 import { canAccessTab, isArchivePilotProject } from '../../utils/accessControl';
@@ -603,6 +604,13 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                 label: 'مركز التصدير',
                 icon: Download
               })}
+
+            {canAccessTab(currentUser, 'education') &&
+              renderMainNavButton({
+                id: 'education',
+                label: 'تعليمي',
+                icon: GraduationCap
+              })}
           </>
         )}
 
@@ -840,6 +848,13 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                 id: 'my-expenses',
                 label: 'مصاريفي',
                 icon: Wallet
+              })}
+
+            {canAccessTab(currentUser, 'education') &&
+              renderMainNavButton({
+                id: 'education',
+                label: 'تعليمي',
+                icon: GraduationCap
               })}
           </>
         )}
