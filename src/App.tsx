@@ -20,6 +20,7 @@ import {
   SITE_PROJECT_SUB_TABS,
   ProjectScopedTabId
 } from './components/layout/AppSidebar';
+import { MobileGlassDock } from './components/layout/MobileGlassDock';
 import { LoginScreen } from './components/common/LoginScreen';
 import { NotificationsDrawer } from './components/common/NotificationsDrawer';
 import { SettingsModal } from './components/common/SettingsModal';
@@ -890,7 +891,7 @@ export default function App() {
         )}
 
         {/* Main Content Area */}
-        <main className="flex-1 w-full px-2 py-2.5 sm:px-5 sm:py-5 lg:px-6 lg:py-6 transition-all pb-10 sm:pb-12 dc-main-fluid">
+        <main className="flex-1 w-full px-2 py-2.5 sm:px-5 sm:py-5 lg:px-6 lg:py-6 transition-all pb-24 sm:pb-24 lg:pb-12 dc-main-fluid">
           <Suspense
             fallback={
               <div className="flex flex-col items-center justify-center py-20 gap-3 text-slate-600 dark:text-slate-300">
@@ -1420,12 +1421,33 @@ export default function App() {
         onClose={() => setIsShareOpen(false)}
       />
 
+      {/* Mobile Floating Liquid Glass Bottom Navigation Dock */}
+      <MobileGlassDock
+        currentUser={currentUser}
+        activeTab={activeTab}
+        isHidden={
+          isMobileSidebarOpen || isNotificationsOpen || isSettingsOpen || isShareOpen
+        }
+        unreadNotificationsCount={notifications.filter((n) => !n.isRead).length}
+        hasUrgentNotification={notifications.some(
+          (n) => !n.isRead && (n.priority === 'urgent' || n.type === 'urgent_issue')
+        )}
+        pendingDeliverablesCount={pendingDeliverablesCount}
+        urgentIssuesCount={urgentIssuesCount}
+        openTasksCount={userOpenTasksCount}
+        personalNotesPendingCount={personalNotesPendingCount}
+        onSelectTab={handleNavigateGlobalTab}
+        onOpenSearch={() => window.dispatchEvent(new CustomEvent('tiemas:open-global-search'))}
+        onOpenNotifications={() => setIsNotificationsOpen(true)}
+        onOpenMenu={() => setIsMobileSidebarOpen(true)}
+      />
+
       {/* Live Real-Time Notification Floating Toast */}
       {liveToast && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-20 md:bottom-6 left-4 right-4 sm:right-auto sm:w-96 z-50 bg-white dark:bg-[#121212] border border-blue-200 dark:border-[#262626] rounded-2xl shadow-2xl dark:shadow-none p-3.5 flex items-start gap-3 animate-in slide-in-from-bottom-4 duration-200"
+          className="fixed bottom-24 lg:bottom-6 left-4 right-4 sm:right-auto sm:w-96 z-50 bg-white dark:bg-[#121212] border border-blue-200 dark:border-[#262626] rounded-2xl shadow-2xl dark:shadow-none p-3.5 flex items-start gap-3 animate-in slide-in-from-bottom-4 duration-200"
         >
           <div
             className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${

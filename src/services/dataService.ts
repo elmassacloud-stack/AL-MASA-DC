@@ -3355,7 +3355,7 @@ class DataService {
     try {
       await updateDoc(reportRef, updatePayload);
     } catch (error) {
-      const errCode = (error as { code?: string })?.code || '';
+      const errCode = getFirestoreErrorCode(error);
       const errMsg = error instanceof Error ? error.message : String(error);
       if (errCode === 'not-found' || errMsg.includes('No document to update')) {
         const currentUser = this.getCurrentUser();
@@ -3417,29 +3417,77 @@ class DataService {
           await Promise.allSettled(uploadedR2Keys.map((key) => deleteR2Object(key)));
         }
         if (errCode === 'permission-denied' && auth.currentUser?.uid) {
+          let diagnosticMessage: string | null = null;
           try {
-            const liveUserSnap = await getDoc(doc(db, 'users', auth.currentUser.uid));
-            if (liveUserSnap.exists()) {
-              const liveUser = liveUserSnap.data() as Partial<UserProfile>;
+            const uid = auth.currentUser.uid;
+            const [liveUserSnap, liveReportSnap] = await Promise.all([
+              getDoc(doc(db, 'users', uid)),
+              getDoc(reportRef).catch(() => null)
+            ]);
+            if (!liveUserSnap.exists()) {
+              diagnosticMessage =
+                'تعذر التحقق من ملف صلاحيات حسابك في قاعدة البيانات. يرجى التواصل مع مدير النظام لإعادة ربط الحساب.';
+            } else {
+              const liveUser = normalizeUserProfile(
+                liveUserSnap.data() as Partial<UserProfile>,
+                uid,
+                auth.currentUser.email || undefined
+              );
+              this.upsertLocalUser(liveUser);
+              if (this.getCurrentUser()?.id === uid) {
+                this.setCurrentUser(liveUser);
+                this.notify();
+              }
+
               if (liveUser.status === 'disabled') {
-                throw new Error('حسابك معطّل حالياً. يرجى التواصل مع مدير النظام.');
-              }
-              if (liveUser.accessMode === 'view') {
-                throw new Error('حسابك مضبوط على وضع «عرض فقط» ولا يسمح بحفظ التعديلات.');
-              }
-              if (liveUser.role !== 'admin' && liveUser.canEditDailyReports === false) {
-                throw new Error('صلاحية تعديل التقارير اليومية غير مفعّلة لحسابك حالياً. يمكن للمدير تفعيلها من «إدارة المستخدمين».');
+                diagnosticMessage = 'حسابك معطّل حالياً. يرجى التواصل مع مدير النظام.';
+              } else if (liveUser.accessMode === 'view') {
+                diagnosticMessage =
+                  'حسابك مضبوط على وضع «عرض فقط» (VIEW) ولا يسمح بحفظ التعديلات. اطلب من المدير تحويله إلى «معدل» (EDIT).';
+              } else if (liveUser.role !== 'admin' && liveUser.canEditDailyReports === false) {
+                diagnosticMessage =
+                  'صلاحية تعديل التقارير اليومية غير مفعّلة لحسابك حالياً. يمكن للمدير تفعيلها من «إدارة المستخدمين».';
+              } else if (liveReportSnap && !liveReportSnap.exists()) {
+                diagnosticMessage =
+                  'لم يتم العثور على هذا التقرير في قاعدة البيانات (ربما تم حذفه أو تعديل معرفه). يرجى تحديث الصفحة.';
+              } else if (liveUser.role !== 'admin') {
+                const liveReport = liveReportSnap?.exists()
+                  ? (liveReportSnap.data() as Partial<DailyReport>)
+                  : existing;
+                const userEmail = normalizeEmail(liveUser.email || auth.currentUser.email);
+                const isLiveOwner =
+                  liveReport.senderId === uid ||
+                  (!!userEmail &&
+                    (normalizeEmail(liveReport.senderEmail) === userEmail ||
+                      normalizeEmail(liveReport.originalSenderEmail) === userEmail));
+                const assigned = Array.isArray(liveUser.assignedProjects)
+                  ? liveUser.assignedProjects
+                  : [];
+                const hasExistingProj =
+                  liveUser.allProjects === true ||
+                  (!!liveReport.projectId && assigned.includes(liveReport.projectId));
+                const hasNextProj =
+                  liveUser.allProjects === true || assigned.includes(nextProjectId);
+
+                if (!isLiveOwner && (!hasExistingProj || !hasNextProj)) {
+                  diagnosticMessage =
+                    'حسابك غير مخصص لهذا المشروع حالياً ولا يملك صلاحية تعديل هذا التقرير. يرجى مراجعة المشاريع المخصصة للحساب في «إدارة المستخدمين».';
+                } else if (
+                  isLiveOwner &&
+                  liveReport.projectId &&
+                  nextProjectId !== liveReport.projectId &&
+                  (!hasExistingProj || !hasNextProj)
+                ) {
+                  diagnosticMessage =
+                    'لا تملك صلاحية نقل التقرير إلى مشروع آخر غير مخصص لحسابك.';
+                }
               }
             }
-          } catch (diagnosticError) {
-            if (
-              diagnosticError instanceof Error &&
-              (diagnosticError.message.includes('معطّل') ||
-                diagnosticError.message.includes('عرض فقط') ||
-                diagnosticError.message.includes('تعديل التقارير اليومية'))
-            ) {
-              throw diagnosticError;
-            }
+          } catch {
+            // Fall through to generic Firestore error handler
+          }
+          if (diagnosticMessage) {
+            throw new Error(diagnosticMessage);
           }
         }
         handleFirestoreError(error, OperationType.UPDATE, `reports/${reportId}`);

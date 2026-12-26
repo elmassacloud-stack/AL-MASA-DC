@@ -116,6 +116,12 @@ service cloud.firestore {
             ('senderEmail' in reportData && reportData.senderEmail is string && reportData.senderEmail.lower() == u.email.lower()) ||
             ('originalSenderEmail' in reportData && reportData.originalSenderEmail is string && reportData.originalSenderEmail.lower() == u.email.lower())
           )
+        )
+        || (
+          ('email' in request.auth.token) && request.auth.token.email is string && request.auth.token.email.size() > 0 && (
+            ('senderEmail' in reportData && reportData.senderEmail is string && reportData.senderEmail.lower() == request.auth.token.email.lower()) ||
+            ('originalSenderEmail' in reportData && reportData.originalSenderEmail is string && reportData.originalSenderEmail.lower() == request.auth.token.email.lower())
+          )
         );
     }
 
@@ -755,38 +761,31 @@ service cloud.firestore {
     }
 
     function isAllowedUploadMimeType(mime) {
-      return mime is string && mime.lower() in [
-        'application/pdf',
-        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        'application/vnd.openxmlformats-officedocument.spreadsheetml.template',
-        'application/vnd.ms-excel',
-        'application/vnd.ms-excel.sheet.macroenabled.12',
-        'text/csv',
-        'text/tab-separated-values',
-        'text/plain',
-        'application/csv',
-        'image/jpeg',
-        'image/jpg',
-        'image/png',
-        'image/webp',
-        'image/gif',
-        'image/heic',
-        'image/heif',
-        'application/msword',
-        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-        'application/acad',
-        'application/x-acad',
-        'application/autocad_dwg',
-        'image/vnd.dwg',
-        'image/x-dwg',
-        'application/dxf',
-        'image/vnd.dxf',
-        'application/zip',
-        'application/x-zip-compressed',
-        'application/vnd.rar',
-        'application/x-rar-compressed',
-        'application/octet-stream'
-      ];
+      return mime is string && (
+        mime.lower().matches('^image/[a-z0-9.+\\-]+$') ||
+        mime.lower() in [
+          'application/pdf',
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.template',
+          'application/vnd.ms-excel',
+          'application/vnd.ms-excel.sheet.macroenabled.12',
+          'text/csv',
+          'text/tab-separated-values',
+          'text/plain',
+          'application/csv',
+          'application/msword',
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          'application/acad',
+          'application/x-acad',
+          'application/autocad_dwg',
+          'application/dxf',
+          'application/zip',
+          'application/x-zip-compressed',
+          'application/vnd.rar',
+          'application/x-rar-compressed',
+          'application/octet-stream'
+        ]
+      );
     }
 
     function isValidNotificationPreferences(prefs) {
@@ -921,7 +920,12 @@ service cloud.firestore {
         && inc.receivedWorks is list && inc.receivedWorks.size() <= 200
         && (inc.receivedWorks.size() == 0 || inc.receivedWorks[0] is map)
         && (!('notes' in inc) || inc.notes == null || (inc.notes is string && inc.notes.size() <= 4000))
-        && (!('attachments' in inc) || inc.attachments == null || isValidReportAttachmentList(inc.attachments))
+        && (
+          !('attachments' in inc) ||
+          inc.attachments == null ||
+          (('attachments' in ext) && inc.attachments == ext.attachments && inc.attachments is list && inc.attachments.size() <= 5) ||
+          isValidReportAttachmentList(inc.attachments)
+        )
         && (inc.status == 'submitted' || inc.status == 'reviewed' || inc.status == 'needs_revision')
         && (!('adminFeedback' in inc) || inc.adminFeedback == null || (inc.adminFeedback is string && inc.adminFeedback.size() <= 2000))
         && (!('createdAt' in inc) || inc.createdAt == null || inc.createdAt is timestamp || (inc.createdAt is string && inc.createdAt.size() <= 64))

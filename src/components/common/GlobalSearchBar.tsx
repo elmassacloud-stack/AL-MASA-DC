@@ -1172,7 +1172,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
     }
   };
 
-  // Global Ctrl+K / Cmd+K shortcut
+  // Global Ctrl+K / Cmd+K shortcut + mobile dock trigger event
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -1185,8 +1185,20 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
         }
       }
     };
+    const handleOpenSearchEvent = () => {
+      if (window.innerWidth < 768) {
+        setIsMobileModalOpen(true);
+      } else {
+        desktopInputRef.current?.focus();
+        setIsDesktopOpen(true);
+      }
+    };
     window.addEventListener('keydown', handleGlobalKeyDown);
-    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+    window.addEventListener('tiemas:open-global-search', handleOpenSearchEvent);
+    return () => {
+      window.removeEventListener('keydown', handleGlobalKeyDown);
+      window.removeEventListener('tiemas:open-global-search', handleOpenSearchEvent);
+    };
   }, []);
 
   // Click outside desktop dropdown
