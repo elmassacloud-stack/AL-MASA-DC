@@ -50,12 +50,29 @@ interface StatusCodeReference {
   accentClass: string;
 }
 
+type DocCategoryId =
+  | 'contractual'
+  | 'qaqc-planning'
+  | 'technical-submittals'
+  | 'site-inspections'
+  | 'correspondence'
+  | 'closeout';
+
 interface DocTypeReference {
+  id: string;
   code: string;
   nameAr: string;
   nameEn: string;
   usage: string;
-  exampleCode: string;
+}
+
+interface DocTypeCategory {
+  id: DocCategoryId;
+  order: string;
+  shortLabel: string;
+  titleAr: string;
+  titleEn: string;
+  items: DocTypeReference[];
 }
 
 interface QuizQuestion {
@@ -261,64 +278,365 @@ const STATUS_CODES: StatusCodeReference[] = [
   }
 ];
 
-const DOC_TYPES: DocTypeReference[] = [
+const DOC_CATEGORIES: DocTypeCategory[] = [
   {
-    code: 'IR / WIR',
-    nameAr: 'طلب فحص واستلام أعمال',
-    nameEn: 'Inspection / Work Inspection Request',
-    usage: 'يُقدم قبل أو أثناء تنفيذ بند بالموقع لاستلامه فنياً من مهندس الاستشاري (مثل صب خرسانة أو تأسيس كهرباء).',
-    exampleCode: 'MAS-IR-STR-0124'
+    id: 'contractual',
+    order: '01',
+    shortLabel: 'ما قبل التنفيذ والتعاقد',
+    titleAr: 'أولاً: مستندات ما قبل التنفيذ والتعاقد',
+    titleEn: 'Contractual & Baseline',
+    items: [
+      {
+        id: 'contract-agreement',
+        code: 'Contract',
+        nameAr: 'العقد',
+        nameEn: 'Contract Agreement',
+        usage: 'الوثيقة القانونية الملزمة بين المالك والمقاول.'
+      },
+      {
+        id: 'loa-loi',
+        code: 'LOA / LOI',
+        nameAr: 'خطاب الترسية أو النوايا',
+        nameEn: 'Letter of Award / Intent',
+        usage: 'الخطاب الرسمي بقبول العرض المالي والفني والبدء في إجراءات التعاقد.'
+      },
+      {
+        id: 'ntp',
+        code: 'NTP',
+        nameAr: 'أمر الإسناد / محضر استلام الموقع',
+        nameEn: 'Notice to Proceed',
+        usage: 'يحدد رسمياً تاريخ بداية مدة المشروع.'
+      },
+      {
+        id: 'boq',
+        code: 'BOQ',
+        nameAr: 'جدول الكميات والأسعار',
+        nameEn: 'Bill of Quantities',
+        usage: 'تفصيل كل بنود الأعمال وكمياتها وأسعارها.'
+      },
+      {
+        id: 'ifc-drawings',
+        code: 'IFC Drawings',
+        nameAr: 'لوحات التنفيذ المعتمدة',
+        nameEn: 'Issued for Construction',
+        usage: 'اللوحات التصميمية النهائية الموقّعة والمختومة للبدء في التنفيذ.'
+      },
+      {
+        id: 'project-specs',
+        code: 'Specs',
+        nameAr: 'المواصفات الفنية للمشروع',
+        nameEn: 'Project Specifications',
+        usage: 'اشتراطات الخامات والاختبارات وطرق التنفيذ القياسية.'
+      },
+      {
+        id: 'baseline-schedule',
+        code: 'Baseline',
+        nameAr: 'البرنامج الزمني المعتمد',
+        nameEn: 'Baseline Schedule',
+        usage: 'خطة العمل الزمنية (غالباً على Primavera P6) لقياس تقدم المشروع والتأخيرات.'
+      },
+      {
+        id: 'org-chart',
+        code: 'Org Chart',
+        nameAr: 'الهيكل التنظيمي للمشروع',
+        nameEn: 'Project Organization Chart',
+        usage: 'يحدد أسماء ومسؤوليات فريق العمل وصلاحيات التوقيع والاعتماد.'
+      },
+      {
+        id: 'pq',
+        code: 'PQ',
+        nameAr: 'التأهيل المسبق',
+        nameEn: 'Pre-Qualification',
+        usage: 'ملف تأهيل المقاولين الباطن أو الموردين لاعتمادهم من المالك/الاستشاري قبل التعاقد معهم.'
+      }
+    ]
   },
   {
-    code: 'MIR',
-    nameAr: 'طلب فحص خامات ومواد',
-    nameEn: 'Material Inspection Request',
-    usage: 'لفحص المواد المورّدة إلى الموقع والتأكد من مطابقتها للاعتماد المسبق (MAT) قبل التركيب.',
-    exampleCode: 'MAS-MIR-ELEC-0042'
+    id: 'qaqc-planning',
+    order: '02',
+    shortLabel: 'الجودة والتخطيط',
+    titleAr: 'ثانياً: مستندات الجودة والتخطيط',
+    titleEn: 'QA/QC & Planning',
+    items: [
+      {
+        id: 'pqp',
+        code: 'PQP',
+        nameAr: 'خطة جودة المشروع',
+        nameEn: 'Project Quality Plan',
+        usage: 'السياسة والإجراءات التي ستُطبق لضمان الجودة طوال فترة المشروع.'
+      },
+      {
+        id: 'hse-plan',
+        code: 'HSE Plan',
+        nameAr: 'خطة السلامة والصحة المهنية',
+        nameEn: 'Health, Safety & Environment Plan',
+        usage: 'إجراءات الأمن والسلامة وإدارة المخاطر بالموقع.'
+      },
+      {
+        id: 'itp',
+        code: 'ITP',
+        nameAr: 'خطة الفحص والاختبار',
+        nameEn: 'Inspection and Test Plan',
+        usage: 'تحدد نقاط التفتيش (Hold Points / Witness Points) لكل بند والاختبارات المطلوبة.'
+      },
+      {
+        id: 'ms-mos',
+        code: 'MS / MOS',
+        nameAr: 'طريقة التنفيذ',
+        nameEn: 'Method Statement',
+        usage: 'شرح تفصيلي لكيفية تنفيذ بند معين خطوة بخطوة مع احتياطات السلامة.'
+      },
+      {
+        id: 'ir-wir',
+        code: 'IR / WIR',
+        nameAr: 'طلب فحص أعمال',
+        nameEn: 'Inspection Request / Work Inspection Request',
+        usage: 'لتقديم الأعمال المنفذة بالموقع للاستشاري وفريق الجودة لفحصها واعتمادها قبل الانتقال للمرحلة التالية.'
+      },
+      {
+        id: 'ts-test-report',
+        code: 'TS',
+        nameAr: 'تقرير اختبار',
+        nameEn: 'Test Report',
+        usage: 'يوثّق نتائج الاختبارات الميدانية أو المعملية للخامات والأعمال المنفذة (مثل اختبارات تكسير الخرسانة، اختبار ضغط المواسير، أو اختبارات الكابلات والتربة) لإثبات مطابقتها للمواصفات.'
+      },
+      {
+        id: 'ppr-wpr-mpr',
+        code: 'PPR / WPR / MPR',
+        nameAr: 'تقارير الإنجاز',
+        nameEn: 'Daily / Weekly / Monthly Progress Reports',
+        usage: 'التقارير الدورية الرسمية لمتابعة نسب التنفيذ، العمالة، المعدات، والمعوقات.'
+      }
+    ]
   },
   {
-    code: 'SD',
-    nameAr: 'رسومات تنفيذية (شوب درونج)',
-    nameEn: 'Shop Drawings',
-    usage: 'الرسومات التفصيلية المعدّة من المكتب الفني للتنفيذ بالموقع بعد اعتمادها من الاستشاري.',
-    exampleCode: 'MAS-SD-ARC-0088'
+    id: 'technical-submittals',
+    order: '03',
+    shortLabel: 'التقديمات الفنية',
+    titleAr: 'ثالثاً: التقديمات الفنية واللوحات',
+    titleEn: 'Technical Submittals',
+    items: [
+      {
+        id: 'mat-mar',
+        code: 'MAT / MAR',
+        nameAr: 'طلب اعتماد خامات',
+        nameEn: 'Material Approval Request',
+        usage: 'لتقديم عينات وكتالوجات وشهادات اختبار أي مادة قبل شرائها وتوريدها للموقع.'
+      },
+      {
+        id: 'sd',
+        code: 'SD',
+        nameAr: 'اللوحات التنفيذية',
+        nameEn: 'Shop Drawings',
+        usage: 'لوحات التفصيل التي يُعدها المقاول بناءً على لوحات الـ IFC لاعتمادها قبل التنفيذ.'
+      },
+      {
+        id: 'cal',
+        code: 'CAL',
+        nameAr: 'الحسابات التصميمية',
+        nameEn: 'Design Calculations',
+        usage: 'مذكرات حسابية تُقدم لدعم اعتماد خامة أو لوحة تنفيذية.'
+      },
+      {
+        id: 'cs',
+        code: 'CS',
+        nameAr: 'بيان المطابقة',
+        nameEn: 'Compliance Statement',
+        usage: 'مقارنة بين مواصفات المشروع ومواصفات الخامة المقدمة لإثبات مطابقتها.'
+      },
+      {
+        id: 'rfi',
+        code: 'RFI',
+        nameAr: 'طلب استفسار فني',
+        nameEn: 'Request for Information',
+        usage: 'يُرسل للاستشاري عند وجود غموض أو تعارض في اللوحات أو المواصفات.'
+      },
+      {
+        id: 'ts-technical',
+        code: 'TS',
+        nameAr: 'تقديم فني عام',
+        nameEn: 'Technical Submittal',
+        usage: 'يُستخدم للأنظمة المتكاملة أو المعدات أو المخططات الهندسية الخاصة.'
+      }
+    ]
   },
   {
-    code: 'MS / MOS',
-    nameAr: 'طريقة تنفيذ الأعمال',
-    nameEn: 'Method Statement',
-    usage: 'مستند فني يشرح خطوات تنفيذ بند محدد ومعايير الجودة والسلامة المهنية المتبعة.',
-    exampleCode: 'MAS-MOS-STR-0015'
+    id: 'site-inspections',
+    order: '04',
+    shortLabel: 'الفحص الميداني',
+    titleAr: 'رابعاً: طلبات الفحص والتفتيش الميداني',
+    titleEn: 'Site Inspections',
+    items: [
+      {
+        id: 'mir',
+        code: 'MIR',
+        nameAr: 'طلب فحص خامات',
+        nameEn: 'Material Inspection Request',
+        usage: 'يُرفع فور وصول الخامات المعتمدة إلى الموقع لفحصها ظاهرياً والتأكد من مطابقتها للـ MAR.'
+      },
+      {
+        id: 'si-sit',
+        code: 'SI / SIT',
+        nameAr: 'تقرير فحص أو اختبار',
+        nameEn: 'Site Inspection / Test Report',
+        usage: 'نتائج الاختبارات الميدانية أو المعملية (مثل تكسير مكعبات الخرسانة أو اختبار ضغط المواسير).'
+      },
+      {
+        id: 'sur',
+        code: 'SUR',
+        nameAr: 'طلب فحص مساحي',
+        nameEn: 'Survey Request',
+        usage: 'لفحص المناسيب والإحداثيات والحدود.'
+      },
+      {
+        id: 'ncr',
+        code: 'NCR',
+        nameAr: 'تقرير عدم مطابقة',
+        nameEn: 'Non-Conformance Report',
+        usage: 'يُصدره الاستشاري أو فريق الجودة عند تنفيذ عمل مخالف للمواصفات ويتطلب إصلاحاً وإغلاقاً رسمياً.'
+      },
+      {
+        id: 'sor-obs',
+        code: 'SOR / OBS',
+        nameAr: 'تقرير ملاحظات موقع',
+        nameEn: 'Site Observation Report',
+        usage: 'ملاحظات استباقية أو بسيطة لتصحيحها قبل أن تتحول إلى NCR.'
+      },
+      {
+        id: 'crs',
+        code: 'CRS',
+        nameAr: 'شيت الرد على الملاحظات',
+        nameEn: 'Comment Resolution Sheet',
+        usage: 'جدول رسمي يوضح كل ملاحظة للاستشاري وكيفية الرد عليها ومعالجتها في المراجعة التالية (REV).'
+      }
+    ]
   },
   {
-    code: 'RFI',
-    nameAr: 'طلب استفسار فني',
-    nameEn: 'Request for Information',
-    usage: 'يُرسل للاستشاري لتوضيح تعارض في المخططات أو استكمال معلومة تصميمية ناقصة.',
-    exampleCode: 'MAS-RFI-MEP-0031'
+    id: 'correspondence',
+    order: '05',
+    shortLabel: 'المراسلات والتغييرات',
+    titleAr: 'خامساً: المراسلات والتعليمات والتغييرات',
+    titleEn: 'Correspondence & Contractual',
+    items: [
+      {
+        id: 'tr',
+        code: 'TR',
+        nameAr: 'مذكرة تسليم رسمية',
+        nameEn: 'Transmittal',
+        usage: '«الغلاف الرسمي» الذي يُثبت إرسال واستلام أي مستند أو لوحة أو عينة بين الأطراف برقم وتاريخ وتوقيع.'
+      },
+      {
+        id: 'ltr',
+        code: 'LTR',
+        nameAr: 'خطاب رسمي',
+        nameEn: 'Official Letter',
+        usage: 'المراسلات الرسمية عالية المستوى بين المقاول والاستشاري والمالك.'
+      },
+      {
+        id: 'mom',
+        code: 'MOM',
+        nameAr: 'محضر اجتماع',
+        nameEn: 'Minutes of Meeting',
+        usage: 'توثيق رسمي لكل ما نوقش واتُفق عليه في الاجتماعات الدورية مع تحديد المسؤوليات والمواعيد.'
+      },
+      {
+        id: 'si-instruction',
+        code: 'SI',
+        nameAr: 'تعليمات موقع',
+        nameEn: 'Site Instruction',
+        usage: 'توجيهات رسمية يصدرها الاستشاري بالموقع (وقد يترتب عليها تكلفة أو مدة زمنية).'
+      },
+      {
+        id: 'vo-co',
+        code: 'VO / CO',
+        nameAr: 'أمر تغيير',
+        nameEn: 'Variation Order / Change Order',
+        usage: 'التعديلات الرسمية في نطاق العمل أو الكميات أو المواصفات المعتمدة مالياً وزمنياً.'
+      },
+      {
+        id: 'eot',
+        code: 'EOT',
+        nameAr: 'طلب تمديد مدة',
+        nameEn: 'Extension of Time',
+        usage: 'طلب رسمي لمد زمن المشروع بسبب تأخيرات لا يتحملها المقاول.'
+      },
+      {
+        id: 'ipc',
+        code: 'IPC',
+        nameAr: 'المستخلص الدوري',
+        nameEn: 'Interim Payment Certificate',
+        usage: 'المطالبة المالية الرسمية المعتمدة بقيمة الأعمال المنفذة خلال الفترة.'
+      }
+    ]
   },
   {
-    code: 'MAT / MAR',
-    nameAr: 'اعتماد مواد وعينات',
-    nameEn: 'Material Approval Request',
-    usage: 'تقديم كتالوجات وعينات وموردين لاعتماد الخامة قبل توريدها للمشروع.',
-    exampleCode: 'MAS-MAT-ARC-0019'
-  },
-  {
-    code: 'NCR',
-    nameAr: 'تقرير عدم مطابقة',
-    nameEn: 'Non-Conformance Report',
-    usage: 'مستند يُصدر عند وجود مخالفة للمواصفات الفنية ويتطلب خطة تصحيحية رسمية لإغلاقه.',
-    exampleCode: 'MAS-NCR-STR-0004'
-  },
-  {
-    code: 'QS / BOQ',
-    nameAr: 'حصر كميات ومقايسة',
-    nameEn: 'Quantity Surveying / Bill of Quantities',
-    usage: 'جداول الكميات والمستخلصات ومقارنة الأعمال المنفذة بالمقايسة التعاقدية للمشروع.',
-    exampleCode: 'MAS-QS-CIV-0007'
+    id: 'closeout',
+    order: '06',
+    shortLabel: 'التسليم والإغلاق',
+    titleAr: 'سادساً: مستندات التسليم النهائي والإغلاق',
+    titleEn: 'Closeout & Handover',
+    items: [
+      {
+        id: 'as-built',
+        code: 'As-Built',
+        nameAr: 'لوحات ما تم تنفيذه فعلياً',
+        nameEn: 'As-Built Drawings',
+        usage: 'لوحات محدثة بالكامل تعكس الوضع النهائي الفعلي للمشروع بعد كل التعديلات الميدانية.'
+      },
+      {
+        id: 'om-manual',
+        code: 'O&M Manual',
+        nameAr: 'كتيبات التشغيل والصيانة',
+        nameEn: 'Operation & Maintenance Manual',
+        usage: 'أدلة التشغيل والصيانة للمعدات والأنظمة الميكانيكية والكهربائية.'
+      },
+      {
+        id: 'snag-punch',
+        code: 'Snag / Punch',
+        nameAr: 'قائمة الملاحظات النهائية',
+        nameEn: 'Snag List / Punch List',
+        usage: 'حصر بكل الملاحظات النهائية البسيطة المطلوب إنهاؤها قبل الاستلام الابتدائي.'
+      },
+      {
+        id: 'tc-reports',
+        code: 'T&C Reports',
+        nameAr: 'تقارير الاختبار والتشغيل التجريبي',
+        nameEn: 'Testing & Commissioning Reports',
+        usage: 'إثبات أن جميع الأنظمة تعمل بكفاءة وفق التصميم.'
+      },
+      {
+        id: 'warranties',
+        code: 'Warranties',
+        nameAr: 'شهادات الضمان',
+        nameEn: 'Warranties & Guarantees',
+        usage: 'ضمانات المصنعين والموردين (مثل العزل، المصاعد، التكييف).'
+      },
+      {
+        id: 'spare-parts',
+        code: 'Spare Parts',
+        nameAr: 'قائمة قطع الغيار',
+        nameEn: 'Spare Parts List',
+        usage: 'تسليم قطع الغيار المتفق عليها تعاقدياً.'
+      },
+      {
+        id: 'toc',
+        code: 'TOC',
+        nameAr: 'شهادة الاستلام الابتدائي',
+        nameEn: 'Taking-Over Certificate',
+        usage: 'الإقرار الرسمي بانتهاء المشروع وتسليمه للمالك وبدء فترة الضمان (DLP).'
+      },
+      {
+        id: 'dlc-fac',
+        code: 'DLC / FAC',
+        nameAr: 'شهادة الاستلام النهائي',
+        nameEn: 'Defects Liability / Final Acceptance Certificate',
+        usage: 'الإغلاق النهائي للتعاقد بعد انتهاء فترة الضمان وإغلاق كافة الملاحظات.'
+      }
+    ]
   }
 ];
+
+const TOTAL_DOC_ITEMS_COUNT = DOC_CATEGORIES.reduce((sum, cat) => sum + cat.items.length, 0);
 
 const QUIZ_QUESTIONS: QuizQuestion[] = [
   {
@@ -350,10 +668,24 @@ const QUIZ_QUESTIONS: QuizQuestion[] = [
     question: 'ما نوع المستند المستخدم لفحص الخامات والمواد المورّدة للموقع قبل تركيبها؟',
     options: ['RFI', 'MIR', 'NCR', 'MOS'],
     correctIndex: 1,
-    explanation: 'MIR (Material Inspection Request) هو طلب فحص المواد المورّدة للموقع ومطابقتها للاعتماد المسبق قبل التركيب.'
+    explanation: 'MIR (Material Inspection Request) هو طلب فحص المواد المورّدة للموقع ومطابقتها للاعتماد المسبق (MAR) قبل التركيب.'
   },
   {
     id: 'q4',
+    question: 'ما المستند الذي يُعد «الغلاف الرسمي» لإثبات إرسال واستلام أي لوحة أو مستند برقم وتاريخ وتوقيع؟',
+    options: ['TR (Transmittal)', 'SOR', 'IPC', 'EOT'],
+    correctIndex: 0,
+    explanation: 'مذكرة التسليم الرسمية TR (Transmittal) توثق إرسال واستلام أي مستند أو لوحة أو عينة بين الأطراف برقم وتاريخ وتوقيع.'
+  },
+  {
+    id: 'q5',
+    question: 'أي شهادة تُصدر للإقرار الرسمي بانتهاء المشروع وتسليمه للمالك وبدء فترة الضمان (DLP)؟',
+    options: ['PQ', 'NTP', 'TOC (Taking-Over Certificate)', 'ITP'],
+    correctIndex: 2,
+    explanation: 'شهادة الاستلام الابتدائي TOC تُقر بانتهاء المشروع وتسليمه للمالك وبدء فترة الضمان، بينما DLC / FAC هي الاستلام النهائي بعد انتهاء الضمان.'
+  },
+  {
+    id: 'q6',
     question: 'كيف يمكنك تصفية مؤشرات لوحة تحليل اللوجات لتعرض تخصصاً محدداً فقط مثل (IR_STR)؟',
     options: [
       'حذف باقي الأوراق من ملف الإكسل يدوياً',
@@ -373,6 +705,8 @@ export const EducationHubView: React.FC<EducationHubViewProps> = ({
   const storageKey = `tiemas_edu_completed_${currentUser.id}`;
 
   const [activeSection, setActiveSection] = useState<SectionFilter>('all');
+  const [selectedDocPhase, setSelectedDocPhase] = useState<'all' | DocCategoryId>('all');
+  const [collapsedDocPhases, setCollapsedDocPhases] = useState<Set<DocCategoryId>>(() => new Set());
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [expandedLessonIds, setExpandedLessonIds] = useState<Set<string>>(
     () => new Set(['lesson-daily-report'])
@@ -393,6 +727,18 @@ export const EducationHubView: React.FC<EducationHubViewProps> = ({
   // Quick Quiz state
   const [quizAnswers, setQuizAnswers] = useState<Record<string, number>>({});
   const [quizSubmitted, setQuizSubmitted] = useState<boolean>(false);
+
+  const toggleDocPhaseCollapse = (phaseId: DocCategoryId) => {
+    setCollapsedDocPhases((prev) => {
+      const next = new Set(prev);
+      if (next.has(phaseId)) {
+        next.delete(phaseId);
+      } else {
+        next.add(phaseId);
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     try {
@@ -452,19 +798,41 @@ export const EducationHubView: React.FC<EducationHubViewProps> = ({
     );
   }, [activeSection, preparedQuery]);
 
-  const filteredDocTypes = useMemo(() => {
+  const filteredDocCategories = useMemo(() => {
     if (activeSection !== 'all' && activeSection !== 'dc-codes') return [];
-    if (!preparedQuery.norm) return DOC_TYPES;
-    return DOC_TYPES.filter((item) =>
-      matchesSmartSearch(preparedQuery, [
-        item.code,
-        item.nameAr,
-        item.nameEn,
-        item.usage,
-        item.exampleCode
-      ])
-    );
-  }, [activeSection, preparedQuery]);
+    const scopedCategories =
+      selectedDocPhase === 'all'
+        ? DOC_CATEGORIES
+        : DOC_CATEGORIES.filter((cat) => cat.id === selectedDocPhase);
+
+    if (!preparedQuery.norm) return scopedCategories;
+
+    return scopedCategories
+      .map((cat) => {
+        const categoryMatches = matchesSmartSearch(preparedQuery, [
+          cat.titleAr,
+          cat.titleEn,
+          cat.shortLabel
+        ]);
+        const matchingItems = categoryMatches
+          ? cat.items
+          : cat.items.filter((item) =>
+              matchesSmartSearch(preparedQuery, [
+                item.code,
+                item.nameAr,
+                item.nameEn,
+                item.usage
+              ])
+            );
+        return { ...cat, items: matchingItems };
+      })
+      .filter((cat) => cat.items.length > 0);
+  }, [activeSection, selectedDocPhase, preparedQuery]);
+
+  const filteredDocItemsTotal = useMemo(
+    () => filteredDocCategories.reduce((sum, cat) => sum + cat.items.length, 0),
+    [filteredDocCategories]
+  );
 
   const completedCount = completedLessons.length;
   const totalLessons = LESSONS.length;
@@ -482,7 +850,7 @@ export const EducationHubView: React.FC<EducationHubViewProps> = ({
   const hasAnyVisibleResult =
     filteredLessons.length > 0 ||
     filteredStatusCodes.length > 0 ||
-    filteredDocTypes.length > 0 ||
+    filteredDocCategories.length > 0 ||
     activeSection === 'quiz';
 
   return (
@@ -790,59 +1158,152 @@ export const EducationHubView: React.FC<EducationHubViewProps> = ({
         </section>
       )}
 
-      {/* Document Types Reference Table */}
-      {filteredDocTypes.length > 0 && (
-        <section className="bg-white dark:bg-[#121212] rounded-2xl border border-[#D8E1EE] dark:border-[#262626] shadow-xs dark:shadow-none overflow-hidden">
-          <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-[#262626] flex items-center justify-between gap-2">
+      {/* 6-Phase Comprehensive Document Control Encyclopedia */}
+      {(activeSection === 'all' || activeSection === 'dc-codes') && (
+        <section className="space-y-3.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-1">
             <h2 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-[#F4F4F5] flex items-center gap-2">
               <ClipboardList className="w-4 h-4 text-blue-600 dark:text-[#F59E0B] shrink-0" />
-              <span>دليل اختصارات المستندات الهندسية (IR, MIR, SD, RFI...)</span>
+              <span>موسوعة مستندات المشروع ومراقبة الوثائق (6 مراحل)</span>
             </h2>
             <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-[#A1A1AA]">
-              {filteredDocTypes.length} نوع
+              {filteredDocItemsTotal} / {TOTAL_DOC_ITEMS_COUNT} مستند
             </span>
           </div>
 
-          <div className="divide-y divide-slate-200 dark:divide-[#262626]">
-            {filteredDocTypes.map((doc) => (
-              <div
-                key={doc.code}
-                className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/70 dark:hover:bg-[#171717] transition-colors"
-              >
-                <div className="flex items-start gap-3 min-w-0">
-                  <span
-                    dir="ltr"
-                    className="min-w-[74px] px-2.5 py-1.5 rounded-lg bg-blue-50 dark:bg-[#F59E0B]/15 border border-blue-200/80 dark:border-[#F59E0B]/30 text-blue-700 dark:text-[#F59E0B] font-mono text-xs font-extrabold text-center shrink-0"
-                  >
-                    {doc.code}
-                  </span>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                      <span className="text-sm font-extrabold text-slate-900 dark:text-[#F4F4F5]">
-                        {doc.nameAr}
-                      </span>
-                      <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
-                        ·
-                      </span>
-                      <span dir="ltr" className="text-xs font-mono text-slate-500 dark:text-[#A1A1AA]">
-                        {doc.nameEn}
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
-                      {doc.usage}
-                    </p>
-                  </div>
-                </div>
-
-                <div
-                  dir="ltr"
-                  className="text-[11px] font-mono font-semibold text-slate-500 dark:text-[#A1A1AA] bg-slate-100 dark:bg-[#1A1A1A] px-2.5 py-1 rounded-lg self-start sm:self-center shrink-0"
+          {/* Interactive Phase Selector Bar */}
+          <div
+            className="flex flex-wrap items-center gap-1.5"
+            role="group"
+            aria-label="تصفية المستندات حسب مرحلة المشروع"
+          >
+            <button
+              type="button"
+              onClick={() => setSelectedDocPhase('all')}
+              className={`min-h-[34px] px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                selectedDocPhase === 'all'
+                  ? 'bg-blue-600 text-white border-blue-600 dark:bg-[#F59E0B] dark:text-[#0A0A0A] dark:border-[#F59E0B]'
+                  : 'bg-white dark:bg-[#121212] text-slate-700 dark:text-[#A1A1AA] border-[#D8E1EE] dark:border-[#262626] hover:border-blue-300 dark:hover:border-[#3A3A3A]'
+              }`}
+            >
+              كل المراحل ({TOTAL_DOC_ITEMS_COUNT})
+            </button>
+            {DOC_CATEGORIES.map((cat) => {
+              const isSelected = selectedDocPhase === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setSelectedDocPhase(cat.id)}
+                  className={`min-h-[34px] px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
+                    isSelected
+                      ? 'bg-blue-600 text-white border-blue-600 dark:bg-[#F59E0B] dark:text-[#0A0A0A] dark:border-[#F59E0B]'
+                      : 'bg-white dark:bg-[#121212] text-slate-700 dark:text-[#A1A1AA] border-[#D8E1EE] dark:border-[#262626] hover:border-blue-300 dark:hover:border-[#3A3A3A]'
+                  }`}
                 >
-                  {doc.exampleCode}
-                </div>
-              </div>
-            ))}
+                  <span dir="ltr" className="font-mono text-[11px] opacity-75">
+                    {cat.order}
+                  </span>
+                  <span>{cat.shortLabel}</span>
+                </button>
+              );
+            })}
           </div>
+
+          {/* Categorized Document Cards */}
+          {filteredDocCategories.length > 0 && (
+            <div className="space-y-3">
+              {filteredDocCategories.map((category) => {
+                const isCollapsed =
+                  !preparedQuery.norm && collapsedDocPhases.has(category.id);
+
+                return (
+                  <div
+                    key={category.id}
+                    className="bg-white dark:bg-[#121212] rounded-2xl border border-[#D8E1EE] dark:border-[#262626] shadow-xs dark:shadow-none overflow-hidden"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => toggleDocPhaseCollapse(category.id)}
+                      aria-expanded={!isCollapsed}
+                      className="w-full p-4 sm:px-5 border-b border-slate-200 dark:border-[#262626] bg-slate-50/70 dark:bg-[#161616] flex items-center justify-between gap-3 text-right cursor-pointer hover:bg-slate-100/70 dark:hover:bg-[#1B1B1B] transition-colors"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          dir="ltr"
+                          className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-[#F59E0B]/15 border border-blue-200/80 dark:border-[#F59E0B]/30 text-blue-700 dark:text-[#F59E0B] font-mono tabular-nums text-xs font-extrabold flex items-center justify-center shrink-0"
+                        >
+                          {category.order}
+                        </span>
+                        <div className="min-w-0">
+                          <h3 className="text-sm sm:text-[15px] font-extrabold text-slate-900 dark:text-[#F4F4F5] truncate">
+                            {category.titleAr}
+                          </h3>
+                          <div
+                            dir="ltr"
+                            className="text-[11px] font-mono font-semibold text-slate-500 dark:text-[#A1A1AA] text-right truncate"
+                          >
+                            {category.titleEn}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        <span className="text-xs font-mono tabular-nums font-bold text-slate-500 dark:text-[#A1A1AA] whitespace-nowrap">
+                          {category.items.length} مستند
+                        </span>
+                        {isCollapsed ? (
+                          <ChevronDown className="w-4 h-4 text-slate-400" />
+                        ) : (
+                          <ChevronUp className="w-4 h-4 text-slate-400" />
+                        )}
+                      </div>
+                    </button>
+
+                    {!isCollapsed && (
+                      <div className="divide-y divide-slate-200 dark:divide-[#262626]">
+                        {category.items.map((doc) => (
+                          <div
+                            key={doc.id}
+                            className="p-4 sm:px-5 flex items-start gap-3.5 hover:bg-slate-50/70 dark:hover:bg-[#171717] transition-colors"
+                          >
+                            <span
+                              dir="ltr"
+                              className="min-w-[96px] sm:min-w-[116px] px-2.5 py-1.5 rounded-lg bg-blue-50 dark:bg-[#F59E0B]/15 border border-blue-200/80 dark:border-[#F59E0B]/30 text-blue-700 dark:text-[#F59E0B] font-mono text-[11px] sm:text-xs font-extrabold text-center shrink-0 mt-0.5"
+                            >
+                              {doc.code}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                <span className="text-sm font-extrabold text-slate-900 dark:text-[#F4F4F5]">
+                                  {doc.nameAr}
+                                </span>
+                                <span
+                                  aria-hidden="true"
+                                  className="text-slate-300 dark:text-slate-600"
+                                >
+                                  ·
+                                </span>
+                                <span
+                                  dir="ltr"
+                                  className="text-xs font-mono font-medium text-slate-500 dark:text-[#A1A1AA]"
+                                >
+                                  {doc.nameEn}
+                                </span>
+                              </div>
+                              <p className="text-xs sm:text-[13px] text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
+                                {doc.usage}
+                              </p>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </section>
       )}
 
