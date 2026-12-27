@@ -1084,8 +1084,131 @@ export const DailyReportForm: React.FC<Props> = ({
             </div>
           )}
 
-          {/* Table Container */}
-          <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+          {/* Mobile Stacked Editable Cards (Zero Horizontal Scroll on Phones) */}
+          <div className="md:hidden space-y-2.5">
+            {submittedWorks.length === 0 ? (
+              <div className="p-4 text-center text-xs text-slate-400 dark:text-slate-500 rounded-xl border border-slate-200 dark:border-slate-800">
+                لا توجد بنود في الأعمال المقدمة — يمكنك إضافة سطر أو اللصق من إكسيل أو الاكتفاء بالملاحظات.
+              </div>
+            ) : (
+              submittedWorks.map((row, index) => {
+                const conflict = submittedConflictByRow.get(index);
+                const logMatch = row.submittalNumber.trim()
+                  ? matchSubmittalInExcelLogIndex(excelLogIndex, row.submittalNumber)
+                  : null;
+                return (
+                  <div
+                    key={`mob-sub-${row.id}`}
+                    className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-blue-700 dark:text-blue-400 font-mono">
+                        <span>بند #{row.rowNumber}</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => removeSubmittedRow(index)}
+                        className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:text-red-600 hover:bg-red-50 dark:text-slate-400 dark:hover:text-red-400 dark:hover:bg-red-950/50 transition-colors cursor-pointer"
+                        title="حذف هذا السطر"
+                        aria-label="حذف هذا السطر"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                        البند (Item Description)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="وصف البند..."
+                        value={row.itemDescription}
+                        onChange={(e) => updateSubmittedRow(index, 'itemDescription', e.target.value)}
+                        onPaste={(e) => handleDirectTablePaste(e, 'submitted', index, 'itemDescription')}
+                        className="w-full h-10 px-3 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                        رقم التقديم (Submittal No.)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="MAS_RAV_IR_STR_0055"
+                        value={row.submittalNumber}
+                        onChange={(e) => updateSubmittedRow(index, 'submittalNumber', e.target.value)}
+                        onPaste={(e) => handleDirectTablePaste(e, 'submitted', index, 'submittalNumber')}
+                        className={`w-full h-10 px-3 text-xs bg-white dark:bg-slate-900 border rounded-lg focus:ring-2 focus:outline-none dark:text-white font-submittal font-mono text-left tracking-wide ${
+                          conflict
+                            ? 'border-rose-500 ring-1 ring-rose-400/60 focus:ring-rose-500'
+                            : 'border-slate-200 dark:border-slate-700 focus:ring-blue-500'
+                        }`}
+                      />
+                      {conflict && (
+                        <div className="mt-1 text-[10.5px] font-bold text-rose-600 dark:text-rose-400 leading-tight">
+                          {conflict.source === 'same_report'
+                            ? `مكرر داخل التقرير (REV ${conflict.rev})`
+                            : `موجود بتاريخ ${conflict.existingReportDate} (REV ${conflict.rev})`}
+                        </div>
+                      )}
+                      {!conflict && excelLogIndex && row.submittalNumber.trim() && (
+                        <div
+                          className={`mt-1 text-[10.5px] font-semibold leading-tight ${
+                            logMatch
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : 'text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          {logMatch
+                            ? `باللوج: ${logMatch.sheetName}${logMatch.statusCode ? ` (${logMatch.statusCode})` : ''}`
+                            : 'كود جديد (غير ظاهر باللوج)'}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-12 gap-2">
+                      <div className="col-span-4">
+                        <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                          REV
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="99"
+                          value={row.rev}
+                          onChange={(e) => updateSubmittedRow(index, 'rev', parseInt(e.target.value) || 0)}
+                          className="w-full h-10 px-2 text-xs text-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white font-mono"
+                        />
+                      </div>
+                      <div className="col-span-8">
+                        <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                          الموقف (Status)
+                        </label>
+                        <select
+                          value={row.status}
+                          onChange={(e) => updateSubmittedRow(index, 'status', e.target.value as SubmittalStatusCode)}
+                          className={`w-full h-10 px-2 text-xs font-semibold rounded-lg border focus:ring-2 focus:ring-blue-500 focus:outline-none ${
+                            SUBMITTAL_STATUS_CONFIG[row.status]?.badgeClass || ''
+                          }`}
+                        >
+                          {statusOptions.map((code) => (
+                            <option key={code} value={code} className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white">
+                              {code} - {SUBMITTAL_STATUS_CONFIG[code].labelAr}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Desktop Table Container */}
+          <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
             <table className="w-full text-right border-collapse min-w-[700px]">
               <thead>
                 <tr className="bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-bold border-b border-slate-200 dark:border-slate-700">
@@ -1287,8 +1410,131 @@ export const DailyReportForm: React.FC<Props> = ({
             </div>
           )}
 
-          {/* Table Container */}
-          <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+          {/* Mobile Stacked Editable Cards for Received Works */}
+          <div className="md:hidden space-y-2.5">
+            {receivedWorks.length === 0 ? (
+              <div className="p-4 text-center text-xs text-slate-400 dark:text-slate-500 rounded-xl border border-slate-200 dark:border-slate-800">
+                لا توجد بنود في الأعمال المستلمة — يمكنك إضافة سطر أو اللصق من إكسيل أو الاكتفاء بالملاحظات.
+              </div>
+            ) : (
+              receivedWorks.map((row, index) => {
+                const conflict = receivedConflictByRow.get(index);
+                const logMatch = row.submittalNumber.trim()
+                  ? matchSubmittalInExcelLogIndex(excelLogIndex, row.submittalNumber)
+                  : null;
+                return (
+                  <div
+                    key={`mob-rec-${row.id}`}
+                    className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-emerald-700 dark:text-emerald-400 font-mono">
+                        <span>بند #{row.rowNumber}</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => removeReceivedRow(index)}
+                        className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:text-red-600 hover:bg-red-50 dark:text-slate-400 dark:hover:text-red-400 dark:hover:bg-red-950/50 transition-colors cursor-pointer"
+                        title="حذف هذا السطر"
+                        aria-label="حذف هذا السطر"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                        البند (Item Description)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="وصف البند..."
+                        value={row.itemDescription}
+                        onChange={(e) => updateReceivedRow(index, 'itemDescription', e.target.value)}
+                        onPaste={(e) => handleDirectTablePaste(e, 'received', index, 'itemDescription')}
+                        className="w-full h-10 px-3 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none dark:text-white"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                        رقم التقديم (Submittal No.)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="MAS_RAV_SD_STR_0055"
+                        value={row.submittalNumber}
+                        onChange={(e) => updateReceivedRow(index, 'submittalNumber', e.target.value)}
+                        onPaste={(e) => handleDirectTablePaste(e, 'received', index, 'submittalNumber')}
+                        className={`w-full h-10 px-3 text-xs bg-white dark:bg-slate-900 border rounded-lg focus:ring-2 focus:outline-none dark:text-white font-submittal font-mono text-left tracking-wide ${
+                          conflict
+                            ? 'border-rose-500 ring-1 ring-rose-400/60 focus:ring-rose-500'
+                            : 'border-slate-200 dark:border-slate-700 focus:ring-emerald-500'
+                        }`}
+                      />
+                      {conflict && (
+                        <div className="mt-1 text-[10.5px] font-bold text-rose-600 dark:text-rose-400 leading-tight">
+                          {conflict.source === 'same_report'
+                            ? `مكرر داخل التقرير (REV ${conflict.rev})`
+                            : `موجود بتاريخ ${conflict.existingReportDate} (REV ${conflict.rev})`}
+                        </div>
+                      )}
+                      {!conflict && excelLogIndex && row.submittalNumber.trim() && (
+                        <div
+                          className={`mt-1 text-[10.5px] font-semibold leading-tight ${
+                            logMatch
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : 'text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          {logMatch
+                            ? `باللوج: ${logMatch.sheetName}${logMatch.statusCode ? ` (${logMatch.statusCode})` : ''}`
+                            : 'كود جديد (غير ظاهر باللوج)'}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-12 gap-2">
+                      <div className="col-span-4">
+                        <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                          REV
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="99"
+                          value={row.rev}
+                          onChange={(e) => updateReceivedRow(index, 'rev', parseInt(e.target.value) || 0)}
+                          className="w-full h-10 px-2 text-xs text-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none dark:text-white font-mono"
+                        />
+                      </div>
+                      <div className="col-span-8">
+                        <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                          الموقف (Status)
+                        </label>
+                        <select
+                          value={row.status}
+                          onChange={(e) => updateReceivedRow(index, 'status', e.target.value as SubmittalStatusCode)}
+                          className={`w-full h-10 px-2 text-xs font-semibold rounded-lg border focus:ring-2 focus:ring-emerald-500 focus:outline-none ${
+                            SUBMITTAL_STATUS_CONFIG[row.status]?.badgeClass || ''
+                          }`}
+                        >
+                          {statusOptions.map((code) => (
+                            <option key={code} value={code} className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white">
+                              {code} - {SUBMITTAL_STATUS_CONFIG[code].labelAr}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Desktop Table Container */}
+          <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
             <table className="w-full text-right border-collapse min-w-[700px]">
               <thead>
                 <tr className="bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-bold border-b border-slate-200 dark:border-slate-700">
@@ -1599,11 +1845,11 @@ export const DailyReportForm: React.FC<Props> = ({
 
       {pasteModalTarget && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setPasteModalTarget(null)}
         >
           <div
-            className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden"
+            className="bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-3xl max-h-[92dvh] sm:max-h-[90vh] flex flex-col overflow-hidden pb-safe"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Modal Header */}

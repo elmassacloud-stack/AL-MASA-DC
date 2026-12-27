@@ -43,6 +43,7 @@ import {
 } from '../../utils/accessControl';
 import { formatFileSize } from '../../utils/pdfUtils';
 import { UploadProgressCard } from '../common/UploadProgressCard';
+import { MobileFilterDrawer } from '../common/MobileFilterDrawer';
 import { matchesSmartSearch, prepareSmartSearchQuery } from '../../utils/smartSearch';
 import { ProjectArchiveSmartLogTable } from './ProjectArchiveSmartLogTable';
 import { ArchiveFilePreviewModal } from './ArchiveFilePreviewModal';
@@ -1354,82 +1355,88 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
           </div>
 
           {/* Search & Quick Filters Bar */}
-          <div className="p-4 border-b border-slate-100 dark:border-slate-800 space-y-3">
-            <div className="flex flex-col md:flex-row gap-2.5">
-              {/* Quick Search */}
-              <div className="relative flex-1">
-                <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="بحث سريع بالرقم التسلسلي (0001)، اسم الملف، التخصص (STR / ARC / MEP)، أو رقم الإصدار (Rev)..."
-                  className="w-full pr-10 pl-9 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-all"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    aria-label="مسح البحث"
-                    className="absolute left-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+          <div className="p-3 sm:p-4 border-b border-slate-100 dark:border-slate-800 space-y-3">
+            <MobileFilterDrawer
+              activeCount={activeFiltersCount}
+              label="تصفية وبحث الملفات"
+              onReset={resetFilters}
+            >
+              <div className="flex flex-col md:flex-row gap-2.5">
+                {/* Quick Search */}
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="بحث سريع بالرقم التسلسلي (0001)، اسم الملف، التخصص (STR / ARC / MEP)، أو رقم الإصدار (Rev)..."
+                    className="w-full pr-10 pl-9 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-all"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      aria-label="مسح البحث"
+                      className="absolute left-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Filter Controls */}
+                <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
+                  <select
+                    value={typeFilter}
+                    onChange={(e) => setTypeFilter(e.target.value)}
+                    aria-label="تصفية حسب التصنيف"
+                    className="w-full sm:w-auto px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs font-bold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/30 cursor-pointer"
                   >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
+                    <option value="ALL">كل التصنيفات</option>
+                    {STANDARD_LOG_CATEGORY_CODES.map((code) => (
+                      <option key={code} value={code}>
+                        {code}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={disciplineFilter}
+                    onChange={(e) => setDisciplineFilter(e.target.value)}
+                    aria-label="تصفية حسب التخصص"
+                    className="w-full sm:w-auto px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs font-bold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/30 cursor-pointer"
+                  >
+                    <option value="ALL">كل التخصصات</option>
+                    {disciplineFilterOptions.map((disc) => (
+                      <option key={disc} value={disc}>
+                        {disc}
+                      </option>
+                    ))}
+                  </select>
+
+                  {canEdit && isDisciplineEnabledFolder(currentFolder) && (
+                    <button
+                      type="button"
+                      onClick={() => openAddDisciplineModal(currentFolder)}
+                      className="col-span-2 sm:col-span-1 px-3 py-2 rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <FolderPlus className="w-3.5 h-3.5 shrink-0" />
+                      <span>إضافة تخصص</span>
+                    </button>
+                  )}
+
+                  {activeFiltersCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={resetFilters}
+                      className="col-span-2 sm:col-span-1 px-2.5 py-2 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer transition-colors"
+                    >
+                      مسح الفلاتر
+                    </button>
+                  )}
+                </div>
               </div>
-
-              {/* Filter Controls */}
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <select
-                  value={typeFilter}
-                  onChange={(e) => setTypeFilter(e.target.value)}
-                  aria-label="تصفية حسب التصنيف"
-                  className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs font-bold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/30 cursor-pointer"
-                >
-                  <option value="ALL">كل التصنيفات</option>
-                  {STANDARD_LOG_CATEGORY_CODES.map((code) => (
-                    <option key={code} value={code}>
-                      {code}
-                    </option>
-                  ))}
-                </select>
-
-                <select
-                  value={disciplineFilter}
-                  onChange={(e) => setDisciplineFilter(e.target.value)}
-                  aria-label="تصفية حسب التخصص"
-                  className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs font-bold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/30 cursor-pointer"
-                >
-                  <option value="ALL">كل التخصصات</option>
-                  {disciplineFilterOptions.map((disc) => (
-                    <option key={disc} value={disc}>
-                      {disc}
-                    </option>
-                  ))}
-                </select>
-
-                {canEdit && isDisciplineEnabledFolder(currentFolder) && (
-                  <button
-                    type="button"
-                    onClick={() => openAddDisciplineModal(currentFolder)}
-                    className="px-3 py-2 rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                  >
-                    <FolderPlus className="w-3.5 h-3.5 shrink-0" />
-                    <span>إضافة تخصص</span>
-                  </button>
-                )}
-
-                {activeFiltersCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={resetFilters}
-                    className="px-2.5 py-2 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer transition-colors"
-                  >
-                    مسح الفلاتر
-                  </button>
-                )}
-              </div>
-            </div>
+            </MobileFilterDrawer>
 
             {/* Direct Subfolder Shortcuts when inside a parent folder */}
             {(activeSubfolders.length > 0 || (canEdit && isDisciplineEnabledFolder(currentFolder))) && (
@@ -1839,11 +1846,11 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
       {/* Move to Recycle Bin Confirmation Modal */}
       {deleteTarget && (
         <div
-          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => !deletingKey && setDeleteTarget(null)}
         >
           <div
-            className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xl w-full max-w-md p-5 space-y-4"
+            className="bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl border-t sm:border border-slate-200 dark:border-slate-700 shadow-2xl w-full max-w-md max-h-[92dvh] overflow-y-auto p-5 pb-safe space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start gap-3">
@@ -1893,11 +1900,11 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
       {/* Add Custom Discipline Modal (auto-creates INCOMING & OUTGOING virtually) */}
       {addDisciplineTarget && (
         <div
-          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setAddDisciplineTarget(null)}
         >
           <div
-            className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xl w-full max-w-md p-5 space-y-4"
+            className="bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl border-t sm:border border-slate-200 dark:border-slate-700 shadow-2xl w-full max-w-md max-h-[92dvh] overflow-y-auto p-5 pb-safe space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">

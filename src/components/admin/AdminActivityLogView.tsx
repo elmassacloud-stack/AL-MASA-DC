@@ -29,6 +29,7 @@ import {
 } from '../../types';
 import { getTodayDateStr } from '../../seedData';
 import { GlassKpiStage, GlassKpiCard } from '../common/GlassKpiCards';
+import { MobileFilterDrawer } from '../common/MobileFilterDrawer';
 import { matchesSmartSearch, prepareSmartSearchQuery } from '../../utils/smartSearch';
 
 interface Props {
@@ -391,177 +392,198 @@ export const AdminActivityLogView: React.FC<Props> = ({
       </GlassKpiStage>
 
       {/* Filters & Search Bar */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 space-y-3.5">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          {/* Entity Scope Segmented Control */}
-          <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl w-full sm:w-auto">
-            {(
-              [
-                { id: 'all', label: 'الكل', count: metrics.total },
-                { id: 'report', label: 'التقارير', count: metrics.reportsCount },
-                { id: 'task', label: 'المهام', count: metrics.tasksCount }
-              ] as const
-            ).map((opt) => {
-              const active = entityFilter === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => {
-                    setEntityFilter(opt.id);
-                    setActionFilter('all');
-                    setVisibleCount(PAGE_SIZE);
-                  }}
-                  className={`flex-1 sm:flex-initial px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
-                    active
-                      ? 'bg-blue-600 text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <span>{opt.label}</span>
-                  <span
-                    className={`font-mono text-[11px] ${
-                      active ? 'text-blue-100' : 'text-slate-400 dark:text-slate-500'
+      <MobileFilterDrawer
+        activeCount={
+          (searchQuery.trim() ? 1 : 0) +
+          (entityFilter !== 'all' ? 1 : 0) +
+          (actionFilter !== 'all' ? 1 : 0) +
+          (projectFilter !== 'all' ? 1 : 0) +
+          (actorFilter !== 'all' ? 1 : 0) +
+          (dateRange !== 'all' ? 1 : 0)
+        }
+        label="تصفية وبحث سجل النشاط"
+        onReset={() => {
+          setSearchQuery('');
+          setEntityFilter('all');
+          setActionFilter('all');
+          setProjectFilter('all');
+          setActorFilter('all');
+          setDateRange('all');
+          setVisibleCount(PAGE_SIZE);
+        }}
+      >
+        <div className="bg-white dark:bg-slate-900 rounded-2xl p-3 sm:p-4 border border-slate-200 dark:border-slate-800 space-y-3.5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            {/* Entity Scope Segmented Control */}
+            <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl w-full sm:w-auto">
+              {(
+                [
+                  { id: 'all', label: 'الكل', count: metrics.total },
+                  { id: 'report', label: 'التقارير', count: metrics.reportsCount },
+                  { id: 'task', label: 'المهام', count: metrics.tasksCount }
+                ] as const
+              ).map((opt) => {
+                const active = entityFilter === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setEntityFilter(opt.id);
+                      setActionFilter('all');
+                      setVisibleCount(PAGE_SIZE);
+                    }}
+                    className={`flex-1 sm:flex-initial px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
+                      active
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
-                    ({opt.count})
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+                    <span>{opt.label}</span>
+                    <span
+                      className={`font-mono text-[11px] ${
+                        active ? 'text-blue-100' : 'text-slate-400 dark:text-slate-500'
+                      }`}
+                    >
+                      ({opt.count})
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
 
-          {/* Search Input */}
-          <div className="relative flex-1 lg:max-w-md">
-            <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                setVisibleCount(PAGE_SIZE);
-              }}
-              placeholder="بحث باسم المستخدم، المشروع، عنوان المهمة أو تفاصيل التعديل..."
-              className="w-full h-10 pr-9 pl-3 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
-        </div>
-
-        {/* Granular Dropdown Filters */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1">
-          {/* Action Type */}
-          <div className="flex flex-col gap-1">
-            <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1">
-              <Filter className="w-3 h-3" />
-              <span>نوع الإجراء</span>
-            </label>
-            <select
-              value={actionFilter}
-              onChange={(e) => {
-                setActionFilter(e.target.value as 'all' | ActivityActionType);
-                setVisibleCount(PAGE_SIZE);
-              }}
-              className="h-9 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="all">جميع الإجراءات</option>
-              {(entityFilter === 'all' || entityFilter === 'report') && (
-                <>
-                  <option value="report_created">تقديم تقرير يومي</option>
-                  <option value="report_updated">تعديل تقرير يومي</option>
-                  <option value="report_reviewed">مراجعة تقرير يومي</option>
-                  <option value="report_deleted">حذف تقرير يومي</option>
-                </>
-              )}
-              {(entityFilter === 'all' || entityFilter === 'task') && (
-                <>
-                  <option value="task_created">إنشاء مهمة جديدة</option>
-                  <option value="task_updated">تعديل مهمة</option>
-                  <option value="task_completed">إنجاز مهمة</option>
-                  <option value="task_deleted">حذف مهمة</option>
-                </>
-              )}
-            </select>
-          </div>
-
-          {/* Project */}
-          <div className="flex flex-col gap-1">
-            <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1">
-              <Building2 className="w-3 h-3" />
-              <span>المشروع</span>
-            </label>
-            <select
-              value={projectFilter}
-              onChange={(e) => {
-                setProjectFilter(e.target.value);
-                setVisibleCount(PAGE_SIZE);
-              }}
-              className="h-9 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="all">كل المشاريع</option>
-              {projectOptions.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Actor / User */}
-          <div className="flex flex-col gap-1">
-            <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1">
-              <UserIcon className="w-3 h-3" />
-              <span>المستخدم</span>
-            </label>
-            <select
-              value={actorFilter}
-              onChange={(e) => {
-                setActorFilter(e.target.value);
-                setVisibleCount(PAGE_SIZE);
-              }}
-              className="h-9 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="all">كل المستخدمين</option>
-              {actorOptions.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.name} ({u.role === 'admin' ? 'مسؤول' : 'موقع'})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Date Range */}
-          <div className="flex flex-col gap-1">
-            <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1">
-              <Calendar className="w-3 h-3" />
-              <span>الفترة الزمنية</span>
-            </label>
-            <div className="flex items-center gap-1.5">
-              <select
-                value={dateRange}
+            {/* Search Input */}
+            <div className="relative flex-1 lg:max-w-md">
+              <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
                 onChange={(e) => {
-                  setDateRange(e.target.value as DateRangeFilter);
+                  setSearchQuery(e.target.value);
                   setVisibleCount(PAGE_SIZE);
                 }}
-                className="flex-1 h-9 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-blue-500"
+                placeholder="بحث باسم المستخدم، المشروع، عنوان المهمة أو تفاصيل التعديل..."
+                className="w-full h-10 pr-9 pl-3 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+          </div>
+
+          {/* Granular Dropdown Filters */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1">
+            {/* Action Type */}
+            <div className="flex flex-col gap-1">
+              <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                <Filter className="w-3 h-3" />
+                <span>نوع الإجراء</span>
+              </label>
+              <select
+                value={actionFilter}
+                onChange={(e) => {
+                  setActionFilter(e.target.value as 'all' | ActivityActionType);
+                  setVisibleCount(PAGE_SIZE);
+                }}
+                className="h-9 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-blue-500"
               >
-                <option value="all">كل الأوقات</option>
-                <option value="today">اليوم فقط</option>
-                <option value="7d">آخر 7 أيام</option>
-                <option value="30d">آخر 30 يوماً</option>
-                <option value="custom">تاريخ محدد</option>
+                <option value="all">جميع الإجراءات</option>
+                {(entityFilter === 'all' || entityFilter === 'report') && (
+                  <>
+                    <option value="report_created">تقديم تقرير يومي</option>
+                    <option value="report_updated">تعديل تقرير يومي</option>
+                    <option value="report_reviewed">مراجعة تقرير يومي</option>
+                    <option value="report_deleted">حذف تقرير يومي</option>
+                  </>
+                )}
+                {(entityFilter === 'all' || entityFilter === 'task') && (
+                  <>
+                    <option value="task_created">إنشاء مهمة جديدة</option>
+                    <option value="task_updated">تعديل مهمة</option>
+                    <option value="task_completed">إنجاز مهمة</option>
+                    <option value="task_deleted">حذف مهمة</option>
+                  </>
+                )}
               </select>
-              {dateRange === 'custom' && (
-                <input
-                  type="date"
-                  value={customDate}
-                  onChange={(e) => setCustomDate(e.target.value)}
-                  className="h-9 px-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              )}
+            </div>
+
+            {/* Project */}
+            <div className="flex flex-col gap-1">
+              <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                <Building2 className="w-3 h-3" />
+                <span>المشروع</span>
+              </label>
+              <select
+                value={projectFilter}
+                onChange={(e) => {
+                  setProjectFilter(e.target.value);
+                  setVisibleCount(PAGE_SIZE);
+                }}
+                className="h-9 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="all">كل المشاريع</option>
+                {projectOptions.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Actor / User */}
+            <div className="flex flex-col gap-1">
+              <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                <UserIcon className="w-3 h-3" />
+                <span>المستخدم</span>
+              </label>
+              <select
+                value={actorFilter}
+                onChange={(e) => {
+                  setActorFilter(e.target.value);
+                  setVisibleCount(PAGE_SIZE);
+                }}
+                className="h-9 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="all">كل المستخدمين</option>
+                {actorOptions.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name} ({u.role === 'admin' ? 'مسؤول' : 'موقع'})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Date Range */}
+            <div className="flex flex-col gap-1">
+              <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                <Calendar className="w-3 h-3" />
+                <span>الفترة الزمنية</span>
+              </label>
+              <div className="flex items-center gap-1.5">
+                <select
+                  value={dateRange}
+                  onChange={(e) => {
+                    setDateRange(e.target.value as DateRangeFilter);
+                    setVisibleCount(PAGE_SIZE);
+                  }}
+                  className="flex-1 h-9 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="all">كل الأوقات</option>
+                  <option value="today">اليوم فقط</option>
+                  <option value="7d">آخر 7 أيام</option>
+                  <option value="30d">آخر 30 يوماً</option>
+                  <option value="custom">تاريخ محدد</option>
+                </select>
+                {dateRange === 'custom' && (
+                  <input
+                    type="date"
+                    value={customDate}
+                    onChange={(e) => setCustomDate(e.target.value)}
+                    className="h-9 px-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                )}
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      </MobileFilterDrawer>
 
       {/* Results Count Header */}
       <div className="flex items-center justify-between px-1 text-xs text-slate-500 dark:text-slate-400">

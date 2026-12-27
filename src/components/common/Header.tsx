@@ -77,18 +77,18 @@ export const Header: React.FC<Props> = ({
 
   return (
     <header className="sticky top-0 z-40 bg-white dark:bg-[#0F0F0F] border-b border-[#D8E1EE] dark:border-[#262626] shadow-[0_2px_10px_-4px_rgba(15,23,42,0.08)] dark:shadow-none transition-colors">
-      <div className="w-full px-2 sm:px-5 lg:px-6 h-12 sm:h-16 flex items-center justify-between gap-1.5 sm:gap-3">
+      <div className="w-full px-2.5 sm:px-5 lg:px-6 h-13 sm:h-16 flex items-center justify-between gap-1.5 sm:gap-3">
         {/* Mobile Sidebar Toggle + Logo and Department Brand */}
-        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1 md:flex-none md:shrink-0 overflow-hidden">
+        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1 md:flex-none md:shrink-0 overflow-hidden">
           {onOpenMobileMenu && (
             <button
               type="button"
               onClick={onOpenMobileMenu}
               aria-label="فتح القائمة الجانبية"
               title="القائمة"
-              className="lg:hidden w-7 h-7 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg sm:rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#1A1A1A] dark:hover:bg-[#262626] border border-slate-200/80 dark:border-[#262626] text-slate-700 dark:text-[#F4F4F5] transition-colors touch-manipulation shrink-0 cursor-pointer"
+              className="lg:hidden w-9 h-9 flex items-center justify-center rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#1A1A1A] dark:hover:bg-[#262626] border border-slate-200/80 dark:border-[#262626] text-slate-700 dark:text-[#F4F4F5] transition-colors touch-manipulation shrink-0 cursor-pointer"
             >
-              <Menu className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+              <Menu className="w-[18px] h-[18px]" />
             </button>
           )}
           {/* Dark Mode: New Transparent TieMAS Brand Logo */}
@@ -187,15 +187,15 @@ export const Header: React.FC<Props> = ({
           <button
             type="button"
             onClick={onOpenNotifications}
-            className="relative w-7 h-7 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg sm:rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:bg-slate-200 dark:active:bg-slate-700 transition-colors touch-manipulation shrink-0 cursor-pointer"
+            className="relative w-9 h-9 flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:bg-slate-200 dark:active:bg-slate-700 transition-colors touch-manipulation shrink-0 cursor-pointer"
             aria-label="التنبيهات"
             title="التنبيهات والإشعارات"
           >
-            <Bell className="w-4 h-4 sm:w-5 sm:h-5" />
+            <Bell className="w-[18px] h-[18px] sm:w-5 sm:h-5" />
             {unreadCount > 0 && (
               <span
                 dir="ltr"
-                className="absolute -top-0.5 -left-0.5 min-w-[14px] h-[14px] sm:min-w-[18px] sm:h-[18px] px-0.5 sm:px-1 bg-red-600 text-white text-[8.5px] sm:text-[10px] font-bold rounded-full flex items-center justify-center shadow-xs tabular-nums leading-none"
+                className="absolute -top-0.5 -left-0.5 min-w-[16px] h-[16px] sm:min-w-[18px] sm:h-[18px] px-1 bg-red-600 text-white text-[9px] sm:text-[10px] font-bold rounded-full flex items-center justify-center shadow-xs tabular-nums leading-none"
               >
                 {unreadCount > 9 ? '9+' : unreadCount}
               </span>
@@ -206,11 +206,11 @@ export const Header: React.FC<Props> = ({
           <button
             type="button"
             onClick={onToggleDarkMode}
-            className="w-7 h-7 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg sm:rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:bg-slate-200 dark:active:bg-slate-700 transition-colors touch-manipulation shrink-0 cursor-pointer"
+            className="w-9 h-9 flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:bg-slate-200 dark:active:bg-slate-700 transition-colors touch-manipulation shrink-0 cursor-pointer"
             aria-label={darkMode ? 'الوضع النهاري' : 'الوضع الليلي'}
             title={darkMode ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
           >
-            {darkMode ? <Sun className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400" /> : <Moon className="w-4 h-4 sm:w-5 sm:h-5" />}
+            {darkMode ? <Sun className="w-[18px] h-[18px] sm:w-5 sm:h-5 text-amber-400" /> : <Moon className="w-[18px] h-[18px] sm:w-5 sm:h-5" />}
           </button>
 
           {/* Desktop/Tablet Settings Trigger */}
@@ -297,7 +297,7 @@ export const Header: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => setMobileMenuOpen((prev) => !prev)}
-              className={`w-7 h-7 flex items-center justify-center rounded-lg transition-colors touch-manipulation cursor-pointer ${
+              className={`w-9 h-9 flex items-center justify-center rounded-xl transition-colors touch-manipulation cursor-pointer ${
                 mobileMenuOpen || activeTab === 'profile'
                   ? 'bg-blue-50 dark:bg-[#F59E0B]/15 text-blue-600 dark:text-[#F59E0B]'
                   : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:bg-slate-200 dark:active:bg-slate-700'
@@ -305,7 +305,7 @@ export const Header: React.FC<Props> = ({
               aria-label="قائمة الحساب والإعدادات"
               aria-expanded={mobileMenuOpen}
             >
-              <MoreVertical className="w-4 h-4" />
+              <MoreVertical className="w-[18px] h-[18px]" />
             </button>
 
             {mobileMenuOpen && (

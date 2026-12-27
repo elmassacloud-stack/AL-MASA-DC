@@ -36,6 +36,7 @@ import {
 import { WORK_DISCIPLINE_CONFIG } from '../../config';
 import { dataService, formatFirestoreError } from '../../services/dataService';
 import { GlassKpiStage, GlassKpiCard } from './GlassKpiCards';
+import { MobileFilterDrawer } from './MobileFilterDrawer';
 import {
   BoqProgressExportRow,
   exportBoqProgressToExcel,
@@ -1073,211 +1074,236 @@ export const BoqProgressSection: React.FC<BoqProgressSectionProps> = ({
           </div>
         </div>
 
-        {/* Period Progress Filter Bar (من تاريخ -> إلى تاريخ + المهندس + البنود المعدلة فقط) */}
-        <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-2.5 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="inline-flex items-center gap-1 font-extrabold text-slate-700 dark:text-slate-200 ml-1">
-                <Calendar className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                <span>تقدم الفترة:</span>
-              </span>
-              {(
-                [
-                  { id: 'all', label: 'الكل' },
-                  { id: 'today', label: 'اليوم' },
-                  { id: 'last7', label: 'آخر 7 أيام' },
-                  { id: 'thisMonth', label: 'هذا الشهر' },
-                  { id: 'last30', label: 'آخر 30 يوماً' }
-                ] as { id: PeriodPreset; label: string }[]
-              ).map((preset) => {
-                const active = periodPreset === preset.id;
-                return (
+        {/* Period Progress & Standard Filters */}
+        <MobileFilterDrawer
+          activeCount={
+            (periodPreset !== 'all' ? 1 : 0) +
+            (filterEngineerId !== 'all' ? 1 : 0) +
+            (onlyChangedInPeriod ? 1 : 0) +
+            (filterProjectId !== 'all' ? 1 : 0) +
+            (filterDiscipline !== 'all' ? 1 : 0) +
+            (statusFilter !== 'all' ? 1 : 0) +
+            (searchQuery.trim() ? 1 : 0)
+          }
+          label="تصفية وبحث جدول الحصر"
+          onReset={() => {
+            applyPeriodPreset('all');
+            setFilterEngineerId('all');
+            setOnlyChangedInPeriod(false);
+            onChangeFilterProjectId('all');
+            setFilterDiscipline('all');
+            setStatusFilter('all');
+            setSearchQuery('');
+          }}
+        >
+          <div className="space-y-3">
+            {/* Period Progress Filter Bar (من تاريخ -> إلى تاريخ + المهندس + البنود المعدلة فقط) */}
+            <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1 font-extrabold text-slate-700 dark:text-slate-200 ml-1">
+                    <Calendar className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                    <span>تقدم الفترة:</span>
+                  </span>
+                  {(
+                    [
+                      { id: 'all', label: 'الكل' },
+                      { id: 'today', label: 'اليوم' },
+                      { id: 'last7', label: 'آخر 7 أيام' },
+                      { id: 'thisMonth', label: 'هذا الشهر' },
+                      { id: 'last30', label: 'آخر 30 يوماً' }
+                    ] as { id: PeriodPreset; label: string }[]
+                  ).map((preset) => {
+                    const active = periodPreset === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => applyPeriodPreset(preset.id)}
+                        className={`px-2.5 py-1.5 rounded-lg font-bold cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-blue-600 text-white shadow-xs'
+                            : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
                   <button
-                    key={preset.id}
                     type="button"
-                    onClick={() => applyPeriodPreset(preset.id)}
-                    className={`px-2.5 py-1.5 rounded-lg font-bold cursor-pointer transition-colors ${
-                      active
-                        ? 'bg-blue-600 text-white shadow-xs'
-                        : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300'
+                    onClick={() => setHistoryModalTargetId('all')}
+                    className="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <History className="w-3.5 h-3.5" />
+                    <span>
+                      سجل التغييرات والتعديلات
+                      {isActivityFilterActive ? ` (${summary.periodTotalEvents})` : ''}
+                    </span>
+                  </button>
+
+                  {isActivityFilterActive && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        applyPeriodPreset('all');
+                        setFilterEngineerId('all');
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                      title="إعادة ضبط فلتر الفترة والمهندس"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>مسح الفترة</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 items-end">
+                <div>
+                  <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">
+                    من تاريخ
+                  </label>
+                  <input
+                    type="date"
+                    value={periodFrom}
+                    onChange={(e) => {
+                      setPeriodFrom(e.target.value);
+                      setPeriodPreset(e.target.value || periodTo ? 'custom' : 'all');
+                    }}
+                    className="w-full h-9 px-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">
+                    إلى تاريخ
+                  </label>
+                  <input
+                    type="date"
+                    value={periodTo}
+                    onChange={(e) => {
+                      setPeriodTo(e.target.value);
+                      setPeriodPreset(periodFrom || e.target.value ? 'custom' : 'all');
+                    }}
+                    className="w-full h-9 px-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">
+                    حسب تعديلات المهندس
+                  </label>
+                  <select
+                    value={filterEngineerId}
+                    onChange={(e) => setFilterEngineerId(e.target.value)}
+                    className="w-full h-9 px-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-medium text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  >
+                    <option value="all">كافة المهندسين ({engineerOptions.length})</option>
+                    {engineerOptions.map((eng) => (
+                      <option key={eng.id} value={eng.id}>
+                        {eng.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <button
+                    type="button"
+                    disabled={!isActivityFilterActive}
+                    onClick={() => setOnlyChangedInPeriod((prev) => !prev)}
+                    className={`w-full h-9 px-3 rounded-xl border font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                      !isActivityFilterActive
+                        ? 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-800 text-slate-400 cursor-not-allowed'
+                        : onlyChangedInPeriod
+                          ? 'bg-emerald-600 border-emerald-600 text-white cursor-pointer shadow-xs'
+                          : 'bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer'
                     }`}
                   >
-                    {preset.label}
+                    <Filter className="w-3.5 h-3.5 shrink-0" />
+                    <span>البنود التي شهدت تقدماً فقط</span>
                   </button>
-                );
-              })}
+                </div>
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setHistoryModalTargetId('all')}
-                className="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-              >
-                <History className="w-3.5 h-3.5" />
-                <span>
-                  سجل التغييرات والتعديلات
-                  {isActivityFilterActive ? ` (${summary.periodTotalEvents})` : ''}
-                </span>
-              </button>
-
-              {isActivityFilterActive && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    applyPeriodPreset('all');
-                    setFilterEngineerId('all');
-                  }}
-                  className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
-                  title="إعادة ضبط فلتر الفترة والمهندس"
+            {/* Standard Filter Row */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs pt-2.5 border-t border-slate-100 dark:border-slate-800">
+              <div>
+                <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">
+                  المشروع
+                </label>
+                <select
+                  value={filterProjectId}
+                  onChange={(e) => onChangeFilterProjectId(e.target.value)}
+                  className="w-full h-9 px-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-medium text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
                 >
-                  <RotateCcw className="w-3 h-3" />
-                  <span>مسح الفترة</span>
-                </button>
-              )}
+                  <option value="all">كافة المشاريع ({projects.length})</option>
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.code})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">
+                  التخصص
+                </label>
+                <select
+                  value={filterDiscipline}
+                  onChange={(e) => setFilterDiscipline(e.target.value)}
+                  className="w-full h-9 px-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-medium text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                >
+                  <option value="all">كافة التخصصات</option>
+                  {(Object.keys(WORK_DISCIPLINE_CONFIG) as WorkDiscipline[]).map((key) => (
+                    <option key={key} value={key}>
+                      {WORK_DISCIPLINE_CONFIG[key].labelAr}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">
+                  حالة البند
+                </label>
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
+                  className="w-full h-9 px-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-medium text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                >
+                  <option value="all">الكل ({computedRows.length})</option>
+                  <option value="in_progress">قيد التنفيذ (أقل من 100%)</option>
+                  <option value="completed">مكتمل 100%</option>
+                  <option value="with_obstacles">بنود بها معوقات فقط</option>
+                  <option value="overrun">تجاوز الحصر الكلي</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">
+                  بحث في البنود والمعوقات
+                </label>
+                <div className="relative">
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="ابحث باسم البند، المعوق، أو المهندس..."
+                    className="w-full h-9 pr-8 pl-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  />
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-2.5 pointer-events-none" />
+                </div>
+              </div>
             </div>
           </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 items-end">
-            <div>
-              <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">
-                من تاريخ
-              </label>
-              <input
-                type="date"
-                value={periodFrom}
-                onChange={(e) => {
-                  setPeriodFrom(e.target.value);
-                  setPeriodPreset(e.target.value || periodTo ? 'custom' : 'all');
-                }}
-                className="w-full h-9 px-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">
-                إلى تاريخ
-              </label>
-              <input
-                type="date"
-                value={periodTo}
-                onChange={(e) => {
-                  setPeriodTo(e.target.value);
-                  setPeriodPreset(periodFrom || e.target.value ? 'custom' : 'all');
-                }}
-                className="w-full h-9 px-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">
-                حسب تعديلات المهندس
-              </label>
-              <select
-                value={filterEngineerId}
-                onChange={(e) => setFilterEngineerId(e.target.value)}
-                className="w-full h-9 px-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-medium text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
-              >
-                <option value="all">كافة المهندسين ({engineerOptions.length})</option>
-                {engineerOptions.map((eng) => (
-                  <option key={eng.id} value={eng.id}>
-                    {eng.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <button
-                type="button"
-                disabled={!isActivityFilterActive}
-                onClick={() => setOnlyChangedInPeriod((prev) => !prev)}
-                className={`w-full h-9 px-3 rounded-xl border font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
-                  !isActivityFilterActive
-                    ? 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-800 text-slate-400 cursor-not-allowed'
-                    : onlyChangedInPeriod
-                      ? 'bg-emerald-600 border-emerald-600 text-white cursor-pointer shadow-xs'
-                      : 'bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer'
-                }`}
-              >
-                <Filter className="w-3.5 h-3.5 shrink-0" />
-                <span>البنود التي شهدت تقدماً فقط</span>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Standard Filter Row */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs pt-2.5 border-t border-slate-100 dark:border-slate-800">
-          <div>
-            <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">
-              المشروع
-            </label>
-            <select
-              value={filterProjectId}
-              onChange={(e) => onChangeFilterProjectId(e.target.value)}
-              className="w-full h-9 px-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-medium text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
-            >
-              <option value="all">كافة المشاريع ({projects.length})</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} ({p.code})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">
-              التخصص
-            </label>
-            <select
-              value={filterDiscipline}
-              onChange={(e) => setFilterDiscipline(e.target.value)}
-              className="w-full h-9 px-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-medium text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
-            >
-              <option value="all">كافة التخصصات</option>
-              {(Object.keys(WORK_DISCIPLINE_CONFIG) as WorkDiscipline[]).map((key) => (
-                <option key={key} value={key}>
-                  {WORK_DISCIPLINE_CONFIG[key].labelAr}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">
-              حالة البند
-            </label>
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
-              className="w-full h-9 px-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-medium text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
-            >
-              <option value="all">الكل ({computedRows.length})</option>
-              <option value="in_progress">قيد التنفيذ (أقل من 100%)</option>
-              <option value="completed">مكتمل 100%</option>
-              <option value="with_obstacles">بنود بها معوقات فقط</option>
-              <option value="overrun">تجاوز الحصر الكلي</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">
-              بحث في البنود والمعوقات
-            </label>
-            <div className="relative">
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="ابحث باسم البند، المعوق، أو المهندس..."
-                className="w-full h-9 pr-8 pl-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
-              />
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-2.5 pointer-events-none" />
-            </div>
-          </div>
-        </div>
+        </MobileFilterDrawer>
       </div>
 
       {/* Period Progress Summary Banner (shown when date range or engineer filter is active) */}
@@ -1758,8 +1784,8 @@ export const BoqProgressSection: React.FC<BoqProgressSectionProps> = ({
 
       {/* Add / Edit BOQ Item Modal */}
       {isItemModalOpen && canEdit && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white dark:bg-slate-900 w-full max-w-xl rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden my-auto">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-xl max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800 pb-safe sm:my-auto">
             <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400 flex items-center justify-center">
@@ -2003,8 +2029,8 @@ export const BoqProgressSection: React.FC<BoqProgressSectionProps> = ({
 
       {/* Import BOQ from Excel Modal */}
       {isImportModalOpen && canEdit && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white dark:bg-slate-900 w-full max-w-2xl rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden my-auto">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-2xl max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800 pb-safe sm:my-auto">
             <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
@@ -2178,8 +2204,8 @@ export const BoqProgressSection: React.FC<BoqProgressSectionProps> = ({
 
       {/* Delete BOQ Item Confirmation Modal */}
       {deletingItem && canEdit && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800 p-5 pb-safe space-y-4">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-950 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
                 <Trash2 className="w-5 h-5" />
@@ -2218,8 +2244,8 @@ export const BoqProgressSection: React.FC<BoqProgressSectionProps> = ({
 
       {/* Period Change Log & Engineer Additions Timeline Modal */}
       {modalHistoryData && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white dark:bg-slate-900 w-full max-w-2xl rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden my-auto flex flex-col max-h-[85vh]">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-2xl rounded-t-3xl sm:rounded-2xl shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800 overflow-hidden sm:my-auto flex flex-col max-h-[92dvh] sm:max-h-[85vh] pb-safe">
             <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">

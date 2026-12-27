@@ -18,6 +18,7 @@ import { IssueReport, Project, IssueStatus, IssuePriority, UserProfile } from '.
 import { ISSUE_TYPES_CONFIG, ISSUE_PRIORITY_CONFIG } from '../../config';
 import { dataService, formatFirestoreError } from '../../services/dataService';
 import { LoadOlderButton } from '../common/LoadOlderButton';
+import { MobileFilterDrawer } from '../common/MobileFilterDrawer';
 import {
   generateTabularSectionPdfBlob,
   triggerPdfDownload
@@ -237,7 +238,29 @@ export const AdminIssuesView: React.FC<Props> = ({ issues, projects, users = [],
       )}
 
       {/* Filter toolbar */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+      <MobileFilterDrawer
+        activeCount={
+          (filterProject !== 'all' ? 1 : 0) +
+          (filterAuthor !== 'all' ? 1 : 0) +
+          (filterPriority !== 'all' ? 1 : 0) +
+          (filterStatus !== 'all' ? 1 : 0)
+        }
+        label="تصفية البلاغات والعوائق"
+        onReset={
+          filterProject !== 'all' ||
+          filterAuthor !== 'all' ||
+          filterPriority !== 'all' ||
+          filterStatus !== 'all'
+            ? () => {
+                setFilterProject('all');
+                setFilterAuthor('all');
+                setFilterPriority('all');
+                setFilterStatus('all');
+              }
+            : undefined
+        }
+      >
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 sm:p-4 border border-slate-200 dark:border-slate-800 shadow-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
         <div>
           <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">المشروع</label>
           <select
@@ -297,6 +320,7 @@ export const AdminIssuesView: React.FC<Props> = ({ issues, projects, users = [],
           </select>
         </div>
       </div>
+      </MobileFilterDrawer>
 
       {/* Issues list */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -416,8 +440,8 @@ export const AdminIssuesView: React.FC<Props> = ({ issues, projects, users = [],
 
       {/* Admin Comment Drawer/Modal */}
       {selectedIssue && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 w-full max-w-lg rounded-2xl p-5 shadow-xl border border-slate-200 dark:border-slate-800 space-y-4">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-lg rounded-t-3xl sm:rounded-2xl p-5 pb-safe max-h-[92dvh] overflow-y-auto shadow-xl border-t sm:border border-slate-200 dark:border-slate-800 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
               <div>
                 <h3 className="font-bold text-slate-900 dark:text-white">

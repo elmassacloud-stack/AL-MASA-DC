@@ -360,10 +360,10 @@ export const ReviewUsersAccessModal: React.FC<ReviewUsersAccessModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+      className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-5 overflow-y-auto"
       dir="rtl"
     >
-      <div className="bg-white dark:bg-slate-900 w-full max-w-4xl rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div className="bg-white dark:bg-slate-900 w-full max-w-4xl rounded-t-3xl sm:rounded-2xl border-t sm:border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[90vh] pb-safe">
         {/* Modal Header */}
         <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3 bg-gradient-to-l from-slate-50 to-white dark:from-slate-900 dark:to-slate-900 shrink-0">
           <div className="min-w-0">
@@ -618,7 +618,7 @@ export const ReviewUsersAccessModal: React.FC<ReviewUsersAccessModalProps> = ({
 
                     {!activeUserDraft.reviewAllProjects && (
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="relative flex-1 min-w-[170px]">
+                        <div className="relative flex-1 min-w-0 sm:min-w-[170px]">
                           <input
                             type="text"
                             value={projectSearch}

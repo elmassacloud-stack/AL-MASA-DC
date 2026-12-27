@@ -304,13 +304,13 @@ export const MySubmissionsView: React.FC<Props> = ({
         </div>
 
         {/* Project Filter & Toggle Pills */}
-        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 w-full sm:w-auto">
           {accessibleProjects.length > 0 && (
             <select
               value={filterProjectId}
               onChange={(e) => setFilterProjectId(e.target.value)}
               aria-label="فلترة حسب المشروع"
-              className="h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              className="w-full sm:w-auto h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
             >
               <option value="all">كافة المشاريع ({accessibleProjects.length})</option>
               {accessibleProjects.map((p) => (
@@ -320,28 +320,28 @@ export const MySubmissionsView: React.FC<Props> = ({
               ))}
             </select>
           )}
-          <div className="flex items-center gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
+          <div className="grid grid-cols-2 sm:flex items-center gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl w-full sm:w-auto">
             <button
               onClick={() => setActiveTab('reports')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+              className={`flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all cursor-pointer whitespace-nowrap ${
                 activeTab === 'reports'
                   ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-xs'
                   : 'text-slate-600 dark:text-slate-400'
               }`}
             >
-              <FileText className="w-4 h-4" />
-              <span>التقارير اليومية ({myReports.length})</span>
+              <FileText className="w-4 h-4 shrink-0" />
+              <span>التقارير ({myReports.length})</span>
             </button>
             <button
               onClick={() => setActiveTab('issues')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+              className={`flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all cursor-pointer whitespace-nowrap ${
                 activeTab === 'issues'
                   ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-xs'
                   : 'text-slate-600 dark:text-slate-400'
               }`}
             >
-              <AlertTriangle className="w-4 h-4" />
-              <span>البلاغات والعوائق ({myIssues.length})</span>
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>البلاغات ({myIssues.length})</span>
             </button>
           </div>
         </div>
@@ -655,8 +655,8 @@ export const MySubmissionsView: React.FC<Props> = ({
           DETAILED REPORT MODAL
           ========================================================================= */}
       {selectedReport && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-          <div className="bg-white dark:bg-slate-900 w-full max-w-4xl rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 max-h-[90vh] flex flex-col my-auto">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-6 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-4xl rounded-t-3xl sm:rounded-2xl shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800 max-h-[92dvh] sm:max-h-[90vh] flex flex-col sm:my-auto pb-safe">
             {/* Modal Header */}
             <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
               <div>
@@ -683,7 +683,38 @@ export const MySubmissionsView: React.FC<Props> = ({
                   <span className="w-2.5 h-2.5 rounded-full bg-blue-600" />
                   <span>الأعمال المقدمة (Submitted Works)</span>
                 </h4>
-                <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+                {/* Mobile Cards: Submitted Works */}
+                <div className="sm:hidden space-y-2">
+                  {selectedReport.submittedWorks.length === 0 ? (
+                    <div className="py-3 text-center text-xs text-slate-400 rounded-xl border border-slate-200 dark:border-slate-800">
+                      لا توجد تقديمات مسجلة
+                    </div>
+                  ) : (
+                    selectedReport.submittedWorks.map((item, idx) => (
+                      <div
+                        key={item.id}
+                        className="p-3 rounded-xl bg-slate-50/80 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1.5 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono font-bold text-blue-600 dark:text-blue-400 truncate" dir="ltr">
+                            #{idx + 1} · {item.submittalNumber}
+                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span className="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 font-mono text-[10px] font-bold">
+                              R{item.rev}
+                            </span>
+                            <StatusBadge status={item.status} size="sm" />
+                          </div>
+                        </div>
+                        <p className="font-medium text-slate-800 dark:text-slate-200 leading-relaxed">
+                          {item.itemDescription}
+                        </p>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                <div className="hidden sm:block overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
                   <table className="w-full text-right border-collapse text-xs">
                     <thead className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                       <tr>
@@ -729,7 +760,38 @@ export const MySubmissionsView: React.FC<Props> = ({
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-600" />
                   <span>الأعمال المستلمة (Received Works)</span>
                 </h4>
-                <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+                {/* Mobile Cards: Received Works */}
+                <div className="sm:hidden space-y-2">
+                  {selectedReport.receivedWorks.length === 0 ? (
+                    <div className="py-3 text-center text-xs text-slate-400 rounded-xl border border-slate-200 dark:border-slate-800">
+                      لا توجد أعمال مستلمة مسجلة
+                    </div>
+                  ) : (
+                    selectedReport.receivedWorks.map((item, idx) => (
+                      <div
+                        key={item.id}
+                        className="p-3 rounded-xl bg-slate-50/80 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1.5 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 truncate" dir="ltr">
+                            #{idx + 1} · {item.submittalNumber}
+                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span className="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 font-mono text-[10px] font-bold">
+                              R{item.rev}
+                            </span>
+                            <StatusBadge status={item.status} size="sm" />
+                          </div>
+                        </div>
+                        <p className="font-medium text-slate-800 dark:text-slate-200 leading-relaxed">
+                          {item.itemDescription}
+                        </p>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                <div className="hidden sm:block overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
                   <table className="w-full text-right border-collapse text-xs">
                     <thead className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                       <tr>

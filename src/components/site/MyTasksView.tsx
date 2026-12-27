@@ -479,7 +479,7 @@ export const MyTasksView: React.FC<Props> = ({
                   <div className="flex justify-end pt-2 border-t border-slate-100 dark:border-slate-800">
                     <button
                       onClick={() => setCompletingTask(task)}
-                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold rounded-xl shadow-xs transition-colors flex items-center gap-2 cursor-pointer"
+                      className="w-full sm:w-auto min-h-[42px] px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold rounded-xl shadow-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
                     >
                       <CheckSquare className="w-4 h-4" />
                       <span>إنجاز المهمة وإرفاق الإثبات</span>
@@ -532,8 +532,8 @@ export const MyTasksView: React.FC<Props> = ({
 
       {/* Complete Task Modal */}
       {completingTask && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 w-full max-w-lg rounded-2xl shadow-xl border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-lg rounded-t-3xl sm:rounded-2xl shadow-xl border-t sm:border border-slate-200 dark:border-slate-800 p-5 pb-safe max-h-[92dvh] overflow-y-auto space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
               <div>
                 <h3 className="font-bold text-slate-900 dark:text-white">
@@ -614,8 +614,8 @@ export const MyTasksView: React.FC<Props> = ({
 
       {/* Read-Only Attachment Preview Modal */}
       {previewTarget && previewBlobUrl && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6">
-          <div className="bg-white dark:bg-slate-900 w-full max-w-5xl max-h-[92vh] rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-6">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-5xl max-h-[92dvh] rounded-t-3xl sm:rounded-2xl shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden pb-safe">
             <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center gap-2 min-w-0">
                 {renderFormatIcon(previewTarget.attachment.fileFormat)}

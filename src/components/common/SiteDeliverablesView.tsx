@@ -43,6 +43,7 @@ import { getAccessibleProjects, canAccessProject, canUserEdit } from '../../util
 import { matchesSmartSearch, prepareSmartSearchQuery } from '../../utils/smartSearch';
 import { GlassKpiStage, GlassKpiCard } from './GlassKpiCards';
 import { UploadProgressCard } from './UploadProgressCard';
+import { MobileFilterDrawer } from './MobileFilterDrawer';
 import {
   preparePdfFromFiles,
   formatFileSize,
@@ -567,9 +568,9 @@ export const SiteDeliverablesView: React.FC<Props> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 self-stretch lg:self-auto">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 self-stretch lg:self-auto">
           {/* Prominent Project Filter Dropdown */}
-          <div className="flex items-center gap-2 bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl px-3 h-10 flex-1 sm:flex-initial min-w-[220px]">
+          <div className="flex items-center gap-2 bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl px-3 h-10 w-full sm:w-auto sm:flex-initial min-w-0 sm:min-w-[220px]">
             <Building2 className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
             <label
               htmlFor="site-deliverables-project-filter"
@@ -582,7 +583,7 @@ export const SiteDeliverablesView: React.FC<Props> = ({
               aria-label="تصفية الملفات حسب المشروع"
               value={filterProjectId}
               onChange={(e) => setFilterProjectId(e.target.value)}
-              className="bg-transparent text-xs sm:text-sm font-bold text-slate-900 dark:text-white focus:outline-none w-full cursor-pointer"
+              className="bg-transparent text-xs sm:text-sm font-bold text-slate-900 dark:text-white focus:outline-none w-full min-w-0 cursor-pointer"
             >
               <option value="all" className="dark:bg-slate-900">
                 جميع المشاريع ({scopedDeliverables.length})
@@ -609,7 +610,7 @@ export const SiteDeliverablesView: React.FC<Props> = ({
             type="button"
             disabled={filteredDeliverables.length === 0 || isExportingPdf}
             onClick={() => void handleExportPdf()}
-            className="px-3.5 py-2.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
+            className="flex-1 sm:flex-initial min-h-[40px] px-3.5 py-2.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
           >
             {isExportingPdf ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -623,7 +624,7 @@ export const SiteDeliverablesView: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => setShowUploadForm((prev) => !prev)}
-              className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
+              className="flex-1 sm:flex-initial min-h-[40px] px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
             >
               {showUploadForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
               <span>{showUploadForm ? 'إخفاء نموذج الإرسال' : 'إرسال ملف جديد'}</span>
@@ -970,71 +971,88 @@ export const SiteDeliverablesView: React.FC<Props> = ({
       </GlassKpiStage>
 
       {/* Filters Bar */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-        <div className="relative lg:col-span-2">
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="بحث بالعنوان، اسم الملف، رقم الـ IR، أو المهندس..."
-            className="w-full h-10 pr-9 pl-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs sm:text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
-          />
-          <Search className="w-4 h-4 text-slate-400 absolute right-3 top-3 pointer-events-none" />
+      <MobileFilterDrawer
+        activeCount={
+          (searchQuery.trim() ? 1 : 0) +
+          (filterProjectId !== 'all' ? 1 : 0) +
+          (isAdmin ? (filterSenderId !== 'all' ? 1 : 0) : filterType !== 'all' ? 1 : 0) +
+          (filterStatus !== 'all' ? 1 : 0)
+        }
+        label="تصفية وبحث التسليمات"
+        onReset={() => {
+          setSearchQuery('');
+          setFilterProjectId('all');
+          setFilterSenderId('all');
+          setFilterType('all');
+          setFilterStatus('all');
+        }}
+      >
+        <div className="bg-white dark:bg-slate-900 rounded-2xl p-3 sm:p-4 border border-slate-200 dark:border-slate-800 shadow-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          <div className="relative lg:col-span-2">
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="بحث بالعنوان، اسم الملف، رقم الـ IR، أو المهندس..."
+              className="w-full h-10 pr-9 pl-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs sm:text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
+            />
+            <Search className="w-4 h-4 text-slate-400 absolute right-3 top-3 pointer-events-none" />
+          </div>
+
+          <select
+            aria-label="تصفية حسب المشروع"
+            value={filterProjectId}
+            onChange={(e) => setFilterProjectId(e.target.value)}
+            className="h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs sm:text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white font-semibold"
+          >
+            <option value="all">جميع المشاريع ({scopedDeliverables.length})</option>
+            {filterProjects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name} ({p.code}) — {projectCountsMap.get(p.id) || 0}
+              </option>
+            ))}
+          </select>
+
+          {isAdmin ? (
+            <select
+              value={filterSenderId}
+              onChange={(e) => setFilterSenderId(e.target.value)}
+              className="h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs sm:text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white font-semibold"
+            >
+              <option value="all">كل المرسلين (المهندسين)</option>
+              {uniqueSenders.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <select
+              value={filterType}
+              onChange={(e) => setFilterType(e.target.value)}
+              className="h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs sm:text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white font-semibold"
+            >
+              <option value="all">كل أنواع المستندات</option>
+              {typeEntries.map(([key, meta]) => (
+                <option key={key} value={key}>
+                  {meta.labelAr}
+                </option>
+              ))}
+            </select>
+          )}
+
+          <select
+            value={filterStatus}
+            onChange={(e) => setFilterStatus(e.target.value)}
+            className="h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs sm:text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white font-semibold"
+          >
+            <option value="all">كل الحالات</option>
+            <option value="pending_receipt">في انتظار الاستلام</option>
+            <option value="received">تم الاستلام والأرشفة</option>
+            <option value="needs_revision">يحتاج مراجعة</option>
+          </select>
         </div>
-
-        <select
-          aria-label="تصفية حسب المشروع"
-          value={filterProjectId}
-          onChange={(e) => setFilterProjectId(e.target.value)}
-          className="h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs sm:text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white font-semibold"
-        >
-          <option value="all">جميع المشاريع ({scopedDeliverables.length})</option>
-          {filterProjects.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name} ({p.code}) — {projectCountsMap.get(p.id) || 0}
-            </option>
-          ))}
-        </select>
-
-        {isAdmin ? (
-          <select
-            value={filterSenderId}
-            onChange={(e) => setFilterSenderId(e.target.value)}
-            className="h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs sm:text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white font-semibold"
-          >
-            <option value="all">كل المرسلين (المهندسين)</option>
-            {uniqueSenders.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <select
-            value={filterType}
-            onChange={(e) => setFilterType(e.target.value)}
-            className="h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs sm:text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white font-semibold"
-          >
-            <option value="all">كل أنواع المستندات</option>
-            {typeEntries.map(([key, meta]) => (
-              <option key={key} value={key}>
-                {meta.labelAr}
-              </option>
-            ))}
-          </select>
-        )}
-
-        <select
-          value={filterStatus}
-          onChange={(e) => setFilterStatus(e.target.value)}
-          className="h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs sm:text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white font-semibold"
-        >
-          <option value="all">كل الحالات</option>
-          <option value="pending_receipt">في انتظار الاستلام</option>
-          <option value="received">تم الاستلام والأرشفة</option>
-          <option value="needs_revision">يحتاج مراجعة</option>
-        </select>
-      </div>
+      </MobileFilterDrawer>
 
       {/* Deliverables List */}
       {filteredDeliverables.length === 0 ? (
@@ -1293,8 +1311,8 @@ export const SiteDeliverablesView: React.FC<Props> = ({
 
       {/* Inline PDF / Excel Preview Modal */}
       {previewTarget && previewBlobUrl && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
-          <div className="bg-white dark:bg-slate-900 w-full max-w-5xl h-[90vh] rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-5xl h-[92dvh] sm:h-[90vh] rounded-t-3xl sm:rounded-2xl shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden pb-safe">
             <div className="p-3 sm:p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
                 <h3 className="font-bold text-sm sm:text-base text-slate-900 dark:text-white truncate">
@@ -1414,8 +1432,8 @@ export const SiteDeliverablesView: React.FC<Props> = ({
 
       {/* Admin Receipt / Review Modal */}
       {reviewTarget && isAdmin && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-2xl p-5 shadow-xl border border-slate-200 dark:border-slate-800 space-y-4">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-2xl max-h-[92dvh] overflow-y-auto p-5 pb-safe shadow-xl border-t sm:border border-slate-200 dark:border-slate-800 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
               <div>
                 <h3 className="font-bold text-slate-900 dark:text-white text-sm sm:text-base">

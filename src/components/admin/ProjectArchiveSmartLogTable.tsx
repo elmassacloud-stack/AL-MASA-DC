@@ -54,6 +54,7 @@ import {
   RowR2MatchResult
 } from '../../utils/archiveLogMatcher';
 import { UploadProgressCard } from '../common/UploadProgressCard';
+import { MobileFilterDrawer } from '../common/MobileFilterDrawer';
 
 interface ProjectArchiveSmartLogTableProps {
   currentUser: UserProfile;
@@ -1125,96 +1126,110 @@ export const ProjectArchiveSmartLogTable: React.FC<ProjectArchiveSmartLogTablePr
               )}
 
               {/* Search + Status Filter + Linkage Filter */}
-              <div className="flex flex-col lg:flex-row gap-2.5">
-                <div className="relative flex-1">
-                  <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="ابحث بالكود (مثل SD_STR_0009 أو IR_ARCH_0001)، التوصيف، التخصص، أو التاريخ..."
-                    className="w-full pr-10 pl-9 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
-                  />
-                  {searchQuery && (
-                    <button
-                      type="button"
-                      onClick={() => setSearchQuery('')}
-                      aria-label="مسح البحث"
-                      className="absolute left-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  {/* Quick Missing INCOMING Filter */}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setAttachmentFilter((prev) => (prev === 'MISSING' ? 'ALL' : 'MISSING'))
-                    }
-                    className={`px-3 py-2 rounded-xl border text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                      attachmentFilter === 'MISSING'
-                        ? 'bg-rose-600 border-rose-600 text-white shadow-xs'
-                        : 'bg-rose-50/80 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-950/70'
-                    }`}
-                  >
-                    <FileWarning className="w-3.5 h-3.5 shrink-0" />
-                    <span>نواقص INCOMING</span>
-                    <span
-                      className={`px-1.5 py-0.2 rounded-md text-[10px] font-mono tabular-nums ${
-                        attachmentFilter === 'MISSING'
-                          ? 'bg-white/25 text-white'
-                          : 'bg-rose-200/70 dark:bg-rose-900/70 text-rose-800 dark:text-rose-200'
-                      }`}
-                    >
-                      {linkStats.missingIncoming.toLocaleString('en-US')}
-                    </span>
-                  </button>
-
-                  {/* Status Filter */}
-                  <div className="inline-flex items-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-0.5">
-                    {(
-                      [
-                        { id: 'ALL', label: 'كل الحالات' },
-                        { id: 'A', label: 'A' },
-                        { id: 'B', label: 'B' },
-                        { id: 'C', label: 'C / R&R' },
-                        { id: 'W', label: 'W' },
-                        { id: 'D', label: 'D' }
-                      ] as const
-                    ).map((opt) => (
+              <MobileFilterDrawer
+                activeCount={
+                  (searchQuery.trim() ? 1 : 0) +
+                  (statusFilter !== 'ALL' ? 1 : 0) +
+                  (attachmentFilter !== 'ALL' ? 1 : 0)
+                }
+                label="تصفية وبحث بنود اللوج"
+                onReset={() => {
+                  setSearchQuery('');
+                  setStatusFilter('ALL');
+                  setAttachmentFilter('ALL');
+                }}
+              >
+                <div className="flex flex-col lg:flex-row gap-2.5">
+                  <div className="relative flex-1">
+                    <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="ابحث بالكود (مثل SD_STR_0009 أو IR_ARCH_0001)، التوصيف، التخصص، أو التاريخ..."
+                      className="w-full pr-10 pl-9 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+                    />
+                    {searchQuery && (
                       <button
-                        key={opt.id}
                         type="button"
-                        onClick={() => setStatusFilter(opt.id)}
-                        className={`px-2.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
-                          statusFilter === opt.id
-                            ? 'bg-blue-600 text-white shadow-xs'
-                            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700'
-                        }`}
+                        onClick={() => setSearchQuery('')}
+                        aria-label="مسح البحث"
+                        className="absolute left-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
                       >
-                        {opt.label}
+                        <X className="w-3.5 h-3.5" />
                       </button>
-                    ))}
+                    )}
                   </div>
 
-                  {hasActiveFilters && (
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {/* Quick Missing INCOMING Filter */}
                     <button
                       type="button"
-                      onClick={() => {
-                        setSearchQuery('');
-                        setStatusFilter('ALL');
-                        setAttachmentFilter('ALL');
-                      }}
-                      className="px-2.5 py-2 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
+                      onClick={() =>
+                        setAttachmentFilter((prev) => (prev === 'MISSING' ? 'ALL' : 'MISSING'))
+                      }
+                      className={`px-3 py-2 rounded-xl border text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                        attachmentFilter === 'MISSING'
+                          ? 'bg-rose-600 border-rose-600 text-white shadow-xs'
+                          : 'bg-rose-50/80 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-950/70'
+                      }`}
                     >
-                      مسح الفلاتر
+                      <FileWarning className="w-3.5 h-3.5 shrink-0" />
+                      <span>نواقص INCOMING</span>
+                      <span
+                        className={`px-1.5 py-0.2 rounded-md text-[10px] font-mono tabular-nums ${
+                          attachmentFilter === 'MISSING'
+                            ? 'bg-white/25 text-white'
+                            : 'bg-rose-200/70 dark:bg-rose-900/70 text-rose-800 dark:text-rose-200'
+                        }`}
+                      >
+                        {linkStats.missingIncoming.toLocaleString('en-US')}
+                      </span>
                     </button>
-                  )}
+
+                    {/* Status Filter */}
+                    <div className="inline-flex items-center max-w-full overflow-x-auto no-scrollbar rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-0.5">
+                      {(
+                        [
+                          { id: 'ALL', label: 'كل الحالات' },
+                          { id: 'A', label: 'A' },
+                          { id: 'B', label: 'B' },
+                          { id: 'C', label: 'C / R&R' },
+                          { id: 'W', label: 'W' },
+                          { id: 'D', label: 'D' }
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setStatusFilter(opt.id)}
+                          className={`px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                            statusFilter === opt.id
+                              ? 'bg-blue-600 text-white shadow-xs'
+                              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {hasActiveFilters && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchQuery('');
+                          setStatusFilter('ALL');
+                          setAttachmentFilter('ALL');
+                        }}
+                        className="px-2.5 py-2 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
+                      >
+                        مسح الفلاتر
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
+              </MobileFilterDrawer>
             </div>
 
             {/* Table Body */}

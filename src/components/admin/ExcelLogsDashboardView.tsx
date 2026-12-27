@@ -56,6 +56,7 @@ import {
   triggerPdfDownload
 } from '../../utils/pdfReportExporter';
 import { GlassKpiStage, GlassKpiCard } from '../common/GlassKpiCards';
+import { MobileFilterDrawer } from '../common/MobileFilterDrawer';
 import {
   ExcelLogActiveItemChips,
   ExcelLogItemFilterPopover
@@ -861,18 +862,18 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => setIsExcludeMenuOpen((prev) => !prev)}
-                className={`inline-flex items-center justify-center gap-1 sm:gap-2 h-7 sm:h-9 px-2 sm:px-3 rounded-md sm:rounded-lg border text-[10px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                className={`inline-flex items-center justify-center gap-1.5 sm:gap-2 h-8.5 sm:h-9 px-2.5 sm:px-3 rounded-lg border text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                   kpis.excludedProjectsCount > 0
                     ? 'bg-[#EFF6FF] dark:bg-[#F59E0B]/10 border-[#BFDBFE] dark:border-[#F59E0B]/35 text-[#1D4ED8] dark:text-[#F59E0B]'
-                    : 'bg-white dark:bg-[#1A1A1A] border-[#E2E8F0] dark:border-[#262626] text-[#475569] dark:text-[#F4F4F5] hover:bg-[#EFF6FF] dark:hover:bg-[#222222] hover:border-[#BFDBFE] dark:hover:border-[#333333] hover:text-[#1D4ED8] dark:hover:text-[#F59E0B]'
+                    : 'bg-white dark:bg-[#1A1A1A] border-[#E2E8F0] dark:border-[#262626] text-[#475569] dark:text-[#F4F4F5] hover:bg-[#EFF6FF] dark:hover:bg-[#222222] hover:border-[#BFDBFE] dark:hover:border-[#333333] hover:text-[#1D4ED8] dark:hover:text-[#F5B301]'
                 }`}
               >
-                <SlidersHorizontal className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">نطاق المشاريع</span>
                 {kpis.excludedProjectsCount > 0 && (
                   <span
                     dir="ltr"
-                    className="font-mono tabular-nums px-1 sm:px-1.5 py-0.5 rounded bg-[#BFDBFE] dark:bg-[#F59E0B]/20 text-[#1D4ED8] dark:text-[#F59E0B] text-[9px] sm:text-[10px] leading-none"
+                    className="font-mono tabular-nums px-1.5 py-0.5 rounded bg-[#BFDBFE] dark:bg-[#F59E0B]/20 text-[#1D4ED8] dark:text-[#F59E0B] text-[9.5px] sm:text-[10px] leading-none"
                   >
                     -{kpis.excludedProjectsCount}
                   </span>
@@ -880,7 +881,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
               </button>
 
               {isExcludeMenuOpen && (
-                <div className="absolute right-0 sm:right-auto sm:left-0 mt-2 w-[calc(100vw-2rem)] max-w-[320px] sm:w-80 z-30 bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#262626] rounded-xl shadow-lg dark:shadow-none p-3 space-y-2.5">
+                <div className="fixed inset-x-3 top-20 sm:inset-auto sm:absolute sm:left-0 sm:top-full sm:mt-2 sm:w-80 z-40 bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#262626] rounded-xl shadow-xl dark:shadow-black/60 p-3 space-y-2.5">
                   <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E2E8F0] dark:border-[#262626]">
                     <span className="text-xs font-extrabold text-[#0F172A] dark:text-[#F4F4F5]">
                       المشاريع الداخلة في التحليل
@@ -962,9 +963,9 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenUploadCenter?.()}
-                className="inline-flex items-center justify-center gap-1 sm:gap-1.5 h-7 sm:h-9 px-2 sm:px-3 rounded-md sm:rounded-lg border border-[#BFDBFE] dark:border-[#F59E0B]/35 bg-[#EFF6FF] dark:bg-[#F59E0B]/10 hover:bg-[#DBEAFE] dark:hover:bg-[#F59E0B]/20 text-[#1D4ED8] dark:text-[#F59E0B] text-[10px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1.5 h-8.5 sm:h-9 px-2.5 sm:px-3 rounded-lg border border-[#BFDBFE] dark:border-[#F59E0B]/35 bg-[#EFF6FF] dark:bg-[#F59E0B]/10 hover:bg-[#DBEAFE] dark:hover:bg-[#F59E0B]/20 text-[#1D4ED8] dark:text-[#F59E0B] text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
               >
-                <UploadCloud className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                <UploadCloud className="w-3.5 h-3.5" />
                 <span>مركز الرفع</span>
               </button>
             )}
@@ -973,9 +974,9 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
               type="button"
               onClick={() => void refreshFromCloud()}
               disabled={isLoadingCloud}
-              className="inline-flex items-center justify-center gap-1 sm:gap-1.5 h-7 sm:h-9 px-2 sm:px-3 rounded-md sm:rounded-lg border border-[#E2E8F0] dark:border-[#262626] bg-white dark:bg-[#1A1A1A] hover:bg-[#EFF6FF] dark:hover:bg-[#222222] hover:border-[#BFDBFE] dark:hover:border-[#333333] text-[#475569] dark:text-[#F4F4F5] hover:text-[#1D4ED8] dark:hover:text-[#F59E0B] text-[10px] sm:text-xs font-bold transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-1.5 h-8.5 sm:h-9 px-2.5 sm:px-3 rounded-lg border border-[#E2E8F0] dark:border-[#262626] bg-white dark:bg-[#1A1A1A] hover:bg-[#EFF6FF] dark:hover:bg-[#222222] hover:border-[#BFDBFE] dark:hover:border-[#333333] text-[#475569] dark:text-[#F4F4F5] hover:text-[#1D4ED8] dark:hover:text-[#F59E0B] text-[11px] sm:text-xs font-bold transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
             >
-              <RefreshCw className={`w-3 h-3 sm:w-3.5 sm:h-3.5 ${isLoadingCloud ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoadingCloud ? 'animate-spin' : ''}`} />
               <span>تحديث</span>
             </button>
 
@@ -983,12 +984,12 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
               type="button"
               onClick={() => void handleExportPdf()}
               disabled={isExportingPdf || includedProjectRows.length === 0}
-              className="inline-flex items-center justify-center gap-1 sm:gap-1.5 h-7 sm:h-9 px-2 sm:px-3.5 rounded-md sm:rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] dark:bg-[#DC2626] dark:hover:bg-[#B91C1C] text-white text-[10px] sm:text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shadow-sm dark:shadow-none"
+              className="inline-flex items-center justify-center gap-1.5 h-8.5 sm:h-9 px-3 sm:px-3.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] dark:bg-[#DC2626] dark:hover:bg-[#B91C1C] text-white text-[11px] sm:text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shadow-sm dark:shadow-none"
             >
               {isExportingPdf ? (
-                <Loader2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 animate-spin" />
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
-                <FileDown className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                <FileDown className="w-3.5 h-3.5" />
               )}
               <span>{isExportingPdf ? 'جاري التجهيز...' : 'تصدير PDF'}</span>
             </button>
@@ -997,11 +998,11 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
 
         {/* Source Scope Switcher (visible when standalone logs exist) */}
         {standaloneProjects.length > 0 && (
-          <div className="mt-2.5 pt-2.5 border-t border-[#F1F5F9] dark:border-[#222222] flex flex-wrap items-center justify-between gap-2">
+          <div className="mt-2.5 pt-2.5 border-t border-[#F1F5F9] dark:border-[#222222] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <span className="text-[11px] font-bold text-[#64748B] dark:text-[#A1A1AA]">
               مصدر البيانات المعروضة:
             </span>
-            <div className="inline-flex items-center p-0.5 rounded-lg bg-[#F1F5F9] dark:bg-[#1A1A1A] border border-[#E2E8F0] dark:border-[#262626]">
+            <div className="w-full sm:w-auto grid grid-cols-3 sm:inline-flex items-center p-0.5 rounded-lg bg-[#F1F5F9] dark:bg-[#1A1A1A] border border-[#E2E8F0] dark:border-[#262626] gap-0.5">
               {(
                 [
                   {
@@ -1010,25 +1011,28 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                   },
                   {
                     id: 'app',
-                    label: `مشاريع التطبيق (${accessibleProjects.length})`
+                    label: `التطبيق (${accessibleProjects.length})`,
+                    desktopLabel: `مشاريع التطبيق (${accessibleProjects.length})`
                   },
                   {
                     id: 'standalone',
-                    label: `لوجات مستقلة (${standaloneProjects.length})`
+                    label: `مستقلة (${standaloneProjects.length})`,
+                    desktopLabel: `لوجات مستقلة (${standaloneProjects.length})`
                   }
-                ] as const
+                ] as Array<{ id: 'all' | 'app' | 'standalone'; label: string; desktopLabel?: string }>
               ).map((opt) => (
                 <button
                   key={opt.id}
                   type="button"
                   onClick={() => setSourceScope(opt.id)}
-                  className={`px-2.5 py-1 rounded-md text-[10.5px] sm:text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[30px] sm:min-h-0 px-2 sm:px-2.5 py-1 rounded-md text-[10.5px] sm:text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap text-center ${
                     sourceScope === opt.id
                       ? 'bg-[#2563EB] dark:bg-[#F59E0B] text-white dark:text-[#0A0A0A]'
                       : 'text-[#475569] dark:text-[#A1A1AA] hover:text-[#0F172A] dark:hover:text-[#F4F4F5]'
                   }`}
                 >
-                  {opt.label}
+                  <span className="sm:hidden">{opt.label}</span>
+                  <span className="hidden sm:inline">{opt.desktopLabel || opt.label}</span>
                 </button>
               ))}
             </div>
@@ -1563,7 +1567,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
 
           {/* Projects Comparison Table */}
           <section className="bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#262626] shadow-sm dark:shadow-none rounded-2xl overflow-hidden">
-            <div className="p-4 sm:p-5 border-b border-[#E2E8F0] dark:border-[#262626] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+            <div className="p-3 sm:p-5 border-b border-[#E2E8F0] dark:border-[#262626] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 sm:gap-3">
               <div className="hidden md:block">
                 <h2 className="text-sm sm:text-base font-extrabold text-[#0F172A] dark:text-[#F4F4F5]">
                   جدول مقارنة المشاريع (<span className="font-mono tabular-nums">{displayedProjectRows.length}</span>)
@@ -1573,27 +1577,40 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                 </p>
               </div>
 
+              <MobileFilterDrawer
+                label={`تصفية المشاريع (${displayedProjectRows.length})`}
+                activeCount={
+                  (searchQuery.trim() ? 1 : 0) +
+                  (freshnessFilter !== 'all' ? 1 : 0) +
+                  (projectFilter !== 'all' ? 1 : 0)
+                }
+                onReset={() => {
+                  setSearchQuery('');
+                  setFreshnessFilter('all');
+                  setProjectFilter('all');
+                }}
+              >
               <div className="flex flex-wrap items-center gap-2">
                 {/* Search input */}
-                <div className="relative flex-1 sm:flex-initial sm:w-48">
+                <div className="relative w-full sm:flex-initial sm:w-48">
                   <Search className="w-3.5 h-3.5 text-[#64748B] dark:text-[#A1A1AA] absolute right-2.5 top-2.5 pointer-events-none" />
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="بحث باسم المشروع أو الملف..."
-                    className="w-full h-8.5 pr-8 pl-3 rounded-lg bg-[#F8FAFC] dark:bg-[#1A1A1A] border border-[#E2E8F0] dark:border-[#262626] text-xs text-[#0F172A] dark:text-[#F4F4F5] placeholder:text-[#94A3B8] dark:placeholder:text-[#71717A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30 dark:focus:ring-[#F59E0B]/30 focus:border-[#2563EB] dark:focus:border-[#F59E0B]"
+                    className="w-full h-9 sm:h-8.5 pr-8 pl-3 rounded-lg bg-[#F8FAFC] dark:bg-[#1A1A1A] border border-[#E2E8F0] dark:border-[#262626] text-xs text-[#0F172A] dark:text-[#F4F4F5] placeholder:text-[#94A3B8] dark:placeholder:text-[#71717A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30 dark:focus:ring-[#F59E0B]/30 focus:border-[#2563EB] dark:focus:border-[#F59E0B]"
                   />
                 </div>
 
                 {/* Freshness Time-Window Filter */}
-                <div className="inline-flex items-center gap-1 h-8.5 px-2 rounded-lg bg-[#F8FAFC] dark:bg-[#1A1A1A] border border-[#E2E8F0] dark:border-[#262626]">
+                <div className="flex-1 sm:flex-initial inline-flex items-center gap-1 h-9 sm:h-8.5 px-2 rounded-lg bg-[#F8FAFC] dark:bg-[#1A1A1A] border border-[#E2E8F0] dark:border-[#262626]">
                   <Calendar className="w-3.5 h-3.5 text-[#64748B] dark:text-[#A1A1AA] shrink-0" />
                   <select
                     aria-label="تصفية اللوجات حسب حداثة التحديث"
                     value={freshnessFilter}
                     onChange={(e) => setFreshnessFilter(e.target.value as LogFreshnessFilter)}
-                    className="bg-transparent text-[11px] font-bold text-[#0F172A] dark:text-[#F4F4F5] focus:outline-none cursor-pointer"
+                    className="w-full bg-transparent text-[11px] font-bold text-[#0F172A] dark:text-[#F4F4F5] focus:outline-none cursor-pointer"
                   >
                     <option value="all">كل فترات التحديث</option>
                     <option value="7d">محدّث آخر 7 أيام</option>
@@ -1611,7 +1628,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                         ? setCompareProjectIds([])
                         : handleAutoCompareTopProjects()
                     }
-                    className={`inline-flex items-center gap-1 h-8.5 px-2.5 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`inline-flex items-center justify-center gap-1 h-9 sm:h-8.5 px-2.5 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
                       compareProjectIds.length >= 2
                         ? 'bg-blue-600 text-white border-blue-600 dark:bg-[#F59E0B] dark:text-[#0A0A0A] dark:border-[#F59E0B]'
                         : 'bg-white dark:bg-[#1A1A1A] text-[#475569] dark:text-[#D4D4D8] border-[#E2E8F0] dark:border-[#262626] hover:border-blue-400 dark:hover:border-[#F59E0B]'
@@ -1627,30 +1644,32 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                 )}
 
                 {/* Segmented filter */}
-                <div className="inline-flex items-center p-0.5 rounded-lg bg-[#F1F5F9] dark:bg-[#1A1A1A] border border-[#E2E8F0] dark:border-[#262626]">
+                <div className="w-full sm:w-auto grid grid-cols-4 sm:inline-flex items-center p-0.5 rounded-lg bg-[#F1F5F9] dark:bg-[#1A1A1A] border border-[#E2E8F0] dark:border-[#262626] gap-0.5">
                   {(
                     [
                       { id: 'all', label: 'الكل' },
                       { id: 'analyzed', label: 'مُحلَّل' },
-                      { id: 'needs_attention', label: 'بحاجة لمتابعة' },
+                      { id: 'needs_attention', label: 'متابعة', desktopLabel: 'بحاجة لمتابعة' },
                       { id: 'missing', label: 'بدون لوج' }
-                    ] as const
+                    ] as Array<{ id: 'all' | 'analyzed' | 'needs_attention' | 'missing'; label: string; desktopLabel?: string }>
                   ).map((opt) => (
                     <button
                       key={opt.id}
                       type="button"
                       onClick={() => setProjectFilter(opt.id)}
-                      className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      className={`min-h-[30px] sm:min-h-0 px-1.5 sm:px-2.5 py-1 rounded-md text-[10.5px] sm:text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap text-center ${
                         projectFilter === opt.id
                           ? 'bg-[#2563EB] dark:bg-[#F59E0B] text-white dark:text-[#0A0A0A] shadow-2xs dark:shadow-none'
                           : 'bg-[#F1F5F9] dark:bg-transparent text-[#475569] dark:text-[#A1A1AA] hover:text-[#0F172A] dark:hover:text-[#F4F4F5]'
                       }`}
                     >
-                      {opt.label}
+                      <span className="sm:hidden">{opt.label}</span>
+                      <span className="hidden sm:inline">{opt.desktopLabel || opt.label}</span>
                     </button>
                   ))}
                 </div>
               </div>
+              </MobileFilterDrawer>
             </div>
 
             {displayedProjectRows.length === 0 ? (

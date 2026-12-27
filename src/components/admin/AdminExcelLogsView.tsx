@@ -70,6 +70,7 @@ import {
 } from '../../services/r2Storage';
 import { UploadProgressCard } from '../common/UploadProgressCard';
 import { GlassKpiStage, GlassKpiCard } from '../common/GlassKpiCards';
+import { MobileFilterDrawer } from '../common/MobileFilterDrawer';
 import {
   parseDriveExcelWorkbook,
   getEffectiveSheetHeaders,
@@ -2930,12 +2931,12 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 type="button"
                 disabled={isClearingAllLogs || isParsing}
                 onClick={() => setConfirmClearAllLogs(true)}
-                className="flex-1 sm:flex-none min-h-[30px] sm:min-h-[44px] px-2 sm:px-3.5 py-1 sm:py-2 bg-[#FEF2F2] hover:bg-red-100 dark:bg-[#DC2626]/12 dark:hover:bg-[#DC2626]/22 border border-[#FECACA] dark:border-[#F87171]/30 disabled:opacity-50 text-[#DC2626] dark:text-[#F87171] rounded-md sm:rounded-xl text-[10px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation"
+                className="flex-1 sm:flex-none min-h-[38px] sm:min-h-[44px] px-2.5 sm:px-3.5 py-1.5 sm:py-2 bg-[#FEF2F2] hover:bg-red-100 dark:bg-[#DC2626]/12 dark:hover:bg-[#DC2626]/22 border border-[#FECACA] dark:border-[#F87171]/30 disabled:opacity-50 text-[#DC2626] dark:text-[#F87171] rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation"
               >
                 {isClearingAllLogs ? (
-                  <Loader2 className="w-3 h-3 sm:w-4 sm:h-4 animate-spin" />
+                  <Loader2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin" />
                 ) : (
-                  <Trash2 className="w-3 h-3 sm:w-4 sm:h-4" />
+                  <Trash2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 )}
                 <span>حذف كل شيتات اللوج</span>
               </button>
@@ -2947,12 +2948,12 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   type="button"
                   disabled={isParsing || sortedProjects.length === 0}
                   onClick={() => triggerReplaceUploadForProject(activeProject.id, activeEntry?.id)}
-                  className="flex-1 sm:flex-none min-h-[30px] sm:min-h-[44px] px-2 sm:px-4 py-1 sm:py-2 bg-[#2563EB] hover:bg-[#1D4ED8] active:bg-[#1E40AF] dark:bg-[#F59E0B] dark:hover:bg-[#D97706] dark:active:bg-[#B45309] disabled:opacity-50 disabled:cursor-not-allowed text-white dark:text-[#0A0A0A] rounded-md sm:rounded-xl text-[10px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation shadow-sm dark:shadow-none"
+                  className="flex-1 sm:flex-none min-h-[38px] sm:min-h-[44px] px-2.5 sm:px-4 py-1.5 sm:py-2 bg-[#2563EB] hover:bg-[#1D4ED8] active:bg-[#1E40AF] dark:bg-[#F59E0B] dark:hover:bg-[#D97706] dark:active:bg-[#B45309] disabled:opacity-50 disabled:cursor-not-allowed text-white dark:text-[#0A0A0A] rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation shadow-sm dark:shadow-none"
                 >
                   {isParsing ? (
-                    <Loader2 className="w-3 h-3 sm:w-4 sm:h-4 animate-spin" />
+                    <Loader2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin" />
                   ) : (
-                    <RefreshCw className="w-3 h-3 sm:w-4 sm:h-4" />
+                    <RefreshCw className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                   )}
                   <span>رفع نسخة محدّثة</span>
                 </button>
@@ -2960,9 +2961,9 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   type="button"
                   disabled={isParsing || sortedProjects.length === 0}
                   onClick={() => triggerUploadForProject(activeProject.id, null)}
-                  className="flex-1 sm:flex-none min-h-[30px] sm:min-h-[44px] px-2 sm:px-3.5 py-1 sm:py-2 bg-[#F1F5F9] hover:bg-[#E2E8F0] dark:bg-[#1A1A1A] dark:hover:bg-[#262626] border border-[#E2E8F0] dark:border-[#262626] disabled:opacity-50 disabled:cursor-not-allowed text-[#475569] dark:text-[#F4F4F5] rounded-md sm:rounded-xl text-[10px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation"
+                  className="flex-1 sm:flex-none min-h-[38px] sm:min-h-[44px] px-2.5 sm:px-3.5 py-1.5 sm:py-2 bg-[#F1F5F9] hover:bg-[#E2E8F0] dark:bg-[#1A1A1A] dark:hover:bg-[#262626] border border-[#E2E8F0] dark:border-[#262626] disabled:opacity-50 disabled:cursor-not-allowed text-[#475569] dark:text-[#F4F4F5] rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation"
                 >
-                  <Plus className="w-3 h-3 sm:w-4 sm:h-4" />
+                  <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                   <span>إضافة ملف آخر</span>
                 </button>
               </>
@@ -2971,12 +2972,12 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 type="button"
                 disabled={isParsing || sortedProjects.length === 0}
                 onClick={() => triggerUploadForProject(undefined, null)}
-                className="flex-1 sm:flex-none min-h-[30px] sm:min-h-[44px] px-2.5 sm:px-4 py-1 sm:py-2 bg-[#2563EB] hover:bg-[#1D4ED8] active:bg-[#1E40AF] dark:bg-[#F59E0B] dark:hover:bg-[#D97706] dark:active:bg-[#B45309] disabled:opacity-50 disabled:cursor-not-allowed text-white dark:text-[#0A0A0A] rounded-md sm:rounded-xl text-[10px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation shadow-sm dark:shadow-none"
+                className="flex-1 sm:flex-none min-h-[38px] sm:min-h-[44px] px-3 sm:px-4 py-1.5 sm:py-2 bg-[#2563EB] hover:bg-[#1D4ED8] active:bg-[#1E40AF] dark:bg-[#F59E0B] dark:hover:bg-[#D97706] dark:active:bg-[#B45309] disabled:opacity-50 disabled:cursor-not-allowed text-white dark:text-[#0A0A0A] rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation shadow-sm dark:shadow-none"
               >
                 {isParsing ? (
-                  <Loader2 className="w-3 h-3 sm:w-4 sm:h-4 animate-spin" />
+                  <Loader2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin" />
                 ) : (
-                  <Plus className="w-3 h-3 sm:w-4 sm:h-4" />
+                  <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 )}
                 <span>
                   {activeProject
@@ -3151,7 +3152,17 @@ export const AdminExcelLogsView: React.FC<Props> = ({
       {selectedProjectTab === 'all' && (
         <div className="space-y-5">
           {/* Cross-Projects Date Filter Panel */}
-          <div className="bg-white dark:bg-[#121212] rounded-2xl p-4 sm:p-5 border border-[#E2E8F0] dark:border-[#262626] shadow-sm dark:shadow-none space-y-3.5">
+          <MobileFilterDrawer
+            activeCount={dateFilterActive ? 1 : 0}
+            label="فلتر التاريخ والفترات"
+            summary={dateFilterActive ? activeDateFilterLabel : undefined}
+            onReset={
+              dateFilterActive
+                ? () => setDateFilter((prev) => ({ ...DEFAULT_DATE_FILTER, field: prev.field }))
+                : undefined
+            }
+          >
+          <div className="bg-white dark:bg-[#121212] rounded-2xl p-3.5 sm:p-5 border border-[#E2E8F0] dark:border-[#262626] shadow-sm dark:shadow-none space-y-3.5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div className="flex flex-wrap items-center gap-2">
                 <Calendar className="w-4 h-4 text-[#2563EB] dark:text-[#F59E0B] shrink-0" />
@@ -3475,6 +3486,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
               </div>
             )}
           </div>
+          </MobileFilterDrawer>
 
           {/* Global Cross-Projects KPI Strip */}
           <GlassKpiStage columns={4} ariaLabel="ملخص شيتات اللوج عبر المشاريع">
@@ -4328,7 +4340,17 @@ export const AdminExcelLogsView: React.FC<Props> = ({
           {activeView === 'dates' && dateTimelineSummary && fullDateMeta && (
             <div className="p-4 sm:p-6 space-y-6 dark:bg-[#08090C]">
               {/* Date Filter Controls Card */}
-              <div className="p-4 sm:p-5 rounded-xl bg-slate-50/80 dark:bg-[#121212] border border-slate-200 dark:border-[#262626] space-y-4">
+              <MobileFilterDrawer
+                activeCount={dateFilterActive ? 1 : 0}
+                label="فلتر التاريخ والفترة الزمنية"
+                summary={dateFilterActive ? activeDateFilterLabel : undefined}
+                onReset={
+                  dateFilterActive
+                    ? () => setDateFilter((prev) => ({ ...DEFAULT_DATE_FILTER, field: prev.field }))
+                    : undefined
+                }
+              >
+              <div className="p-3.5 sm:p-5 rounded-xl bg-slate-50/80 dark:bg-[#121212] border border-slate-200 dark:border-[#262626] space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <h3 className="text-sm font-bold text-slate-900 dark:text-[#F4F4F5] flex items-center gap-2">
@@ -4618,6 +4640,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   )}
                 </div>
               </div>
+              </MobileFilterDrawer>
 
               {/* Period KPI Summary Cards */}
               <GlassKpiStage columns={4} ariaLabel="ملخص الفترة الزمنية">
@@ -5616,6 +5639,15 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 </div>
 
                 {/* Overview Filters Toolbar (mirrors sub-sheet filters: search, approval status, discipline) */}
+                <MobileFilterDrawer
+                  activeCount={
+                    (overviewTableSearch.trim() ? 1 : 0) +
+                    (overviewFilterStatus !== 'all' ? 1 : 0) +
+                    (overviewFilterDiscipline !== 'all' ? 1 : 0)
+                  }
+                  label="تصفية وبحث الأوراق والبنود"
+                  onReset={overviewFilterActive ? resetOverviewFilters : undefined}
+                >
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
                   <div className="relative sm:col-span-1">
                     <Search className="w-4 h-4 text-slate-400 dark:text-[#A1A1AA] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -5689,6 +5721,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                     </select>
                   )}
                 </div>
+                </MobileFilterDrawer>
 
                 {filteredOverviewSheets.length === 0 ? (
                   <div className="py-10 text-center text-xs font-bold text-slate-500 dark:text-[#A1A1AA] bg-slate-50 dark:bg-[#121212] rounded-xl border border-dashed border-slate-300 dark:border-[#262626] space-y-2.5">
@@ -6755,6 +6788,24 @@ export const AdminExcelLogsView: React.FC<Props> = ({
               )}
 
               {/* Filters Toolbar */}
+              <MobileFilterDrawer
+                activeCount={
+                  (tableSearch.trim() ? 1 : 0) +
+                  (filterStatus !== 'all' ? 1 : 0) +
+                  (filterDiscipline !== 'all' ? 1 : 0)
+                }
+                label="تصفية وبحث صفوف الورقة"
+                onReset={
+                  tableSearch.trim() || filterStatus !== 'all' || filterDiscipline !== 'all'
+                    ? () => {
+                        setTableSearch('');
+                        setFilterStatus('all');
+                        setFilterDiscipline('all');
+                        setVisibleCount(ROWS_PER_PAGE);
+                      }
+                    : undefined
+                }
+              >
               <div
                 className={`grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs ${
                   activeSheetAnalytics.supersededCount > 0
@@ -6832,6 +6883,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                   </select>
                 )}
               </div>
+              </MobileFilterDrawer>
 
               {/* Sheet Data Table */}
               {filteredRows.length === 0 ? (
@@ -7101,11 +7153,11 @@ export const AdminExcelLogsView: React.FC<Props> = ({
       {/* Full Row Inspector Modal */}
       {inspectRow && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 dark:bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/60 dark:bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setInspectRow(null)}
         >
           <div
-            className="bg-white dark:bg-[#121212] w-full max-w-2xl max-h-[85vh] rounded-2xl shadow-2xl border border-slate-200 dark:border-[#262626] flex flex-col overflow-hidden"
+            className="bg-white dark:bg-[#121212] w-full max-w-2xl max-h-[92dvh] sm:max-h-[85vh] rounded-t-3xl sm:rounded-2xl shadow-2xl border-t sm:border border-slate-200 dark:border-[#262626] flex flex-col overflow-hidden pb-safe"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-[#262626]">
@@ -7222,13 +7274,13 @@ export const AdminExcelLogsView: React.FC<Props> = ({
       {/* Confirm Delete All Uploaded Excel Logs Modal */}
       {confirmClearAllLogs && (
         <div
-          className="fixed inset-0 z-50 bg-slate-950/60 dark:bg-black/75 backdrop-blur-[2px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-950/60 dark:bg-black/75 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => {
             if (!isClearingAllLogs) setConfirmClearAllLogs(false);
           }}
         >
           <div
-            className="w-full max-w-md bg-white dark:bg-[#121212] rounded-2xl border border-slate-200 dark:border-[#262626] shadow-2xl p-5 space-y-4"
+            className="w-full max-w-md bg-white dark:bg-[#121212] rounded-t-3xl sm:rounded-2xl border-t sm:border border-slate-200 dark:border-[#262626] shadow-2xl p-5 pb-safe space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start gap-3">
@@ -7279,13 +7331,13 @@ export const AdminExcelLogsView: React.FC<Props> = ({
       {/* Active Sheet PDF Export Options Modal */}
       {isSheetPdfModalOpen && activeSheetAnalytics && activeEntry && (
         <div
-          className="fixed inset-0 z-50 bg-slate-950/60 dark:bg-black/75 backdrop-blur-[2px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-950/60 dark:bg-black/75 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => {
             if (!isExportingPdf) setIsSheetPdfModalOpen(false);
           }}
         >
           <div
-            className="w-full max-w-lg bg-white dark:bg-[#121212] rounded-2xl border border-slate-200 dark:border-[#262626] shadow-2xl p-5 space-y-4"
+            className="w-full max-w-lg bg-white dark:bg-[#121212] rounded-t-3xl sm:rounded-2xl border-t sm:border border-slate-200 dark:border-[#262626] shadow-2xl p-5 pb-safe max-h-[92dvh] overflow-y-auto space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3 border-b border-slate-100 dark:border-[#262626] pb-3">
@@ -7407,11 +7459,11 @@ export const AdminExcelLogsView: React.FC<Props> = ({
       {/* SCAN PDF Preview Modal */}
       {scanPreviewTarget && scanPreviewBlobUrl && (
         <div
-          className="fixed inset-0 z-50 bg-slate-950/75 dark:bg-black/80 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
+          className="fixed inset-0 z-50 bg-slate-950/75 dark:bg-black/80 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={handleCloseScanPreview}
         >
           <div
-            className="w-full max-w-5xl h-[90vh] flex flex-col rounded-2xl bg-white dark:bg-[#121212] border border-slate-200 dark:border-[#262626] shadow-2xl overflow-hidden"
+            className="w-full max-w-5xl h-[92dvh] sm:h-[90vh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#121212] border-t sm:border border-slate-200 dark:border-[#262626] shadow-2xl overflow-hidden pb-safe"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-4 py-3 border-b border-slate-200 dark:border-[#262626] flex flex-wrap items-center justify-between gap-2">

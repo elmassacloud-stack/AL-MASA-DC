@@ -48,6 +48,7 @@ import {
 } from '../../types';
 import { GlassKpiStage, GlassKpiCard } from '../common/GlassKpiCards';
 import { ChartAxisTick, useIsCompactChart } from '../common/ChartAxisTick';
+import { MobileFilterDrawer } from '../common/MobileFilterDrawer';
 import { WORK_DISCIPLINE_CONFIG } from '../../config';
 import { dataService, formatFirestoreError } from '../../services/dataService';
 import {
@@ -656,12 +657,12 @@ export const AdminProjectsView: React.FC<Props> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
           <button
             type="button"
             disabled={filteredProjects.length === 0 || isExportingPdf}
             onClick={() => void handleExportPdf()}
-            className="min-h-[42px] px-3.5 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+            className="flex-1 sm:flex-none min-h-[42px] px-3.5 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
           >
             {isExportingPdf ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -675,7 +676,7 @@ export const AdminProjectsView: React.FC<Props> = ({
             <button
               type="button"
               onClick={handleOpenCreateModal}
-              className="min-h-[42px] px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+              className="flex-1 sm:flex-none min-h-[42px] px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
             >
               <Plus className="w-4 h-4" />
               <span>إضافة مشروع جديد</span>
@@ -771,12 +772,12 @@ export const AdminProjectsView: React.FC<Props> = ({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <div className="inline-flex p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
+              <div className="w-full sm:w-auto grid grid-cols-2 sm:inline-flex p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
                 <button
                   type="button"
                   onClick={() => setChartViewMode('percent')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                  className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                     chartViewMode === 'percent'
                       ? 'bg-blue-600 text-white shadow-xs'
                       : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
@@ -787,13 +788,13 @@ export const AdminProjectsView: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => setChartViewMode('counts')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                  className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                     chartViewMode === 'counts'
                       ? 'bg-blue-600 text-white shadow-xs'
                       : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
-                  المنفذ مقابل المخطط (العدد)
+                  المنفذ مقابل المخطط
                 </button>
               </div>
             </div>
@@ -1112,6 +1113,23 @@ export const AdminProjectsView: React.FC<Props> = ({
       )}
 
       {/* Search & Filters */}
+      <MobileFilterDrawer
+        activeCount={
+          (searchQuery.trim() ? 1 : 0) +
+          (statusFilter !== 'all' ? 1 : 0) +
+          (disciplineFilter !== 'all' ? 1 : 0)
+        }
+        label="بحث وتصفية المشاريع"
+        onReset={
+          searchQuery.trim() || statusFilter !== 'all' || disciplineFilter !== 'all'
+            ? () => {
+                setSearchQuery('');
+                setStatusFilter('all');
+                setDisciplineFilter('all');
+              }
+            : undefined
+        }
+      >
       <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
         <div className="md:col-span-6 relative">
           <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -1151,6 +1169,7 @@ export const AdminProjectsView: React.FC<Props> = ({
           </select>
         </div>
       </div>
+      </MobileFilterDrawer>
 
       {/* Projects Grid */}
       {filteredProjects.length === 0 ? (
@@ -1531,8 +1550,8 @@ export const AdminProjectsView: React.FC<Props> = ({
           CREATE PROJECT MODAL
           ===================================================================== */}
       {isCreating && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white dark:bg-slate-900 w-full max-w-2xl rounded-3xl p-5 sm:p-6 shadow-2xl border border-slate-200 dark:border-slate-800 my-auto max-h-[92vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-2xl rounded-t-3xl sm:rounded-3xl p-4 sm:p-6 pb-safe shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800 sm:my-auto max-h-[92dvh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3 mb-4">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-lg bg-blue-100 dark:bg-blue-950 text-blue-600 dark:text-blue-400 flex items-center justify-center">
@@ -1786,8 +1805,8 @@ export const AdminProjectsView: React.FC<Props> = ({
           EDIT PROJECT MODAL
           ===================================================================== */}
       {editingProject && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white dark:bg-slate-900 w-full max-w-2xl rounded-3xl p-5 sm:p-6 shadow-2xl border border-slate-200 dark:border-slate-800 my-auto max-h-[92vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-2xl rounded-t-3xl sm:rounded-3xl p-4 sm:p-6 pb-safe shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800 sm:my-auto max-h-[92dvh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3 mb-4">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-lg bg-blue-100 dark:bg-blue-950 text-blue-600 dark:text-blue-400 flex items-center justify-center">

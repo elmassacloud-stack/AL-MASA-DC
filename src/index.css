@@ -307,4 +307,35 @@
   border-color: #cbd5e1;
 }
 
+/* ==========================================================================
+   MOBILE VIEWPORT SAFEGUARDS (<768px ONLY — Desktop 100% Untouched)
+   ========================================================================== */
+@media (max-width: 767px) {
+  .dc-main-fluid {
+    max-width: 100vw;
+    overflow-x: clip;
+  }
+
+  .dc-main-fluid .overflow-x-auto {
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+  }
+
+  button,
+  a,
+  select,
+  input,
+  textarea {
+    touch-action: manipulation;
+  }
+
+  .recharts-cartesian-axis-tick-value {
+    font-size: 10px;
+  }
+
+  [role="dialog"] {
+    max-width: calc(100vw - 1rem);
+  }
+}
+
 

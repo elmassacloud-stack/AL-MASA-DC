@@ -170,18 +170,18 @@ export const ExcelLogItemFilterPopover: React.FC<ExcelLogItemFilterPopoverProps>
         onClick={() => setIsOpen((prev) => !prev)}
         aria-expanded={isOpen}
         aria-haspopup="dialog"
-        className={`inline-flex items-center justify-center gap-1 sm:gap-2 h-7 sm:h-9 px-2 sm:px-3 rounded-md sm:rounded-lg border text-[10px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+        className={`inline-flex items-center justify-center gap-1.5 sm:gap-2 h-8.5 sm:h-9 px-2.5 sm:px-3 rounded-lg border text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
           activeCount > 0
             ? 'bg-[#EFF6FF] dark:bg-[#F5B301]/12 border-[#BFDBFE] dark:border-[#F5B301]/45 text-[#1D4ED8] dark:text-[#F5B301]'
             : 'bg-white dark:bg-[#1A1A1A] border-[#E2E8F0] dark:border-[#262626] text-[#475569] dark:text-[#F4F4F5] hover:bg-[#EFF6FF] dark:hover:bg-[#222222] hover:border-[#BFDBFE] dark:hover:border-[#F5B301]/35 hover:text-[#1D4ED8] dark:hover:text-[#F5B301]'
         }`}
       >
-        <Filter className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+        <Filter className="w-3.5 h-3.5 shrink-0" />
         <span className="truncate">فلتر البنود</span>
         {activeCount > 0 && (
           <span
             dir="ltr"
-            className="font-mono tabular-nums px-1.5 py-0.5 rounded bg-[#2563EB] dark:bg-[#F5B301] text-white dark:text-[#0A0A0A] text-[9px] sm:text-[10px] font-extrabold leading-none"
+            className="font-mono tabular-nums px-1.5 py-0.5 rounded bg-[#2563EB] dark:bg-[#F5B301] text-white dark:text-[#0A0A0A] text-[9.5px] sm:text-[10px] font-extrabold leading-none"
           >
             {activeCount}
           </span>
@@ -192,7 +192,7 @@ export const ExcelLogItemFilterPopover: React.FC<ExcelLogItemFilterPopoverProps>
         <div
           role="dialog"
           aria-label="فلتر البنود"
-          className="absolute right-0 sm:right-auto sm:left-0 mt-2 w-[calc(100vw-1.5rem)] max-w-[360px] sm:w-[370px] z-40 bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#2A2A2A] rounded-xl shadow-xl dark:shadow-black/60 p-3 space-y-2.5"
+          className="fixed inset-x-3 top-20 sm:inset-auto sm:absolute sm:left-0 sm:top-full sm:mt-2 sm:w-[370px] z-40 bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#2A2A2A] rounded-xl shadow-xl dark:shadow-black/60 p-3 space-y-2.5"
         >
           {/* Popover Header */}
           <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E2E8F0] dark:border-[#262626]">

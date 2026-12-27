@@ -41,6 +41,7 @@ import {
 } from '../../utils/pdfUtils';
 import { LoadOlderButton } from '../common/LoadOlderButton';
 import { UploadProgressCard } from '../common/UploadProgressCard';
+import { MobileFilterDrawer } from '../common/MobileFilterDrawer';
 import {
   generateTabularSectionPdfBlob,
   triggerPdfDownload
@@ -577,12 +578,12 @@ export const AdminTasksView: React.FC<Props> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <button
             type="button"
             disabled={filteredTasks.length === 0 || isExportingPdf}
             onClick={() => void handleExportPdf()}
-            className="px-3.5 py-2.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
+            className="flex-1 sm:flex-none min-h-[40px] px-3.5 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
           >
             {isExportingPdf ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -596,7 +597,7 @@ export const AdminTasksView: React.FC<Props> = ({
             <button
               type="button"
               onClick={openCreateModal}
-              className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
+              className="flex-1 sm:flex-none min-h-[40px] px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
             >
               <Plus className="w-4 h-4" />
               <span>إسناد مهمة لمشروع</span>
@@ -634,7 +635,24 @@ export const AdminTasksView: React.FC<Props> = ({
       )}
 
       {/* Filter Toolbar */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+      <MobileFilterDrawer
+        activeCount={
+          (filterProject !== 'all' ? 1 : 0) +
+          (filterAssignee !== 'all' ? 1 : 0) +
+          (filterStatus !== 'all' ? 1 : 0)
+        }
+        label="تصفية المهام"
+        onReset={
+          filterProject !== 'all' || filterAssignee !== 'all' || filterStatus !== 'all'
+            ? () => {
+                setFilterProject('all');
+                setFilterAssignee('all');
+                setFilterStatus('all');
+              }
+            : undefined
+        }
+      >
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 sm:p-4 border border-slate-200 dark:border-slate-800 shadow-xs grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
         <div>
           <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
             تصفية حسب المشروع
@@ -688,6 +706,7 @@ export const AdminTasksView: React.FC<Props> = ({
           </select>
         </div>
       </div>
+      </MobileFilterDrawer>
 
       {/* Tasks Grid */}
       {filteredTasks.length === 0 ? (
@@ -904,8 +923,8 @@ export const AdminTasksView: React.FC<Props> = ({
 
       {/* Create / Edit Task Modal */}
       {isModalOpen && isAdmin && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-2xl p-5 shadow-xl border border-slate-200 dark:border-slate-800 space-y-4">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-xl max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl p-4 sm:p-5 pb-safe shadow-xl border-t sm:border border-slate-200 dark:border-slate-800 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
               <h3 className="font-bold text-slate-900 dark:text-white">
                 {editingTask ? 'تعديل بيانات المهمة والمرفقات' : 'إسناد مهمة جديدة لأحد المشاريع'}
@@ -1242,8 +1261,8 @@ export const AdminTasksView: React.FC<Props> = ({
 
       {/* Delete Task Confirmation Modal */}
       {deletingTask && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-2xl p-5 shadow-xl border border-slate-200 dark:border-slate-800 space-y-4">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-2xl p-5 pb-safe shadow-xl border-t sm:border border-slate-200 dark:border-slate-800 space-y-4">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-rose-100 dark:bg-rose-950/70 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
                 <Trash2 className="w-5 h-5" />
@@ -1292,8 +1311,8 @@ export const AdminTasksView: React.FC<Props> = ({
 
       {/* Preview Attachment Modal */}
       {previewTarget && previewBlobUrl && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6">
-          <div className="bg-white dark:bg-slate-900 w-full max-w-5xl max-h-[92vh] rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-6">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-5xl max-h-[92dvh] rounded-t-3xl sm:rounded-2xl shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden pb-safe">
             <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center gap-2 min-w-0">
                 {renderFormatIcon(previewTarget.attachment.fileFormat)}

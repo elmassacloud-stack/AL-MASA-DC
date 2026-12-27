@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { DailyReport, SubmittalStatusCode, Project } from '../../types';
 import { StatusBadge } from '../common/StatusBadge';
+import { MobileFilterDrawer } from '../common/MobileFilterDrawer';
 import { DEFAULT_STALLED_DAYS_THRESHOLD, SUBMITTAL_STATUS_CONFIG } from '../../config';
 import { dataService } from '../../services/dataService';
 import {
@@ -772,38 +773,42 @@ export const SubmittalTrackerView: React.FC<Props> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 w-full lg:w-auto">
           {/* Refresh & Reconcile All Reports */}
           <button
             type="button"
             disabled={isSyncingReports}
             onClick={() => void handleSyncAllReports(true, false)}
-            className="px-3.5 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
+            className="flex-1 sm:flex-none min-h-[40px] px-3 sm:px-3.5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
           >
             <RefreshCw className={`w-4 h-4 ${isSyncingReports ? 'animate-spin' : ''}`} />
-            <span>{isSyncingReports ? 'جاري التحديث والمطابقة...' : 'تحديث ومطابقة كل التقارير'}</span>
+            <span>{isSyncingReports ? 'جاري التحديث...' : 'تحديث ومطابقة كل التقارير'}</span>
           </button>
 
           {/* Stalled days configuration input */}
-          <div className="flex items-center gap-2 p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs">
-            <Clock className="w-4 h-4 text-amber-500 shrink-0" />
-            <span className="font-bold text-slate-700 dark:text-slate-300">حد تعثر المراجعة:</span>
-            <input
-              type="number"
-              min={1}
-              max={60}
-              value={thresholdDays}
-              onChange={(e) => handleThresholdChange(parseInt(e.target.value) || 7)}
-              className="w-14 px-2 py-1 bg-white dark:bg-slate-700 text-center font-bold font-mono rounded-lg border border-slate-300 dark:border-slate-600 text-slate-900 dark:text-white"
-            />
-            <span className="text-slate-700 dark:text-slate-300 font-medium">أيام</span>
+          <div className="flex items-center justify-between sm:justify-start gap-2 px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs w-full sm:w-auto">
+            <div className="flex items-center gap-1.5">
+              <Clock className="w-4 h-4 text-amber-500 shrink-0" />
+              <span className="font-bold text-slate-700 dark:text-slate-300">حد تعثر المراجعة:</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <input
+                type="number"
+                min={1}
+                max={60}
+                value={thresholdDays}
+                onChange={(e) => handleThresholdChange(parseInt(e.target.value) || 7)}
+                className="w-14 px-2 py-1 bg-white dark:bg-slate-700 text-center font-bold font-mono rounded-lg border border-slate-300 dark:border-slate-600 text-slate-900 dark:text-white"
+              />
+              <span className="text-slate-700 dark:text-slate-300 font-medium">أيام</span>
+            </div>
           </div>
 
           <button
             type="button"
             disabled={filteredSubmittals.length === 0 || isExportingPdf}
             onClick={() => void handleExportPdf()}
-            className="px-3.5 py-2.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
+            className="flex-1 sm:flex-none min-h-[40px] px-3 sm:px-3.5 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
           >
             {isExportingPdf ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -987,11 +992,11 @@ export const SubmittalTrackerView: React.FC<Props> = ({
             )}
           </div>
 
-          <div className="flex flex-wrap gap-2">
+          <div className="flex md:flex-wrap gap-2 overflow-x-auto md:overflow-visible pb-1 md:pb-0 no-scrollbar">
             <button
               type="button"
               onClick={() => setFilterProject('all')}
-              className={`px-3 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center gap-2 ${
+              className={`px-3 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap shrink-0 ${
                 filterProject === 'all'
                   ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
                   : 'bg-slate-50 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-blue-400'
@@ -1016,7 +1021,7 @@ export const SubmittalTrackerView: React.FC<Props> = ({
                   key={proj.id}
                   type="button"
                   onClick={() => setFilterProject(proj.id)}
-                  className={`px-3 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center gap-2 ${
+                  className={`px-3 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap shrink-0 ${
                     isSelected
                       ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
                       : 'bg-slate-50 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-blue-400'
@@ -1183,7 +1188,19 @@ export const SubmittalTrackerView: React.FC<Props> = ({
       )}
 
       {/* Search, Project & Status Filter Toolbar */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs space-y-3">
+      <MobileFilterDrawer
+        activeCount={
+          (filterProject !== 'all' ? 1 : 0) +
+          (filterStatus !== 'all' ? 1 : 0) +
+          (filterSlaTier !== 'all' ? 1 : 0) +
+          (filterDocType !== 'all' ? 1 : 0) +
+          (filterDateWindow !== 'all' ? 1 : 0) +
+          (searchQuery.trim() ? 1 : 0)
+        }
+        label="تصفية وبحث التقديمات"
+        onReset={hasActiveFilters ? resetAllFilters : undefined}
+      >
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 sm:p-4 border border-slate-200 dark:border-slate-800 shadow-xs space-y-3">
         <div className="flex flex-col md:flex-row gap-3">
           {projectOptions.length > 0 && (
             <select
@@ -1324,6 +1341,7 @@ export const SubmittalTrackerView: React.FC<Props> = ({
           </div>
         )}
       </div>
+      </MobileFilterDrawer>
 
       {/* Submittals List with History */}
       <div className="space-y-4">

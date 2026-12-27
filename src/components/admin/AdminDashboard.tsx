@@ -329,27 +329,27 @@ export const AdminDashboard: React.FC<Props> = ({
             </p>
           </div>
 
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2 w-full md:w-auto shrink-0">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full md:w-auto shrink-0">
             <button
               type="button"
               disabled={isExportingPdf}
               onClick={() => void handleExportDashboardPdf()}
-              className="dc-dashboard-hero-pdf-btn min-h-[30px] sm:min-h-[42px] px-2 sm:px-4 py-1 sm:py-2 rounded-md sm:rounded-xl bg-rose-600 hover:bg-rose-700 dark:bg-[#DC2626] dark:hover:bg-[#B91C1C] disabled:opacity-60 text-white text-[10px] sm:text-sm font-extrabold flex items-center justify-center gap-1 sm:gap-2 cursor-pointer shadow-sm dark:shadow-none transition-colors whitespace-nowrap"
+              className="dc-dashboard-hero-pdf-btn min-h-[38px] sm:min-h-[42px] px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-xl bg-rose-600 hover:bg-rose-700 dark:bg-[#DC2626] dark:hover:bg-[#B91C1C] disabled:opacity-60 text-white text-[11px] sm:text-sm font-extrabold flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer shadow-sm dark:shadow-none transition-colors whitespace-nowrap"
             >
               {isExportingPdf ? (
-                <Loader2 className="w-3 h-3 sm:w-4 sm:h-4 animate-spin" />
+                <Loader2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin" />
               ) : (
-                <FileDown className="w-3 h-3 sm:w-4 sm:h-4" />
+                <FileDown className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               )}
-              <span>{isExportingPdf ? 'جاري التصدير...' : 'تصدير الملخص PDF'}</span>
+              <span>{isExportingPdf ? 'جاري التصدير...' : 'تصدير PDF'}</span>
             </button>
             <button
               type="button"
               onClick={() => onNavigateTab('projects')}
-              className="min-h-[30px] sm:min-h-[42px] px-2 sm:px-4 py-1 sm:py-2 rounded-md sm:rounded-xl bg-white text-blue-700 hover:bg-blue-50 dark:bg-[#F59E0B] dark:text-[#0A0A0A] dark:hover:bg-[#D97706] text-[10px] sm:text-sm font-extrabold flex items-center justify-center gap-1 sm:gap-2 cursor-pointer shadow-sm dark:shadow-none transition-colors whitespace-nowrap"
+              className="min-h-[38px] sm:min-h-[42px] px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-xl bg-white text-blue-700 hover:bg-blue-50 dark:bg-[#F59E0B] dark:text-[#0A0A0A] dark:hover:bg-[#D97706] text-[11px] sm:text-sm font-extrabold flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer shadow-sm dark:shadow-none transition-colors whitespace-nowrap"
             >
-              <Building className="w-3 h-3 sm:w-4 sm:h-4" />
-              <span>إدارة المشاريع (<span dir="ltr" className="font-mono tabular-nums">{projects.length}</span>)</span>
+              <Building className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              <span>المشاريع (<span dir="ltr" className="font-mono tabular-nums">{projects.length}</span>)</span>
             </button>
           </div>
         </div>
@@ -446,12 +446,12 @@ export const AdminDashboard: React.FC<Props> = ({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full md:w-auto shrink-0">
               {slaAnalysis.summary.stalledTotal + slaAnalysis.summary.approachingCount > 0 && (
                 <button
                   type="button"
                   onClick={() => void handleCopyDashboardSla()}
-                  className={`px-3 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold border transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[38px] sm:min-h-[36px] px-3 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold border transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
                     copiedSlaSummary
                       ? 'bg-emerald-600 text-white border-emerald-600'
                       : 'bg-white dark:bg-[#1A1A1A] text-slate-700 dark:text-[#F4F4F5] border-slate-200 dark:border-[#303030] hover:border-blue-400 dark:hover:border-[#F59E0B]'
@@ -462,7 +462,7 @@ export const AdminDashboard: React.FC<Props> = ({
                   ) : (
                     <Copy className="w-3.5 h-3.5" />
                   )}
-                  <span>{copiedSlaSummary ? 'تم النسخ!' : 'نسخ ملخص المتأخرات'}</span>
+                  <span>{copiedSlaSummary ? 'تم النسخ!' : 'نسخ المتأخرات'}</span>
                 </button>
               )}
               <button
@@ -472,7 +472,7 @@ export const AdminDashboard: React.FC<Props> = ({
                     ? onOpenSubmittalTrackerProject(undefined)
                     : onNavigateTab('submittal-tracker')
                 }
-                className="px-3 py-1.5 sm:py-2 rounded-xl bg-blue-600 hover:bg-blue-700 dark:bg-[#F59E0B] dark:hover:bg-[#D97706] text-white dark:text-[#0A0A0A] text-[11px] sm:text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+                className="min-h-[38px] sm:min-h-[36px] px-3 py-1.5 sm:py-2 rounded-xl bg-blue-600 hover:bg-blue-700 dark:bg-[#F59E0B] dark:hover:bg-[#D97706] text-white dark:text-[#0A0A0A] text-[11px] sm:text-xs font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
               >
                 <span>متابعة الكل</span>
                 <ArrowUpRight className="w-3.5 h-3.5" />
@@ -660,7 +660,7 @@ export const AdminDashboard: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={() => onNavigateTab('reports')}
-                    className="px-2 py-1 rounded-lg bg-blue-50 text-blue-700 dark:bg-[#F59E0B]/15 dark:text-[#F59E0B] border border-blue-200/70 dark:border-[#F59E0B]/30 font-bold text-[10.5px] cursor-pointer transition-colors shrink-0 whitespace-nowrap"
+                    className="min-h-[34px] px-2.5 py-1.5 rounded-lg bg-blue-50 text-blue-700 dark:bg-[#F59E0B]/15 dark:text-[#F59E0B] border border-blue-200/70 dark:border-[#F59E0B]/30 font-bold text-[11px] cursor-pointer transition-colors shrink-0 whitespace-nowrap"
                   >
                     فتح التقرير
                   </button>
@@ -668,7 +668,7 @@ export const AdminDashboard: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={() => onNavigateTab('tasks')}
-                    className="px-2 py-1 rounded-lg bg-white text-slate-700 dark:bg-[#1F1F1F] dark:text-[#D4D4D8] border border-slate-200 dark:border-[#2E2E2E] font-bold text-[10.5px] cursor-pointer transition-colors shrink-0 whitespace-nowrap"
+                    className="min-h-[34px] px-2.5 py-1.5 rounded-lg bg-white text-slate-700 dark:bg-[#1F1F1F] dark:text-[#D4D4D8] border border-slate-200 dark:border-[#2E2E2E] font-bold text-[11px] cursor-pointer transition-colors shrink-0 whitespace-nowrap"
                   >
                     تذكير
                   </button>
@@ -818,9 +818,9 @@ export const AdminDashboard: React.FC<Props> = ({
         </div>
         <button
           onClick={() => onNavigateTab('submittal-tracker')}
-          className="w-full sm:w-auto min-h-[32px] sm:min-h-[42px] shrink-0 px-3 sm:px-4 py-1.5 sm:py-2.5 bg-blue-600 hover:bg-blue-700 dark:bg-[#F59E0B] dark:hover:bg-[#D97706] text-white dark:text-[#0A0A0A] rounded-md sm:rounded-xl text-[10.5px] sm:text-xs font-bold flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer shadow-xs dark:shadow-none transition-colors"
+          className="w-full sm:w-auto min-h-[40px] sm:min-h-[42px] shrink-0 px-3.5 sm:px-4 py-2 sm:py-2.5 bg-blue-600 hover:bg-blue-700 dark:bg-[#F59E0B] dark:hover:bg-[#D97706] text-white dark:text-[#0A0A0A] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer shadow-xs dark:shadow-none transition-colors"
         >
-          <Search className="w-3 h-3 sm:w-4 sm:h-4" />
+          <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           <span>فتح متتبع التقديمات</span>
         </button>
       </div>

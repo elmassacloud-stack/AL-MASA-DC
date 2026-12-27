@@ -55,6 +55,7 @@ import {
   matchSubmittalInExcelLogIndex,
   ProjectExcelLogIndex
 } from '../../utils/reportIntegrity';
+import { MobileFilterDrawer } from '../common/MobileFilterDrawer';
 
 interface Props {
   reports: DailyReport[];
@@ -1110,7 +1111,19 @@ export const AdminReportsView: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Advanced Search & Filters Panel */}
+      {/* Advanced Search & Filters Panel (Collapsible on Mobile) */}
+      <MobileFilterDrawer
+        label="تصفية وبحث التقارير"
+        activeCount={
+          (filterProjectId !== 'all' ? 1 : 0) +
+          (filterSender !== 'all' ? 1 : 0) +
+          (filterActivityType !== 'all' ? 1 : 0) +
+          (filterActivityScope !== 'all' ? 1 : 0) +
+          (datePreset !== 'all' || filterFromDate || filterToDate ? 1 : 0) +
+          (searchQuery.trim() ? 1 : 0)
+        }
+        onReset={handleResetAllFilters}
+      >
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200 dark:divide-slate-800">
         {/* Row 1: Date Range Presets + Custom (From/To) Inline Bar + Reset */}
         <div className="p-2.5 sm:p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-2 sm:gap-3">
@@ -1224,7 +1237,7 @@ export const AdminReportsView: React.FC<Props> = ({
           </div>
 
           {/* 2. Searchable Engineer Name Combobox */}
-          <div ref={engineerDropdownRef} className="hidden md:block relative">
+          <div ref={engineerDropdownRef} className="relative">
             <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
               اسم المهندس
             </label>
@@ -1333,7 +1346,7 @@ export const AdminReportsView: React.FC<Props> = ({
           </div>
 
           {/* 3. Activity Type & Scope Filter */}
-          <div ref={activityDropdownRef} className="hidden md:block relative">
+          <div ref={activityDropdownRef} className="relative">
             <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
               نوع النشاط المذكور في التقرير
             </label>
@@ -1482,7 +1495,7 @@ export const AdminReportsView: React.FC<Props> = ({
           </div>
 
           {/* 4. Text Search Input */}
-          <div className="hidden md:block">
+          <div>
             <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
               بحث نصي في البنود والأكواد
             </label>
@@ -1509,6 +1522,7 @@ export const AdminReportsView: React.FC<Props> = ({
           </div>
         </div>
       </div>
+      </MobileFilterDrawer>
 
       {/* Live Filtered Summary KPI Strip */}
       <GlassKpiStage columns={4} ariaLabel="ملخص التقارير اليومية">
@@ -1838,24 +1852,24 @@ export const AdminReportsView: React.FC<Props> = ({
           REPORT INSPECTION & AUDIT MODAL
           ========================================================================= */}
       {selectedReport && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-          <div className="bg-white dark:bg-slate-900 w-full max-w-5xl rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 max-h-[92vh] flex flex-col my-auto">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-6 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-5xl rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 max-h-[93dvh] sm:max-h-[92vh] flex flex-col sm:my-auto pb-safe">
             {/* Modal Header */}
-            <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-              <div>
-                <h3 className="font-bold text-base sm:text-lg text-slate-900 dark:text-white flex items-center gap-2">
-                  <span>تدقيق تقرير الأعمال اليومي: {selectedReport.projectName}</span>
-                  <span className="text-xs px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono">
+            <div className="p-3.5 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-start sm:items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="font-bold text-sm sm:text-lg text-slate-900 dark:text-white flex flex-wrap items-center gap-1.5 sm:gap-2">
+                  <span className="truncate">تدقيق التقرير: {selectedReport.projectName}</span>
+                  <span className="text-[11px] sm:text-xs px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono shrink-0">
                     {selectedReport.reportDate}
                   </span>
                 </h3>
-                <p className="text-xs text-slate-700 dark:text-slate-300 font-medium mt-0.5">
+                <p className="text-[11px] sm:text-xs text-slate-700 dark:text-slate-300 font-medium mt-0.5 truncate">
                   المرسل: {getReportIdentityAudit(selectedReport, users).currentName} ({getReportIdentityAudit(selectedReport, users).currentEmail})
                 </p>
               </div>
               <button
                 onClick={() => setSelectedReport(null)}
-                className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
+                className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1927,7 +1941,80 @@ export const AdminReportsView: React.FC<Props> = ({
                   )}
                 </div>
 
-                <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+                {/* Mobile Cards for Submitted Works */}
+                <div className="sm:hidden space-y-2">
+                  {selectedReport.submittedWorks.length === 0 ? (
+                    <div className="p-4 text-center text-xs text-slate-400 rounded-xl border border-slate-200 dark:border-slate-800">
+                      لا توجد تقديمات مسجلة لهذا اليوم
+                    </div>
+                  ) : (
+                    selectedReport.submittedWorks.map((item: SubmittalItem, idx: number) => {
+                      const isHighlighted =
+                        Boolean(highlightedSubmittalKey) &&
+                        normalizeSubmittalNumberKey(item.submittalNumber) === highlightedSubmittalKey;
+                      const pendingAge = getPendingSubmittalAgeInfo(
+                        selectedReport.reportDate,
+                        item.status,
+                        DEFAULT_STALLED_DAYS_THRESHOLD
+                      );
+                      const isRejected = item.status === 'C' || item.status === 'D';
+                      const isConverted = convertedTaskItemIds.has(item.id);
+                      return (
+                        <div
+                          key={`mob-sub-${item.id}`}
+                          className={`p-3 rounded-xl border text-xs space-y-1.5 ${
+                            isHighlighted
+                              ? 'bg-amber-50/90 dark:bg-amber-950/50 border-amber-400 dark:border-amber-600'
+                              : 'bg-slate-50/70 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span dir="ltr" className="font-mono font-bold text-[11px] text-blue-600 dark:text-blue-400 truncate">
+                              #{idx + 1} · {item.submittalNumber}
+                            </span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span dir="ltr" className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
+                                R{item.rev}
+                              </span>
+                              <StatusBadge status={item.status} size="sm" />
+                            </div>
+                          </div>
+                          <p className="font-semibold text-slate-900 dark:text-white leading-snug">
+                            {item.itemDescription}
+                          </p>
+                          {(pendingAge.isOverdue || (canAdminManage && isRejected)) && (
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                              {pendingAge.isOverdue && (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                                  <Clock className="w-3 h-3" />
+                                  معلق منذ {pendingAge.daysElapsed} يوم
+                                </span>
+                              )}
+                              {canAdminManage && isRejected && (
+                                isConverted ? (
+                                  <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                                    ✓ تم إنشاء مهمة
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenQuickTaskModal(selectedReport, item)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-[10.5px] font-bold cursor-pointer"
+                                  >
+                                    <ListPlus className="w-3 h-3" />
+                                    <span>تحويل لمهمة</span>
+                                  </button>
+                                )
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                <div className="hidden sm:block overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
                   <table className="w-full text-right border-collapse text-xs">
                     <thead className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                       <tr>
@@ -2040,7 +2127,80 @@ export const AdminReportsView: React.FC<Props> = ({
                   </h4>
                 </div>
 
-                <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+                {/* Mobile Cards for Received Works */}
+                <div className="sm:hidden space-y-2">
+                  {selectedReport.receivedWorks.length === 0 ? (
+                    <div className="p-4 text-center text-xs text-slate-400 rounded-xl border border-slate-200 dark:border-slate-800">
+                      لا توجد أعمال مستلمة مسجلة لهذا اليوم
+                    </div>
+                  ) : (
+                    selectedReport.receivedWorks.map((item: SubmittalItem, idx: number) => {
+                      const isHighlighted =
+                        Boolean(highlightedSubmittalKey) &&
+                        normalizeSubmittalNumberKey(item.submittalNumber) === highlightedSubmittalKey;
+                      const pendingAge = getPendingSubmittalAgeInfo(
+                        selectedReport.reportDate,
+                        item.status,
+                        DEFAULT_STALLED_DAYS_THRESHOLD
+                      );
+                      const isRejected = item.status === 'C' || item.status === 'D';
+                      const isConverted = convertedTaskItemIds.has(item.id);
+                      return (
+                        <div
+                          key={`mob-rec-${item.id}`}
+                          className={`p-3 rounded-xl border text-xs space-y-1.5 ${
+                            isHighlighted
+                              ? 'bg-emerald-50/90 dark:bg-emerald-950/50 border-emerald-400 dark:border-emerald-600'
+                              : 'bg-slate-50/70 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span dir="ltr" className="font-mono font-bold text-[11px] text-emerald-600 dark:text-emerald-400 truncate">
+                              #{idx + 1} · {item.submittalNumber}
+                            </span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span dir="ltr" className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
+                                R{item.rev}
+                              </span>
+                              <StatusBadge status={item.status} size="sm" />
+                            </div>
+                          </div>
+                          <p className="font-semibold text-slate-900 dark:text-white leading-snug">
+                            {item.itemDescription}
+                          </p>
+                          {(pendingAge.isOverdue || (canAdminManage && isRejected)) && (
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                              {pendingAge.isOverdue && (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                                  <Clock className="w-3 h-3" />
+                                  معلق منذ {pendingAge.daysElapsed} يوم
+                                </span>
+                              )}
+                              {canAdminManage && isRejected && (
+                                isConverted ? (
+                                  <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                                    ✓ تم إنشاء مهمة
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenQuickTaskModal(selectedReport, item)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-[10.5px] font-bold cursor-pointer"
+                                  >
+                                    <ListPlus className="w-3 h-3" />
+                                    <span>تحويل لمهمة</span>
+                                  </button>
+                                )
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                <div className="hidden sm:block overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
                   <table className="w-full text-right border-collapse text-xs">
                     <thead className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                       <tr>
@@ -2278,8 +2438,8 @@ export const AdminReportsView: React.FC<Props> = ({
           PDF EXPORT MODAL (DAILY / MONTHLY / CUSTOM RANGE)
           ========================================================================= */}
       {isPdfModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white dark:bg-slate-900 w-full max-w-xl rounded-3xl p-5 sm:p-6 shadow-2xl border border-slate-200 dark:border-slate-800 my-auto space-y-4">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-xl rounded-t-3xl sm:rounded-3xl p-4 sm:p-6 shadow-2xl border border-slate-200 dark:border-slate-800 max-h-[92dvh] overflow-y-auto sm:my-auto space-y-4 pb-safe">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-rose-50 dark:bg-rose-950/70 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900 flex items-center justify-center">
@@ -2668,13 +2828,13 @@ export const AdminReportsView: React.FC<Props> = ({
       {/* Quick C/D Rejected Item -> Follow-up Task Modal */}
       {canAdminManage && selectedReport && taskModalDraft && (
         <div
-          className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+          className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
           onClick={() => !isCreatingQuickTask && setTaskModalDraft(null)}
         >
           <form
             onSubmit={handleConfirmQuickTask}
             onClick={(e) => e.stopPropagation()}
-            className="bg-white dark:bg-slate-900 w-full max-w-lg rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4 my-auto"
+            className="bg-white dark:bg-slate-900 w-full max-w-lg rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 max-h-[92dvh] overflow-y-auto p-4 sm:p-5 space-y-4 sm:my-auto pb-safe"
             dir="rtl"
           >
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
@@ -2813,8 +2973,8 @@ export const AdminReportsView: React.FC<Props> = ({
           ADMIN-ONLY DELETE REPORT CONFIRMATION MODAL
           ========================================================================= */}
       {canAdminManage && deletingReport && (
-        <div className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 space-y-4 my-auto">
+        <div className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 space-y-4 sm:my-auto pb-safe">
             <div className="flex items-start gap-3">
               <div className="w-11 h-11 rounded-xl bg-red-50 dark:bg-red-950/70 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-900 flex items-center justify-center shrink-0">
                 <Trash2 className="w-5 h-5" />

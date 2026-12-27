@@ -46,6 +46,7 @@ import {
 } from '../../services/dataService';
 import { isR2UploadAbortedError } from '../../services/r2Storage';
 import { UploadProgressCard } from './UploadProgressCard';
+import { MobileFilterDrawer } from './MobileFilterDrawer';
 import { getTodayDateStr } from '../../seedData';
 import { getAccessibleProjects, canAccessProject, canUserEdit } from '../../utils/accessControl';
 import { exportExecutedWorksToExcel } from '../../utils/exportUtils';
@@ -840,20 +841,20 @@ export const ExecutedWorksView: React.FC<Props> = ({
       </div>
 
       {/* Section Switcher: BOQ Progress Table vs Daily Execution Log */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl p-1.5 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-1.5 shadow-xs">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-1.5 border border-slate-200 dark:border-slate-800 grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 shadow-xs">
         <button
           type="button"
           onClick={() => setActiveSection('boq')}
-          className={`flex-1 min-w-[200px] px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-all ${
+          className={`sm:flex-1 min-w-0 sm:min-w-[200px] px-2.5 sm:px-4 py-2.5 rounded-xl text-[11px] sm:text-sm font-extrabold flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer transition-all ${
             activeSection === 'boq'
               ? 'bg-blue-600 text-white shadow-xs'
               : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
           <ClipboardList className="w-4 h-4 shrink-0" />
-          <span>جدول الحصر والإنجاز (BOQ)</span>
+          <span className="truncate">جدول الحصر (BOQ)</span>
           <span
-            className={`px-2 py-0.5 rounded-md font-mono text-[11px] ${
+            className={`px-1.5 sm:px-2 py-0.5 rounded-md font-mono text-[10px] sm:text-[11px] shrink-0 ${
               activeSection === 'boq'
                 ? 'bg-white/20 text-white'
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
@@ -870,16 +871,16 @@ export const ExecutedWorksView: React.FC<Props> = ({
         <button
           type="button"
           onClick={() => setActiveSection('daily')}
-          className={`flex-1 min-w-[200px] px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-all ${
+          className={`sm:flex-1 min-w-0 sm:min-w-[200px] px-2.5 sm:px-4 py-2.5 rounded-xl text-[11px] sm:text-sm font-extrabold flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer transition-all ${
             activeSection === 'daily'
               ? 'bg-blue-600 text-white shadow-xs'
               : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
           <Hammer className="w-4 h-4 shrink-0" />
-          <span>السجل اليومي للأعمال المنفذة</span>
+          <span className="truncate">السجل اليومي</span>
           <span
-            className={`px-2 py-0.5 rounded-md font-mono text-[11px] ${
+            className={`px-1.5 sm:px-2 py-0.5 rounded-md font-mono text-[10px] sm:text-[11px] shrink-0 ${
               activeSection === 'daily'
                 ? 'bg-white/20 text-white'
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
@@ -1111,123 +1112,145 @@ export const ExecutedWorksView: React.FC<Props> = ({
       )}
 
       {/* Filters Toolbar */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs space-y-3 text-xs">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-          <div className={isAdmin ? 'lg:col-span-1' : 'lg:col-span-2'}>
-            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">بحث</label>
-            <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                placeholder="وصف العمل، الموقع، رقم تقديم..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full h-10 pr-9 pl-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
-              />
+      <MobileFilterDrawer
+        activeCount={
+          (searchQuery.trim() ? 1 : 0) +
+          (filterProjectId !== 'all' ? 1 : 0) +
+          (filterDiscipline !== 'all' ? 1 : 0) +
+          (isAdmin && filterAuthorId !== 'all' ? 1 : 0) +
+          (filterReviewStatus !== 'all' ? 1 : 0) +
+          (filterDateFrom ? 1 : 0) +
+          (filterDateTo ? 1 : 0)
+        }
+        label="تصفية وبحث السجل اليومي"
+        onReset={() => {
+          setSearchQuery('');
+          setFilterProjectId('all');
+          setFilterDiscipline('all');
+          setFilterAuthorId('all');
+          setFilterReviewStatus('all');
+          setFilterDateFrom('');
+          setFilterDateTo('');
+        }}
+      >
+        <div className="bg-white dark:bg-slate-900 rounded-2xl p-3 sm:p-4 border border-slate-200 dark:border-slate-800 shadow-xs space-y-3 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div className={isAdmin ? 'lg:col-span-1' : 'lg:col-span-2'}>
+              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">بحث</label>
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  placeholder="وصف العمل، الموقع، رقم تقديم..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full h-10 pr-9 pl-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
             </div>
-          </div>
 
-          <div>
-            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">المشروع</label>
-            <select
-              value={filterProjectId}
-              onChange={(e) => setFilterProjectId(e.target.value)}
-              className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="all">جميع المشاريع المتاحة</option>
-              {accessibleProjects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">التخصص</label>
-            <select
-              value={filterDiscipline}
-              onChange={(e) => setFilterDiscipline(e.target.value)}
-              className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="all">جميع التخصصات</option>
-              {(Object.keys(WORK_DISCIPLINE_CONFIG) as WorkDiscipline[]).map((key) => (
-                <option key={key} value={key}>
-                  {WORK_DISCIPLINE_CONFIG[key].labelAr}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {isAdmin && (
             <div>
-              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">المهندس</label>
+              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">المشروع</label>
               <select
-                value={filterAuthorId}
-                onChange={(e) => setFilterAuthorId(e.target.value)}
+                value={filterProjectId}
+                onChange={(e) => setFilterProjectId(e.target.value)}
                 className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
               >
-                <option value="all">جميع المهندسين</option>
-                {engineerOptions.map((eng) => (
-                  <option key={eng.id} value={eng.id}>
-                    {eng.name}
+                <option value="all">جميع المشاريع المتاحة</option>
+                {accessibleProjects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
                   </option>
                 ))}
               </select>
             </div>
-          )}
 
-          <div>
-            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">حالة الاعتماد</label>
-            <select
-              value={filterReviewStatus}
-              onChange={(e) => setFilterReviewStatus(e.target.value)}
-              className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="all">الكل ({scopedWorks.length})</option>
-              <option value="approved">معتمد ({approvedCount})</option>
-              <option value="pending">قيد المراجعة ({pendingCount})</option>
-            </select>
+            <div>
+              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">التخصص</label>
+              <select
+                value={filterDiscipline}
+                onChange={(e) => setFilterDiscipline(e.target.value)}
+                className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="all">جميع التخصصات</option>
+                {(Object.keys(WORK_DISCIPLINE_CONFIG) as WorkDiscipline[]).map((key) => (
+                  <option key={key} value={key}>
+                    {WORK_DISCIPLINE_CONFIG[key].labelAr}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {isAdmin && (
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">المهندس</label>
+                <select
+                  value={filterAuthorId}
+                  onChange={(e) => setFilterAuthorId(e.target.value)}
+                  className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="all">جميع المهندسين</option>
+                  {engineerOptions.map((eng) => (
+                    <option key={eng.id} value={eng.id}>
+                      {eng.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div>
+              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">حالة الاعتماد</label>
+              <select
+                value={filterReviewStatus}
+                onChange={(e) => setFilterReviewStatus(e.target.value)}
+                className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="all">الكل ({scopedWorks.length})</option>
+                <option value="approved">معتمد ({approvedCount})</option>
+                <option value="pending">قيد المراجعة ({pendingCount})</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 grid grid-cols-2 sm:flex sm:flex-wrap items-end gap-2.5 sm:gap-3">
+            <div className="min-w-0 sm:min-w-[150px] sm:flex-none">
+              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                من تاريخ
+              </label>
+              <input
+                type="date"
+                value={filterDateFrom}
+                onChange={(e) => setFilterDateFrom(e.target.value)}
+                className="w-full h-9 px-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+            <div className="min-w-0 sm:min-w-[150px] sm:flex-none">
+              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                إلى تاريخ
+              </label>
+              <input
+                type="date"
+                value={filterDateTo}
+                onChange={(e) => setFilterDateTo(e.target.value)}
+                className="w-full h-9 px-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+            {(filterDateFrom || filterDateTo) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFilterDateFrom('');
+                  setFilterDateTo('');
+                }}
+                className="col-span-2 sm:col-span-1 h-9 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold cursor-pointer transition-colors"
+              >
+                مسح الفترة ({filteredWorks.length} حركة)
+              </button>
+            )}
           </div>
         </div>
-
-        <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-end gap-3">
-          <div className="min-w-[150px] flex-1 sm:flex-none">
-            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-              من تاريخ
-            </label>
-            <input
-              type="date"
-              value={filterDateFrom}
-              onChange={(e) => setFilterDateFrom(e.target.value)}
-              className="w-full h-9 px-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
-          <div className="min-w-[150px] flex-1 sm:flex-none">
-            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-              إلى تاريخ
-            </label>
-            <input
-              type="date"
-              value={filterDateTo}
-              onChange={(e) => setFilterDateTo(e.target.value)}
-              className="w-full h-9 px-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
-          {(filterDateFrom || filterDateTo) && (
-            <button
-              type="button"
-              onClick={() => {
-                setFilterDateFrom('');
-                setFilterDateTo('');
-              }}
-              className="h-9 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold cursor-pointer transition-colors"
-            >
-              مسح الفترة ({filteredWorks.length} حركة)
-            </button>
-          )}
-        </div>
-      </div>
+      </MobileFilterDrawer>
 
       {/* Works List */}
       {filteredWorks.length === 0 ? (
@@ -1574,8 +1597,8 @@ export const ExecutedWorksView: React.FC<Props> = ({
           CREATE / EDIT EXECUTED WORK MODAL
           ===================================================================== */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white dark:bg-slate-900 w-full max-w-xl rounded-3xl p-5 sm:p-6 shadow-2xl border border-slate-200 dark:border-slate-800 my-auto">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-xl max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-4 sm:p-6 pb-safe shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800 sm:my-auto">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3 mb-4">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-lg bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 flex items-center justify-center">
@@ -2103,11 +2126,11 @@ export const ExecutedWorksView: React.FC<Props> = ({
           ===================================================================== */}
       {previewAttachment && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-6"
           onClick={() => setPreviewAttachment(null)}
         >
           <div
-            className="bg-white dark:bg-slate-900 w-full max-w-5xl max-h-[92vh] rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden"
+            className="bg-white dark:bg-slate-900 w-full max-w-5xl max-h-[92dvh] rounded-t-3xl sm:rounded-3xl shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden pb-safe"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Preview Header */}

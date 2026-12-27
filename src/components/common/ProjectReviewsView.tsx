@@ -48,6 +48,7 @@ import {
 import { dataService } from '../../services/dataService';
 import { isR2UploadAbortedError, R2UploadProgressMeta } from '../../services/r2Storage';
 import { UploadProgressCard } from './UploadProgressCard';
+import { MobileFilterDrawer } from './MobileFilterDrawer';
 import {
   DORRAT_DEFAULT_REVIEW_TEMPLATE,
   buildDefaultReviewDocId
@@ -1935,65 +1936,82 @@ export const ProjectReviewsView: React.FC<ProjectReviewsViewProps> = ({
         </div>
 
         {/* 4. Compact Search & Filter Bar */}
-        <div className="px-4 sm:px-6 py-3 border-b border-slate-200/80 dark:border-slate-800 flex flex-col md:flex-row items-stretch md:items-center gap-2.5 bg-white dark:bg-slate-900">
-          <div className="relative flex-1 min-w-0">
-            <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="بحث في البند، الموقف الحالي، الإجراء، أو اسم التقرير..."
-              className="w-full h-9 pr-9 pl-3 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 rounded-xl text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:bg-white dark:focus:bg-slate-800"
-            />
-          </div>
+        <div className="px-3 sm:px-6 py-2.5 sm:py-3 border-b border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900">
+          <MobileFilterDrawer
+            activeCount={
+              (searchQuery.trim() ? 1 : 0) +
+              (statusFilter !== 'all' ? 1 : 0) +
+              (attachmentFilter !== 'all' ? 1 : 0)
+            }
+            label="تصفية وبحث بنود المراجعة"
+            onReset={() => {
+              setSearchQuery('');
+              setCategoryFilter('all');
+              setStatusFilter('all');
+              setAttachmentFilter('all');
+            }}
+          >
+            <div className="flex flex-col md:flex-row items-stretch md:items-center gap-2.5">
+              <div className="relative flex-1 min-w-0">
+                <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="بحث في البند، الموقف الحالي، الإجراء، أو اسم التقرير..."
+                  className="w-full h-9 pr-9 pl-3 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 rounded-xl text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:bg-white dark:focus:bg-slate-800"
+                />
+              </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={statusFilter}
-              onChange={(e) =>
-                setStatusFilter(
-                  e.target.value as 'all' | ProjectReviewExecutionStatus | 'overdue'
-                )
-              }
-              aria-label="تصفية حسب الحالة"
-              className="h-9 px-3 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 focus:outline-none cursor-pointer"
-            >
-              <option value="all">كل الحالات</option>
-              <option value="not_started">لم يبدأ</option>
-              <option value="in_progress">جاري</option>
-              <option value="under_review">انتظار المراجعة</option>
-              <option value="completed">مكتمل (معتمد)</option>
-              <option value="overdue">انتهت مدتها ({stats.overdueCount})</option>
-            </select>
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+                <select
+                  value={statusFilter}
+                  onChange={(e) =>
+                    setStatusFilter(
+                      e.target.value as 'all' | ProjectReviewExecutionStatus | 'overdue'
+                    )
+                  }
+                  aria-label="تصفية حسب الحالة"
+                  className="w-full sm:w-auto h-9 px-3 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 focus:outline-none cursor-pointer"
+                >
+                  <option value="all">كل الحالات</option>
+                  <option value="not_started">لم يبدأ</option>
+                  <option value="in_progress">جاري</option>
+                  <option value="under_review">انتظار المراجعة</option>
+                  <option value="completed">مكتمل (معتمد)</option>
+                  <option value="overdue">انتهت مدتها ({stats.overdueCount})</option>
+                </select>
 
-            <select
-              value={attachmentFilter}
-              onChange={(e) =>
-                setAttachmentFilter(e.target.value as 'all' | 'with' | 'without')
-              }
-              aria-label="تصفية حسب التقرير"
-              className="h-9 px-3 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 focus:outline-none cursor-pointer"
-            >
-              <option value="all">كل التقارير</option>
-              <option value="with">به تقرير مرفق</option>
-              <option value="without">بدون تقرير</option>
-            </select>
+                <select
+                  value={attachmentFilter}
+                  onChange={(e) =>
+                    setAttachmentFilter(e.target.value as 'all' | 'with' | 'without')
+                  }
+                  aria-label="تصفية حسب التقرير"
+                  className="w-full sm:w-auto h-9 px-3 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 focus:outline-none cursor-pointer"
+                >
+                  <option value="all">كل التقارير</option>
+                  <option value="with">به تقرير مرفق</option>
+                  <option value="without">بدون تقرير</option>
+                </select>
 
-            {hasActiveFilters && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchQuery('');
-                  setCategoryFilter('all');
-                  setStatusFilter('all');
-                  setAttachmentFilter('all');
-                }}
-                className="h-9 px-3 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
-              >
-                مسح الفلاتر
-              </button>
-            )}
-          </div>
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setCategoryFilter('all');
+                      setStatusFilter('all');
+                      setAttachmentFilter('all');
+                    }}
+                    className="col-span-2 sm:col-span-1 h-9 px-3 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
+                  >
+                    مسح الفلاتر
+                  </button>
+                )}
+              </div>
+            </div>
+          </MobileFilterDrawer>
         </div>
 
         {/* 5. Empty Filter State */}
@@ -3248,11 +3266,11 @@ export const ProjectReviewsView: React.FC<ProjectReviewsViewProps> = ({
       {/* DELETE / CLEAR CONFIRMATION MODAL */}
       {confirmDeleteRow && (
         <div
-          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
+          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-xs"
           onClick={() => !deleting && setConfirmDeleteRow(null)}
         >
           <div
-            className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4"
+            className="w-full max-w-md max-h-[92dvh] overflow-y-auto bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl border-t sm:border border-slate-200 dark:border-slate-800 shadow-2xl p-5 pb-safe space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start gap-3">
@@ -3303,11 +3321,11 @@ export const ProjectReviewsView: React.FC<ProjectReviewsViewProps> = ({
       {/* IN-APP REPORT PREVIEW MODAL (PDF & EXCEL) */}
       {previewTarget && (
         <div
-          className="fixed inset-0 z-[70] flex items-center justify-center p-2 sm:p-4 bg-slate-950/75 backdrop-blur-xs"
+          className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/75 backdrop-blur-xs"
           onClick={() => setPreviewTarget(null)}
         >
           <div
-            className="w-full max-w-5xl h-[88vh] bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col"
+            className="w-full max-w-5xl h-[92dvh] sm:h-[88vh] bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl border-t sm:border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col pb-safe"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 bg-slate-50 dark:bg-slate-900">
@@ -3464,8 +3482,8 @@ export const ProjectReviewsView: React.FC<ProjectReviewsViewProps> = ({
 
       {/* Admin Create / Edit Review-Only Project Modal */}
       {isAdminEditor && reviewProjModalMode && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden my-auto">
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl border-t sm:border border-slate-200 dark:border-slate-800 shadow-2xl pb-safe sm:my-auto">
             <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">
               <div>
                 <h3 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
@@ -3610,8 +3628,8 @@ export const ProjectReviewsView: React.FC<ProjectReviewsViewProps> = ({
 
       {/* Admin Confirm Delete Review-Only Project Modal */}
       {isAdminEditor && confirmDeleteReviewProj && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 w-full max-w-sm rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4">
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-sm max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl border-t sm:border border-slate-200 dark:border-slate-800 shadow-2xl p-5 pb-safe space-y-4">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-rose-100 dark:bg-rose-950/80 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
                 <Trash2 className="w-5 h-5" />

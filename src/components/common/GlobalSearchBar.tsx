@@ -1816,11 +1816,11 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
       {/* Quick Row Preview Modal (for Standalone Upload Center logs or quick peek) */}
       {previewModalData && (
         <div
-          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setPreviewModalData(null)}
         >
           <div
-            className="w-full max-w-xl rounded-2xl bg-white dark:bg-[#121216] border border-slate-200 dark:border-[#2A2A34] shadow-2xl overflow-hidden text-right"
+            className="w-full max-w-xl max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#121216] border-t sm:border border-slate-200 dark:border-[#2A2A34] shadow-2xl text-right pb-safe"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
