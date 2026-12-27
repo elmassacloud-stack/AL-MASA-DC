@@ -46,7 +46,7 @@ const IndeterminateCheckbox: React.FC<IndeterminateCheckboxProps> = ({
       aria-checked={indeterminate ? 'mixed' : checked}
       aria-label={ariaLabel}
       onChange={onChange}
-      className="w-3.5 h-3.5 rounded border-[#CBD5E1] dark:border-[#3A3A3A] text-[#F97316] dark:text-[#F5B301] accent-[#F97316] dark:accent-[#F5B301] focus:ring-2 focus:ring-[#F97316]/30 dark:focus:ring-[#F5B301]/30 cursor-pointer shrink-0"
+      className="w-3.5 h-3.5 rounded border-[#CBD5E1] dark:border-[#3A3A3A] text-[#2563EB] dark:text-[#F5B301] accent-[#2563EB] dark:accent-[#F5B301] focus:ring-2 focus:ring-[#2563EB]/30 dark:focus:ring-[#F5B301]/30 cursor-pointer shrink-0"
     />
   );
 };
@@ -172,8 +172,8 @@ export const ExcelLogItemFilterPopover: React.FC<ExcelLogItemFilterPopoverProps>
         aria-haspopup="dialog"
         className={`inline-flex items-center justify-center gap-1 sm:gap-2 h-7 sm:h-9 px-2 sm:px-3 rounded-md sm:rounded-lg border text-[10px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
           activeCount > 0
-            ? 'bg-[#FFF7ED] dark:bg-[#F5B301]/12 border-[#FED7AA] dark:border-[#F5B301]/45 text-[#EA580C] dark:text-[#F5B301]'
-            : 'bg-white dark:bg-[#1A1A1A] border-[#E2E8F0] dark:border-[#262626] text-[#475569] dark:text-[#F4F4F5] hover:bg-[#FFF7ED] dark:hover:bg-[#222222] hover:border-[#FED7AA] dark:hover:border-[#F5B301]/35 hover:text-[#EA580C] dark:hover:text-[#F5B301]'
+            ? 'bg-[#EFF6FF] dark:bg-[#F5B301]/12 border-[#BFDBFE] dark:border-[#F5B301]/45 text-[#1D4ED8] dark:text-[#F5B301]'
+            : 'bg-white dark:bg-[#1A1A1A] border-[#E2E8F0] dark:border-[#262626] text-[#475569] dark:text-[#F4F4F5] hover:bg-[#EFF6FF] dark:hover:bg-[#222222] hover:border-[#BFDBFE] dark:hover:border-[#F5B301]/35 hover:text-[#1D4ED8] dark:hover:text-[#F5B301]'
         }`}
       >
         <Filter className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
@@ -181,7 +181,7 @@ export const ExcelLogItemFilterPopover: React.FC<ExcelLogItemFilterPopoverProps>
         {activeCount > 0 && (
           <span
             dir="ltr"
-            className="font-mono tabular-nums px-1.5 py-0.5 rounded bg-[#F97316] dark:bg-[#F5B301] text-white dark:text-[#0A0A0A] text-[9px] sm:text-[10px] font-extrabold leading-none"
+            className="font-mono tabular-nums px-1.5 py-0.5 rounded bg-[#2563EB] dark:bg-[#F5B301] text-white dark:text-[#0A0A0A] text-[9px] sm:text-[10px] font-extrabold leading-none"
           >
             {activeCount}
           </span>
@@ -197,7 +197,7 @@ export const ExcelLogItemFilterPopover: React.FC<ExcelLogItemFilterPopoverProps>
           {/* Popover Header */}
           <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E2E8F0] dark:border-[#262626]">
             <div className="flex items-center gap-1.5 min-w-0">
-              <Filter className="w-3.5 h-3.5 text-[#F97316] dark:text-[#F5B301] shrink-0" />
+              <Filter className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#F5B301] shrink-0" />
               <span className="text-xs font-extrabold text-[#0F172A] dark:text-[#F4F4F5] truncate">
                 فلتر البنود والتخصصات
               </span>
@@ -220,7 +220,7 @@ export const ExcelLogItemFilterPopover: React.FC<ExcelLogItemFilterPopoverProps>
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="بحث سريع (مثل IR، ARCH، SURVEY، NCR...)"
-              className="w-full h-8 pr-8 pl-7 rounded-lg bg-[#F8FAFC] dark:bg-[#1A1A1A] border border-[#E2E8F0] dark:border-[#2A2A2A] text-xs text-[#0F172A] dark:text-[#F4F4F5] placeholder:text-[#94A3B8] dark:placeholder:text-[#71717A] focus:outline-none focus:ring-2 focus:ring-[#F97316]/30 dark:focus:ring-[#F5B301]/30 focus:border-[#F97316] dark:focus:border-[#F5B301]"
+              className="w-full h-8 pr-8 pl-7 rounded-lg bg-[#F8FAFC] dark:bg-[#1A1A1A] border border-[#E2E8F0] dark:border-[#2A2A2A] text-xs text-[#0F172A] dark:text-[#F4F4F5] placeholder:text-[#94A3B8] dark:placeholder:text-[#71717A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30 dark:focus:ring-[#F5B301]/30 focus:border-[#2563EB] dark:focus:border-[#F5B301]"
             />
             {searchQuery && (
               <button
@@ -241,7 +241,7 @@ export const ExcelLogItemFilterPopover: React.FC<ExcelLogItemFilterPopoverProps>
                 type="button"
                 onClick={onSelectAll}
                 disabled={allSelected}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[#E2E8F0] dark:border-[#2A2A2A] bg-[#F8FAFC] dark:bg-[#1A1A1A] hover:border-[#FED7AA] dark:hover:border-[#F5B301]/40 text-[#0F172A] dark:text-[#F4F4F5] hover:text-[#EA580C] dark:hover:text-[#F5B301] font-bold transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[#E2E8F0] dark:border-[#2A2A2A] bg-[#F8FAFC] dark:bg-[#1A1A1A] hover:border-[#BFDBFE] dark:hover:border-[#F5B301]/40 text-[#0F172A] dark:text-[#F4F4F5] hover:text-[#1D4ED8] dark:hover:text-[#F5B301] font-bold transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
               >
                 <CheckSquare className="w-3 h-3" />
                 <span>تحديد الكل</span>
@@ -290,7 +290,7 @@ export const ExcelLogItemFilterPopover: React.FC<ExcelLogItemFilterPopoverProps>
                     <div
                       className={`flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg transition-colors ${
                         isAllChecked || isIndeterminate
-                          ? 'bg-[#FFF7ED]/70 dark:bg-[#F5B301]/10'
+                          ? 'bg-[#EFF6FF]/70 dark:bg-[#F5B301]/10'
                           : 'hover:bg-[#F8FAFC] dark:hover:bg-[#1A1A1A]'
                       }`}
                     >
@@ -325,7 +325,7 @@ export const ExcelLogItemFilterPopover: React.FC<ExcelLogItemFilterPopoverProps>
                             dir="ltr"
                             className={`font-mono text-xs font-extrabold shrink-0 ${
                               isAllChecked || isIndeterminate
-                                ? 'text-[#EA580C] dark:text-[#F5B301]'
+                                ? 'text-[#1D4ED8] dark:text-[#F5B301]'
                                 : 'text-[#0F172A] dark:text-[#F4F4F5]'
                             }`}
                           >
@@ -342,7 +342,7 @@ export const ExcelLogItemFilterPopover: React.FC<ExcelLogItemFilterPopoverProps>
                         className={`font-mono tabular-nums text-[11px] font-bold shrink-0 ${
                           parentRecordCount > 0
                             ? isAllChecked || isIndeterminate
-                              ? 'text-[#EA580C] dark:text-[#F5B301]'
+                              ? 'text-[#1D4ED8] dark:text-[#F5B301]'
                               : 'text-[#475569] dark:text-[#D4D4D8]'
                             : 'text-[#94A3B8] dark:text-[#52525B]'
                         }`}
@@ -363,7 +363,7 @@ export const ExcelLogItemFilterPopover: React.FC<ExcelLogItemFilterPopoverProps>
                               key={child.id}
                               className={`flex items-center justify-between gap-2 px-2 py-1 rounded-md cursor-pointer transition-colors ${
                                 isChecked
-                                  ? 'bg-[#FFF7ED]/70 dark:bg-[#F5B301]/10'
+                                  ? 'bg-[#EFF6FF]/70 dark:bg-[#F5B301]/10'
                                   : 'hover:bg-[#F8FAFC] dark:hover:bg-[#1A1A1A]'
                               }`}
                             >
@@ -377,7 +377,7 @@ export const ExcelLogItemFilterPopover: React.FC<ExcelLogItemFilterPopoverProps>
                                   dir="ltr"
                                   className={`font-mono text-[11.5px] font-semibold truncate ${
                                     isChecked
-                                      ? 'text-[#EA580C] dark:text-[#F5B301] font-bold'
+                                      ? 'text-[#1D4ED8] dark:text-[#F5B301] font-bold'
                                       : 'text-[#334155] dark:text-[#E4E4E7]'
                                   }`}
                                 >
@@ -389,7 +389,7 @@ export const ExcelLogItemFilterPopover: React.FC<ExcelLogItemFilterPopoverProps>
                                 className={`font-mono tabular-nums text-[10.5px] shrink-0 ${
                                   childCount > 0
                                     ? isChecked
-                                      ? 'text-[#EA580C] dark:text-[#F5B301] font-bold'
+                                      ? 'text-[#1D4ED8] dark:text-[#F5B301] font-bold'
                                       : 'text-[#64748B] dark:text-[#A1A1AA] font-semibold'
                                     : 'text-[#CBD5E1] dark:text-[#52525B]'
                                 }`}
@@ -465,9 +465,9 @@ export const ExcelLogActiveItemChips: React.FC<ExcelLogActiveItemChipsProps> = (
     <div
       role="region"
       aria-label="البنود المختارة في التصفية"
-      className="bg-white dark:bg-[#141414] border border-[#FED7AA] dark:border-[#F5B301]/30 rounded-xl px-3 py-2 flex flex-wrap items-center gap-1.5 sm:gap-2"
+      className="bg-white dark:bg-[#141414] border border-[#BFDBFE] dark:border-[#F5B301]/30 rounded-xl px-3 py-2 flex flex-wrap items-center gap-1.5 sm:gap-2"
     >
-      <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#EA580C] dark:text-[#F5B301] shrink-0 ml-1">
+      <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#1D4ED8] dark:text-[#F5B301] shrink-0 ml-1">
         <Filter className="w-3 h-3" />
         <span>البنود النشطة:</span>
       </span>
@@ -482,7 +482,7 @@ export const ExcelLogActiveItemChips: React.FC<ExcelLogActiveItemChipsProps> = (
               : onRemoveChild(chip.id)
           }
           title={`إزالة فلتر ${chip.label}`}
-          className="group inline-flex items-center gap-1.5 px-2 py-1 rounded-md border border-[#FED7AA] dark:border-[#F5B301]/35 bg-[#FFF7ED] dark:bg-[#F5B301]/12 hover:bg-[#FFEDD5] dark:hover:bg-[#F5B301]/20 text-[#C2410C] dark:text-[#F5B301] text-[11px] font-bold transition-colors cursor-pointer"
+          className="group inline-flex items-center gap-1.5 px-2 py-1 rounded-md border border-[#BFDBFE] dark:border-[#F5B301]/35 bg-[#EFF6FF] dark:bg-[#F5B301]/12 hover:bg-[#DBEAFE] dark:hover:bg-[#F5B301]/20 text-[#1E40AF] dark:text-[#F5B301] text-[11px] font-bold transition-colors cursor-pointer"
         >
           <span dir="ltr" className="font-mono font-extrabold">
             {chip.label}

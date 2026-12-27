@@ -732,8 +732,8 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
                   {pieOverdueCount > 0 && (
                     <>
                       <span aria-hidden="true">·</span>
-                      <span className="text-rose-600 dark:text-[#F87171] font-semibold">
-                        <span className="font-mono tabular-nums">{pieOverdueCount}</span> متأخرة
+                      <span className="text-rose-600 dark:text-[#D4D4D8] font-semibold">
+                        <span className="font-mono tabular-nums dark:text-[#F4F4F5]">{pieOverdueCount}</span> متأخرة
                       </span>
                     </>
                   )}
@@ -820,7 +820,7 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
                         <span className="w-1.5 h-1.5 sm:w-2.5 sm:h-2.5 rounded-full sm:rounded-xs bg-emerald-500 dark:bg-[#34D399] shrink-0" />
                         <span>مكتملة</span>
                       </span>
-                      <span className="font-mono tabular-nums font-extrabold text-emerald-700 dark:text-[#34D399]">
+                      <span className="font-mono tabular-nums font-extrabold text-emerald-700 dark:text-[#F4F4F5]">
                         {pieCompletedCount}
                         <span className="hidden sm:inline text-[11px] font-semibold text-emerald-600/80 dark:text-[#A1A1AA] mr-1">
                           ({filteredPieTotal > 0 ? Math.round((pieCompletedCount / filteredPieTotal) * 100) : 0}%)
@@ -836,7 +836,7 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
                         <span className="w-1.5 h-1.5 sm:w-2.5 sm:h-2.5 rounded-full sm:rounded-xs bg-blue-500 dark:bg-[#F59E0B] shrink-0" />
                         <span>قيد التنفيذ</span>
                       </span>
-                      <span className="font-mono tabular-nums font-extrabold text-blue-700 dark:text-[#F59E0B]">
+                      <span className="font-mono tabular-nums font-extrabold text-blue-700 dark:text-[#F4F4F5]">
                         {pieInProgressCount}
                         <span className="hidden sm:inline text-[11px] font-semibold text-blue-600/80 dark:text-[#A1A1AA] mr-1">
                           ({filteredPieTotal > 0 ? Math.round((pieInProgressCount / filteredPieTotal) * 100) : 0}%)
@@ -858,7 +858,7 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
                         <span className="w-1.5 h-1.5 sm:w-2.5 sm:h-2.5 rounded-full sm:rounded-xs bg-rose-500 dark:bg-[#F87171] shrink-0" />
                         <span>متأخرة</span>
                       </span>
-                      <span className="font-mono tabular-nums font-extrabold text-rose-700 dark:text-[#F87171]">
+                      <span className="font-mono tabular-nums font-extrabold text-rose-700 dark:text-[#F4F4F5]">
                         {pieOverdueCount}
                         <span className="hidden sm:inline text-[11px] font-semibold text-rose-600/80 dark:text-[#A1A1AA] mr-1">
                           ({filteredPieTotal > 0 ? Math.round((pieOverdueCount / filteredPieTotal) * 100) : 0}%)
@@ -884,7 +884,7 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => onNavigateTab('tasks')}
-              className="text-[11px] sm:text-xs font-bold text-blue-600 dark:text-[#F59E0B] hover:underline inline-flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
+              className="text-[11px] sm:text-xs font-bold text-blue-600 dark:text-[#E4E4E7] dark:hover:text-white hover:underline inline-flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
             >
               <span>متابعة المهام</span>
               <ArrowUpLeft className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
@@ -906,7 +906,7 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
                 <div className="flex items-center gap-1.5 sm:gap-2 text-[10.5px] sm:text-xs text-slate-600 dark:text-[#A1A1AA] mt-0.5 sm:mt-1">
                   <span>
                     الإنجاز العام:{' '}
-                    <strong className="font-mono tabular-nums text-emerald-600 dark:text-[#34D399]">
+                    <strong className="font-mono tabular-nums text-emerald-600 dark:text-[#F4F4F5]">
                       {overallTaskCompletionRate}%
                     </strong>
                   </span>
@@ -1158,7 +1158,7 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => onNavigateTab('tasks')}
-              className="text-xs font-bold text-blue-600 dark:text-[#F59E0B] hover:underline inline-flex items-center gap-1 cursor-pointer"
+              className="text-xs font-bold text-blue-600 dark:text-[#E4E4E7] dark:hover:text-white hover:underline inline-flex items-center gap-1 cursor-pointer"
             >
               <span>إدارة المهام</span>
               <ArrowUpLeft className="w-3.5 h-3.5" />
@@ -1180,17 +1180,17 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
                 <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-[10.5px] sm:text-xs text-slate-600 dark:text-[#A1A1AA] mt-0.5 sm:mt-1">
                   <span>
                     نسبة القبول:{' '}
-                    <strong className="font-mono tabular-nums text-emerald-600 dark:text-[#34D399]">
+                    <strong className="font-mono tabular-nums text-emerald-600 dark:text-[#F4F4F5]">
                       {totalApproved + totalRejected > 0 ? `${overallAcceptanceRate}%` : '—'}
                     </strong>
                   </span>
                   <span aria-hidden="true">·</span>
-                  <span className="text-emerald-700 dark:text-[#34D399] font-semibold">
-                    <span className="font-mono tabular-nums">{totalApproved}</span> مقبولة
+                  <span className="text-emerald-700 dark:text-[#D4D4D8] font-semibold">
+                    <span className="font-mono tabular-nums dark:text-[#F4F4F5]">{totalApproved}</span> مقبولة
                   </span>
                   <span aria-hidden="true">/</span>
-                  <span className="text-rose-600 dark:text-[#F87171] font-semibold">
-                    <span className="font-mono tabular-nums">{totalRejected}</span> مرفوضة
+                  <span className="text-rose-600 dark:text-[#D4D4D8] font-semibold">
+                    <span className="font-mono tabular-nums dark:text-[#F4F4F5]">{totalRejected}</span> مرفوضة
                   </span>
                 </div>
               </div>
@@ -1438,26 +1438,29 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
 
                 <div className="col-span-7 sm:col-span-1 space-y-1.5 sm:space-y-3 text-[11px] sm:text-xs">
                   <div className="py-1 px-2 sm:p-3 rounded-lg sm:rounded-xl bg-emerald-50/70 dark:bg-[#161616] border border-emerald-200/70 dark:border-[#262626] flex items-center justify-between gap-2">
-                    <span className="font-bold text-emerald-900 dark:text-[#F4F4F5] truncate">
-                      مقبولة (A / B)
+                    <span className="inline-flex items-center gap-1.5 font-bold text-emerald-900 dark:text-[#F4F4F5] truncate">
+                      <span className="w-2 h-2 rounded-xs bg-emerald-500 dark:bg-[#34D399] shrink-0" />
+                      <span className="truncate">مقبولة (A / B)</span>
                     </span>
-                    <span className="font-mono tabular-nums font-extrabold text-emerald-700 dark:text-[#34D399] shrink-0">
+                    <span className="font-mono tabular-nums font-extrabold text-emerald-700 dark:text-[#F4F4F5] shrink-0">
                       {totalApproved}
                     </span>
                   </div>
                   <div className="py-1 px-2 sm:p-3 rounded-lg sm:rounded-xl bg-rose-50/70 dark:bg-[#161616] border border-rose-200/70 dark:border-[#262626] flex items-center justify-between gap-2">
-                    <span className="font-bold text-rose-900 dark:text-[#F4F4F5] truncate">
-                      مرفوضة (C / D)
+                    <span className="inline-flex items-center gap-1.5 font-bold text-rose-900 dark:text-[#F4F4F5] truncate">
+                      <span className="w-2 h-2 rounded-xs bg-rose-500 dark:bg-[#F87171] shrink-0" />
+                      <span className="truncate">مرفوضة (C / D)</span>
                     </span>
-                    <span className="font-mono tabular-nums font-extrabold text-rose-700 dark:text-[#F87171] shrink-0">
+                    <span className="font-mono tabular-nums font-extrabold text-rose-700 dark:text-[#F4F4F5] shrink-0">
                       {totalRejected}
                     </span>
                   </div>
                   <div className="py-1 px-2 sm:p-3 rounded-lg sm:rounded-xl bg-amber-50/70 dark:bg-[#161616] border border-amber-200/70 dark:border-[#262626] flex items-center justify-between gap-2">
-                    <span className="font-bold text-amber-900 dark:text-[#F4F4F5] truncate">
-                      مراجعة (W)
+                    <span className="inline-flex items-center gap-1.5 font-bold text-amber-900 dark:text-[#F4F4F5] truncate">
+                      <span className="w-2 h-2 rounded-xs bg-amber-500 dark:bg-[#FBBF24] shrink-0" />
+                      <span className="truncate">مراجعة (W)</span>
                     </span>
-                    <span className="font-mono tabular-nums font-extrabold text-amber-700 dark:text-[#FBBF24] shrink-0">
+                    <span className="font-mono tabular-nums font-extrabold text-amber-700 dark:text-[#F4F4F5] shrink-0">
                       {totalUnderReview}
                     </span>
                   </div>
@@ -1486,7 +1489,7 @@ export const AdminAnalyticsCharts: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => onNavigateTab('submittal-tracker')}
-              className="text-xs font-bold text-blue-600 dark:text-[#F59E0B] hover:underline inline-flex items-center gap-1 cursor-pointer"
+              className="text-xs font-bold text-blue-600 dark:text-[#E4E4E7] dark:hover:text-white hover:underline inline-flex items-center gap-1 cursor-pointer"
             >
               <span>متتبع التقديمات</span>
               <ArrowUpLeft className="w-3.5 h-3.5" />

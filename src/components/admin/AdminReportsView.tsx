@@ -1112,22 +1112,21 @@ export const AdminReportsView: React.FC<Props> = ({
 
       {/* Advanced Search & Filters Panel */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200 dark:divide-slate-800">
-        {/* Row 1: Date Range Presets + From/To Date Pickers + Reset */}
-        <div className="p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            {/* Segmented Date Presets */}
+        {/* Row 1: Date Range Presets + Custom (From/To) Inline Bar + Reset */}
+        <div className="p-2.5 sm:p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-2 sm:gap-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full xl:w-auto min-w-0">
+            {/* Segmented Quick Date Presets */}
             <div
-              className="inline-flex flex-wrap items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 gap-0.5"
+              className="w-full sm:w-auto grid grid-cols-4 sm:inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 gap-0.5"
               role="group"
-              aria-label="اختيار سريع للنطاق الزمني"
+              aria-label="اختيار سريع للفترة الزمنية"
             >
               {(
                 [
                   { id: 'all', label: 'الكل' },
                   { id: 'today', label: 'اليوم' },
                   { id: 'last7', label: 'آخر 7 أيام' },
-                  { id: 'thisMonth', label: 'هذا الشهر' },
-                  { id: 'custom', label: 'نطاق مخصص' }
+                  { id: 'thisMonth', label: 'هذا الشهر' }
                 ] as const
               ).map((preset) => {
                 const isActive = datePreset === preset.id;
@@ -1136,7 +1135,7 @@ export const AdminReportsView: React.FC<Props> = ({
                     key={preset.id}
                     type="button"
                     onClick={() => handleApplyDatePreset(preset.id)}
-                    className={`min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                    className={`min-h-[32px] sm:min-h-[34px] px-1.5 sm:px-3 py-1 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                       isActive
                         ? 'bg-blue-600 text-white'
                         : 'text-slate-700 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-700/70'
@@ -1148,30 +1147,44 @@ export const AdminReportsView: React.FC<Props> = ({
               })}
             </div>
 
-            {/* From & To Date Range Inputs */}
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <label className="inline-flex items-center gap-2 h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 focus-within:ring-2 focus-within:ring-blue-500">
-                <span className="font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                  من تاريخ:
+            {/* Custom Button + From & To Date Pickers Inline Together (Zero Clipping on Mobile) */}
+            <div className="w-full sm:w-auto flex items-center gap-1 sm:gap-2 p-1 rounded-xl bg-slate-100/90 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 min-w-0">
+              <button
+                type="button"
+                onClick={() => handleApplyDatePreset('custom')}
+                className={`min-h-[32px] sm:min-h-[34px] px-2 sm:px-3 py-1 sm:py-1.5 rounded-lg text-[10.5px] sm:text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                  datePreset === 'custom'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-700 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-700/70'
+                }`}
+              >
+                مخصص
+              </button>
+
+              <label className="flex-1 sm:flex-initial min-w-0 inline-flex items-center gap-1 sm:gap-1.5 h-[32px] sm:h-[34px] px-1.5 sm:px-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 focus-within:ring-2 focus-within:ring-blue-500">
+                <span className="text-[10px] sm:text-xs font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0">
+                  <span className="sm:hidden">من</span>
+                  <span className="hidden sm:inline">من تاريخ:</span>
                 </span>
                 <input
                   type="date"
                   value={filterFromDate}
                   onChange={(e) => handleFromDateChange(e.target.value)}
-                  className="bg-transparent font-mono tabular-nums font-semibold text-slate-900 dark:text-white focus:outline-none text-xs"
+                  className="w-full sm:w-auto min-w-0 bg-transparent font-mono tabular-nums font-semibold text-slate-900 dark:text-white focus:outline-none text-[10px] sm:text-xs [&::-webkit-calendar-picker-indicator]:w-3 [&::-webkit-calendar-picker-indicator]:h-3 [&::-webkit-calendar-picker-indicator]:p-0 [&::-webkit-calendar-picker-indicator]:m-0 sm:[&::-webkit-calendar-picker-indicator]:w-3.5 sm:[&::-webkit-calendar-picker-indicator]:h-3.5"
                   aria-label="من تاريخ"
                 />
               </label>
 
-              <label className="inline-flex items-center gap-2 h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 focus-within:ring-2 focus-within:ring-blue-500">
-                <span className="font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                  إلى تاريخ:
+              <label className="flex-1 sm:flex-initial min-w-0 inline-flex items-center gap-1 sm:gap-1.5 h-[32px] sm:h-[34px] px-1.5 sm:px-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 focus-within:ring-2 focus-within:ring-blue-500">
+                <span className="text-[10px] sm:text-xs font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0">
+                  <span className="sm:hidden">إلى</span>
+                  <span className="hidden sm:inline">إلى تاريخ:</span>
                 </span>
                 <input
                   type="date"
                   value={filterToDate}
                   onChange={(e) => handleToDateChange(e.target.value)}
-                  className="bg-transparent font-mono tabular-nums font-semibold text-slate-900 dark:text-white focus:outline-none text-xs"
+                  className="w-full sm:w-auto min-w-0 bg-transparent font-mono tabular-nums font-semibold text-slate-900 dark:text-white focus:outline-none text-[10px] sm:text-xs [&::-webkit-calendar-picker-indicator]:w-3 [&::-webkit-calendar-picker-indicator]:h-3 [&::-webkit-calendar-picker-indicator]:p-0 [&::-webkit-calendar-picker-indicator]:m-0 sm:[&::-webkit-calendar-picker-indicator]:w-3.5 sm:[&::-webkit-calendar-picker-indicator]:h-3.5"
                   aria-label="إلى تاريخ"
                 />
               </label>
@@ -1182,7 +1195,7 @@ export const AdminReportsView: React.FC<Props> = ({
             type="button"
             onClick={handleResetAllFilters}
             disabled={!hasActiveFilters}
-            className="min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 self-start xl:self-auto"
+            className="hidden md:inline-flex min-h-[38px] sm:min-h-[42px] px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-xs font-bold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-45 disabled:cursor-not-allowed items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 self-start xl:self-auto"
           >
             <RotateCcw className="w-3.5 h-3.5 shrink-0" />
             <span>إعادة ضبط الفلاتر</span>
