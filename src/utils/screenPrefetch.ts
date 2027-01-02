@@ -51,6 +51,10 @@ export const screenLoaders = {
     import('../components/site/MyTasksView').then((m) => ({ default: m.MyTasksView })),
 
   // Shared screens
+  execution: () =>
+    import('../components/common/ExecutionView').then((m) => ({
+      default: m.ExecutionView
+    })),
   'executed-works': () =>
     import('../components/common/ExecutedWorksView').then((m) => ({
       default: m.ExecutedWorksView

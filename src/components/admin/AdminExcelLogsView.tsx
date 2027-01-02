@@ -76,6 +76,7 @@ import {
   getEffectiveSheetHeaders,
   autoDetectColumnMapping,
   analyzeWorkbook,
+  summarizeAnalyzedSheets,
   normalizeCodeGroupKey,
   resolveLatestRowsPerSerial,
   buildWorkbookDateSummary,
@@ -92,6 +93,10 @@ import {
   DateFilterConfig,
   DateFilterMode
 } from '../../utils/driveLogParser';
+import {
+  WorkbookSheetFilterPopover,
+  WorkbookActiveSheetChips
+} from './ExcelLogItemFilter';
 import {
   formatFileSize,
   getExcelMimeType,
@@ -581,6 +586,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
 
   // View mode: 'overview' (all sheets dashboard), 'dates' (date filter & timeline), or sheet index
   const [activeView, setActiveView] = useState<'overview' | 'dates' | number>('overview');
+  const [selectedSheetIndices, setSelectedSheetIndices] = useState<Set<number>>(() => new Set());
   const [showMappingPanel, setShowMappingPanel] = useState<boolean>(false);
 
   // Overview Recharts controls
@@ -958,6 +964,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
   const selectWorkbookEntry = (entry: UploadedExcelWorkbook) => {
     setActiveFileId(entry.id);
     setActiveFileByProject((prev) => ({ ...prev, [entry.projectId]: entry.id }));
+    setSelectedSheetIndices(new Set());
     resetSheetFilters();
     resetOverviewFilters();
     setOverviewBarScope('sheets');
@@ -972,6 +979,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
   const selectProjectTab = (projectId: string) => {
     setSelectedProjectTab(projectId);
     setUploadError(null);
+    setSelectedSheetIndices(new Set());
     resetSheetFilters();
     resetOverviewFilters();
     setOverviewBarScope('sheets');
@@ -1942,7 +1950,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
   }, [activeEntry]);
 
   // Full multi-sheet analysis across all active (non-deleted) internal sheets with active date filter
-  const workbookAnalysis = useMemo(() => {
+  const baseWorkbookAnalysis = useMemo(() => {
     if (!activeEntry) return null;
     if (!dateFilterActive) return unfilteredWorkbookAnalysis;
     return analyzeWorkbook(
@@ -1952,6 +1960,72 @@ export const AdminExcelLogsView: React.FC<Props> = ({
       dateFilter
     );
   }, [activeEntry, dateFilter, dateFilterActive, unfilteredWorkbookAnalysis]);
+
+  // Filtered workbook analysis when user selects specific sheets/groups from the hierarchical sheet filter
+  const workbookAnalysis = useMemo(() => {
+    if (!baseWorkbookAnalysis) return null;
+    if (selectedSheetIndices.size === 0) return baseWorkbookAnalysis;
+    const filteredSheets = baseWorkbookAnalysis.sheets.filter((s) =>
+      selectedSheetIndices.has(s.sheetIndex)
+    );
+    if (filteredSheets.length === baseWorkbookAnalysis.sheets.length) {
+      return baseWorkbookAnalysis;
+    }
+    return summarizeAnalyzedSheets(filteredSheets);
+  }, [baseWorkbookAnalysis, selectedSheetIndices]);
+
+  // Sheet filter toggle handlers (matching ExcelLogItemFilterPopover UX)
+  const toggleWorkbookSheetFilter = (sheetIndex: number) => {
+    setSelectedSheetIndices((prev) => {
+      const next = new Set(prev);
+      if (next.has(sheetIndex)) {
+        next.delete(sheetIndex);
+      } else {
+        next.add(sheetIndex);
+      }
+      return next;
+    });
+    if (typeof activeView === 'number') {
+      setActiveView('overview');
+    }
+  };
+
+  const toggleWorkbookSheetGroupFilter = (sheetIndices: number[]) => {
+    setSelectedSheetIndices((prev) => {
+      const next = new Set(prev);
+      const allGroupSelected =
+        sheetIndices.length > 0 && sheetIndices.every((idx) => next.has(idx));
+      if (allGroupSelected) {
+        sheetIndices.forEach((idx) => next.delete(idx));
+      } else {
+        sheetIndices.forEach((idx) => next.add(idx));
+      }
+      return next;
+    });
+    if (typeof activeView === 'number') {
+      setActiveView('overview');
+    }
+  };
+
+  const removeWorkbookSheetGroupFilter = (sheetIndices: number[]) => {
+    setSelectedSheetIndices((prev) => {
+      const next = new Set(prev);
+      sheetIndices.forEach((idx) => next.delete(idx));
+      return next;
+    });
+  };
+
+  const selectAllWorkbookSheetsFilter = () => {
+    if (!baseWorkbookAnalysis) return;
+    setSelectedSheetIndices(new Set(baseWorkbookAnalysis.sheets.map((s) => s.sheetIndex)));
+    if (typeof activeView === 'number') {
+      setActiveView('overview');
+    }
+  };
+
+  const clearAllWorkbookSheetsFilter = () => {
+    setSelectedSheetIndices(new Set());
+  };
 
   // Full date metadata (available years, earliest/latest date, reply dates availability)
   const fullDateMeta = useMemo(() => {
@@ -1974,9 +2048,9 @@ export const AdminExcelLogsView: React.FC<Props> = ({
   }, [workbookAnalysis, timelineGranularity, dateFilter.field]);
 
   const activeSheetAnalytics: SheetAnalytics | null = useMemo(() => {
-    if (!workbookAnalysis || typeof activeView !== 'number') return null;
-    return workbookAnalysis.sheets.find((s) => s.sheetIndex === activeView) || null;
-  }, [workbookAnalysis, activeView]);
+    if (!baseWorkbookAnalysis || typeof activeView !== 'number') return null;
+    return baseWorkbookAnalysis.sheets.find((s) => s.sheetIndex === activeView) || null;
+  }, [baseWorkbookAnalysis, activeView]);
 
   const activeRawSheet = useMemo(() => {
     if (!activeEntry || typeof activeView !== 'number') return null;
@@ -2261,6 +2335,12 @@ export const AdminExcelLogsView: React.FC<Props> = ({
         return updated;
       })
     );
+    setSelectedSheetIndices((prev) => {
+      if (!prev.has(sheetIndex)) return prev;
+      const next = new Set(prev);
+      next.delete(sheetIndex);
+      return next;
+    });
     if (activeView === sheetIndex) {
       setActiveView('overview');
       resetSheetFilters();
@@ -4179,8 +4259,8 @@ export const AdminExcelLogsView: React.FC<Props> = ({
               </div>
             </div>
 
-            {/* Interactive Internal Sheet Tabs Bar (Named by Exact Internal Sheet Name) */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 -mx-1 px-1">
+            {/* Compact View Switcher + Hierarchical Sheet/Items Filter Popover */}
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => {
@@ -4222,58 +4302,59 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 )}
               </button>
 
-              <span className="h-5 w-px bg-[#E2E8F0] dark:bg-[#2A2B30] shrink-0 mx-0.5" />
+              <span className="h-5 w-px bg-[#E2E8F0] dark:bg-[#2A2B30] shrink-0 mx-0.5 hidden sm:inline-block" />
 
-              {workbookAnalysis.sheets.map((s) => {
-                const isActive = activeView === s.sheetIndex;
-                return (
-                  <div
-                    key={`${s.sheetIndex}-${s.sheetName}`}
-                    className={`min-h-[38px] rounded-lg text-xs font-bold flex items-center whitespace-nowrap shrink-0 transition-colors border ${
-                      isActive
-                        ? 'bg-[#2563EB] dark:bg-[#24262D] text-white dark:text-[#F8F9FA] border-[#2563EB] dark:border-[#3F434F] shadow-xs dark:shadow-none'
-                        : 'bg-[#F8FAFC] dark:bg-[#1A1B1F] text-[#475569] dark:text-[#A3A6B0] border-[#E2E8F0] dark:border-[#2A2B30] hover:border-[#BFDBFE] dark:hover:border-[#555A69] hover:bg-[#EFF6FF] dark:hover:bg-[#2C2F38] hover:text-[#1D4ED8] dark:hover:text-[#F8F9FA]'
-                    }`}
+              {baseWorkbookAnalysis && (
+                <WorkbookSheetFilterPopover
+                  sheets={baseWorkbookAnalysis.sheets}
+                  selectedSheetIndices={selectedSheetIndices}
+                  activeSheetIndex={typeof activeView === 'number' ? activeView : null}
+                  canEdit={canEdit}
+                  onToggleSheet={toggleWorkbookSheetFilter}
+                  onToggleGroup={toggleWorkbookSheetGroupFilter}
+                  onSelectAll={selectAllWorkbookSheetsFilter}
+                  onClearAll={clearAllWorkbookSheetsFilter}
+                  onOpenSheet={(sheetIndex) => openSheetTab(sheetIndex)}
+                  onDeleteSheet={canEdit ? handleDeleteInternalSheet : undefined}
+                />
+              )}
+
+              {typeof activeView === 'number' && activeSheetAnalytics && (
+                <div className="inline-flex items-center gap-1.5 min-h-[38px] pr-3 pl-1.5 py-1.5 rounded-lg bg-[#2563EB] dark:bg-[#24262D] text-white dark:text-[#F8F9FA] border border-[#2563EB] dark:border-[#3F434F] text-xs font-bold">
+                  <FileSpreadsheet className="w-3.5 h-3.5 shrink-0 opacity-90" />
+                  <span dir="ltr" className="font-mono">
+                    {activeSheetAnalytics.sheetName}
+                  </span>
+                  <span dir="ltr" className="font-mono tabular-nums text-[11px] opacity-80">
+                    ({activeSheetAnalytics.totalRows})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveView('overview');
+                      setShowMappingPanel(false);
+                    }}
+                    title="العودة لتحليل كل الأوراق"
+                    aria-label="إغلاق الورقة والعودة لكل الأوراق"
+                    className="p-1 rounded-md hover:bg-black/15 dark:hover:bg-white/10 transition-colors cursor-pointer"
                   >
-                    <button
-                      type="button"
-                      onClick={() => openSheetTab(s.sheetIndex)}
-                      className="h-full pr-3 pl-1.5 py-1.5 flex items-center gap-1.5 cursor-pointer"
-                      title={`${s.sheetName} (${s.totalRows} بند)`}
-                    >
-                      <span>{s.sheetName}</span>
-                      <span
-                        className={`font-mono tabular-nums text-[11px] ${
-                          isActive
-                            ? 'text-blue-100 dark:text-[#D6D8DE]'
-                            : 'text-[#64748B] dark:text-[#7A7D87]'
-                        }`}
-                      >
-                        ({s.totalRows})
-                      </span>
-                    </button>
-                    {canEdit && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDeleteInternalSheet(s.sheetIndex, s.sheetName);
-                        }}
-                        title={`حذف الورقة «${s.sheetName}»`}
-                        aria-label={`حذف الورقة ${s.sheetName}`}
-                        className={`p-1.5 ml-1 rounded-md cursor-pointer transition-colors ${
-                          isActive
-                            ? 'text-blue-100 dark:text-[#D6D8DE] hover:text-white dark:hover:text-[#F8F9FA] hover:bg-[#1D4ED8] dark:hover:bg-white/10'
-                            : 'text-[#94A3B8] dark:text-[#7A7D87] hover:text-[#EF4444] dark:hover:text-[#F8F9FA] hover:bg-[#FEF2F2] dark:hover:bg-[#2C2F38]'
-                        }`}
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
             </div>
+
+            {/* Removable Active Sheet Filter Chips (mirrors ExcelLogActiveItemChips) */}
+            {baseWorkbookAnalysis && (
+              <WorkbookActiveSheetChips
+                sheets={baseWorkbookAnalysis.sheets}
+                selectedSheetIndices={selectedSheetIndices}
+                onRemoveGroup={removeWorkbookSheetGroupFilter}
+                onRemoveSheet={toggleWorkbookSheetFilter}
+                onOpenSheet={(sheetIndex) => openSheetTab(sheetIndex)}
+                onClearAll={clearAllWorkbookSheetsFilter}
+              />
+            )}
 
             {/* Restore Deleted Internal Sheets Strip (Only shown if user deleted sheets) */}
             {deletedSheetsList.length > 0 && (

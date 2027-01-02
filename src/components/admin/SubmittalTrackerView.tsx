@@ -11,7 +11,6 @@ import {
   FileDown,
   Loader2,
   X,
-  RefreshCw,
   CheckCircle2,
   Eye,
   EyeOff,
@@ -90,7 +89,6 @@ export const SubmittalTrackerView: React.FC<Props> = ({
   const [expandedSubmittals, setExpandedSubmittals] = useState<Set<string>>(new Set());
 
   // Sync & action states
-  const [isSyncingReports, setIsSyncingReports] = useState<boolean>(false);
   const [syncNotice, setSyncNotice] = useState<{ type: 'success' | 'info' | 'error'; message: string } | null>(null);
   const [activeActionKey, setActiveActionKey] = useState<string | null>(null);
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
@@ -107,7 +105,6 @@ export const SubmittalTrackerView: React.FC<Props> = ({
   }, [stalledDaysThreshold]);
 
   const handleSyncAllReports = useCallback(async (forceRefreshLatest: boolean, silentIfNoNew = false) => {
-    setIsSyncingReports(true);
     try {
       const result = await dataService.syncAllReportsForTracker({
         forceRefreshLatest,
@@ -134,8 +131,6 @@ export const SubmittalTrackerView: React.FC<Props> = ({
           message: 'تعذر تحديث التقارير من الخادم حالياً. حاول مرة أخرى.'
         });
       }
-    } finally {
-      setIsSyncingReports(false);
     }
   }, []);
 
@@ -404,14 +399,6 @@ export const SubmittalTrackerView: React.FC<Props> = ({
       }
       return next;
     });
-  };
-
-  const handleThresholdChange = (newVal: number) => {
-    const val = Math.max(1, newVal);
-    setThresholdDays(val);
-    if (onUpdateStalledDays) {
-      onUpdateStalledDays(val);
-    }
   };
 
   // Record a consultant response code (A/B/C/D/H) directly on the latest report's receivedWorks
@@ -761,69 +748,6 @@ export const SubmittalTrackerView: React.FC<Props> = ({
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-16">
-      {/* Header Card */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <Search className="w-5 h-5 text-blue-600" />
-            <span>متتبع التقديمات الهندسية الشامل (Submittal Tracker)</span>
-          </h2>
-          <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 font-medium">
-            {hideResponded
-              ? 'عرض التقديمات المفتوحة قيد المراجعة (W) فقط مع استبعاد كل ما تم الرد عليه تلقائياً'
-              : 'تتبع دورة حياة أي تقديم، تاريخ مراجعاته (REV)، وتنبيهات التعثر قيد المراجعة (W)'}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 w-full lg:w-auto">
-          {/* Refresh & Reconcile All Reports */}
-          <button
-            type="button"
-            disabled={isSyncingReports}
-            onClick={() => void handleSyncAllReports(true, false)}
-            className="flex-1 sm:flex-none min-h-[40px] px-3 sm:px-3.5 py-2 bg-[#F5B301] hover:bg-[#E0A300] dark:hover:bg-[#FFBF1A] disabled:opacity-60 text-[#0B0D11] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
-          >
-            <RefreshCw className={`w-4 h-4 ${isSyncingReports ? 'animate-spin' : ''}`} />
-            <span>{isSyncingReports ? 'جاري التحديث...' : 'تحديث ومطابقة كل التقارير'}</span>
-          </button>
-
-          {/* Stalled days configuration input */}
-          <div className="flex items-center justify-between sm:justify-start gap-2 px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs w-full sm:w-auto">
-            <div className="flex items-center gap-1.5">
-              <Clock className="w-4 h-4 text-violet-500 shrink-0" />
-              <span className="font-bold text-slate-700 dark:text-slate-300">حد تعثر المراجعة:</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <input
-                type="number"
-                min={1}
-                max={60}
-                value={thresholdDays}
-                onChange={(e) => handleThresholdChange(parseInt(e.target.value) || 7)}
-                className="w-14 px-2 py-1 bg-white dark:bg-slate-700 text-center font-bold font-mono rounded-lg border border-slate-300 dark:border-slate-600 text-slate-900 dark:text-white"
-              />
-              <span className="text-slate-700 dark:text-slate-300 font-medium">أيام</span>
-            </div>
-          </div>
-
-          {canExportPdf && (
-            <button
-              type="button"
-              disabled={filteredSubmittals.length === 0 || isExportingPdf}
-              onClick={() => void handleExportPdf()}
-              className="flex-1 sm:flex-none min-h-[40px] px-3 sm:px-3.5 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
-            >
-              {isExportingPdf ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <FileDown className="w-4 h-4" />
-              )}
-              <span>{isExportingPdf ? 'جاري التصدير...' : `تصدير PDF (${filteredSubmittals.length})`}</span>
-            </button>
-          )}
-        </div>
-      </div>
-
       {/* Live Sync / Action Feedback Banner */}
       {syncNotice && (
         <div
@@ -881,22 +805,42 @@ export const SubmittalTrackerView: React.FC<Props> = ({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={toggleHideResponded}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors flex items-center gap-1.5 cursor-pointer ${
-              hideResponded
-                ? 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border-slate-300 dark:border-slate-700'
-                : 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600'
-            }`}
-          >
-            {hideResponded ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
-            <span>
-              {hideResponded
-                ? `إظهار اللي اترد عليه (${respondedCount})`
-                : 'إخفاء كل اللي اترد عليه (قيد المراجعة فقط)'}
-            </span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleHideResponded}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors flex items-center gap-1.5 cursor-pointer ${
+                hideResponded
+                  ? 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border-slate-300 dark:border-slate-700'
+                  : 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600'
+              }`}
+            >
+              {hideResponded ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+              <span>
+                {hideResponded
+                  ? `إظهار اللي اترد عليه (${respondedCount})`
+                  : 'إخفاء كل اللي اترد عليه (قيد المراجعة فقط)'}
+              </span>
+            </button>
+
+            {canExportPdf && (
+              <button
+                type="button"
+                disabled={filteredSubmittals.length === 0 || isExportingPdf}
+                onClick={() => void handleExportPdf()}
+                className="px-3.5 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white flex items-center justify-center gap-1.5 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
+              >
+                {isExportingPdf ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <FileDown className="w-4 h-4" />
+                )}
+                <span>
+                  {isExportingPdf ? 'جاري التصدير...' : `تصدير PDF (${filteredSubmittals.length})`}
+                </span>
+              </button>
+            )}
+          </div>
         </div>
 
         {/* 4-Tier Clickable SLA Aging Radar */}

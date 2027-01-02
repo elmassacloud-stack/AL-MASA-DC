@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowDownUp,
   ArrowUpLeft,
   BarChart3,
   Building2,
@@ -26,16 +25,12 @@ import {
   Mail,
   PackageCheck,
   RefreshCw,
-  Search,
   ShieldAlert,
   SlidersHorizontal,
   UploadCloud,
   Wrench,
   X,
-  XCircle,
-  Calendar,
-  GitCompareArrows,
-  Check
+  XCircle
 } from 'lucide-react';
 import {
   Cell,
@@ -60,8 +55,7 @@ import {
   formatRelativeDaysAr,
   formatShortArabicDate,
   isStandaloneLogProjectId,
-  LogItemFilterGroup,
-  ProjectLogAnalyticsRow
+  LogItemFilterGroup
 } from '../../utils/excelLogAnalytics';
 import {
   generateTabularSectionPdfBlob,
@@ -69,12 +63,10 @@ import {
   triggerPdfDownload
 } from '../../utils/pdfReportExporter';
 import { GlassKpiStage, GlassKpiCard } from '../common/GlassKpiCards';
-import { MobileFilterDrawer } from '../common/MobileFilterDrawer';
 import {
   ExcelLogActiveItemChips,
   ExcelLogItemFilterPopover
 } from './ExcelLogItemFilter';
-import { matchesSmartSearch, prepareSmartSearchQuery } from '../../utils/smartSearch';
 
 interface ExcelLogsDashboardViewProps {
   currentUser: UserProfile;
@@ -83,9 +75,7 @@ interface ExcelLogsDashboardViewProps {
   onOpenUploadCenter?: () => void;
 }
 
-type ProjectTableFilter = 'all' | 'analyzed' | 'needs_attention' | 'missing';
 type ProjectSourceScope = 'all' | 'app' | 'standalone';
-type ProjectSortKey = 'totalRows' | 'approvalRate' | 'pendingCount' | 'rejectedCount' | 'updatedAt' | 'name';
 type BottleneckMode = 'rejected' | 'pending';
 type CategoryFilterMode = 'all' | 'high' | 'pending' | 'rejected';
 
@@ -141,8 +131,6 @@ const HIDDEN_CATEGORY_CARD_CODES = new Set([
   'BOQ',
   'RFP'
 ]);
-type LogFreshnessFilter = 'all' | '7d' | '30d' | 'stale';
-
 const DEFAULT_STALE_DAYS_THRESHOLD = 7;
 
 function getExcludedStorageKey(userId: string): string {
@@ -237,10 +225,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
   // Hierarchical item / discipline filter (AND-combined with project scope)
   const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(() => new Set());
 
-  // Table search, filter, freshness window, sort & side-by-side comparison
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [projectFilter, setProjectFilter] = useState<ProjectTableFilter>('all');
-  const [freshnessFilter, setFreshnessFilter] = useState<LogFreshnessFilter>('all');
+  // Stale threshold for freshness & coverage alerts
   const [staleDaysThreshold] = useState<number>(() => {
     try {
       const saved = Number(localStorage.getItem('dc_excel_logs_stale_days'));
@@ -250,26 +235,11 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
     }
     return DEFAULT_STALE_DAYS_THRESHOLD;
   });
-  const [compareProjectIds, setCompareProjectIds] = useState<string[]>([]);
-  const [sortKey, setSortKey] = useState<ProjectSortKey>('totalRows');
-  const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc');
 
   // Interactive category drilldown, filter & bottleneck switch
   const [expandedCategoryCode, setExpandedCategoryCode] = useState<string | null>(null);
   const [categoryFilterMode, setCategoryFilterMode] = useState<CategoryFilterMode>('all');
   const [bottleneckMode, setBottleneckMode] = useState<BottleneckMode>('rejected');
-
-  const toggleCompareProject = useCallback((projectId: string) => {
-    setCompareProjectIds((prev) => {
-      if (prev.includes(projectId)) {
-        return prev.filter((id) => id !== projectId);
-      }
-      if (prev.length >= 4) {
-        return [...prev.slice(1), projectId];
-      }
-      return [...prev, projectId];
-    });
-  }, []);
 
   // Re-load user-specific excluded IDs when user changes
   useEffect(() => {
@@ -368,6 +338,14 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
     saveExcludedIds(currentUser.id, empty);
   };
 
+  const toggleAllProjectsIncluded = () => {
+    const allIds = Array.from(dashboardProjectIds);
+    const allCurrentlyIncluded = allIds.length > 0 && effectiveExcludedIds.size === 0;
+    const next = allCurrentlyIncluded ? new Set<string>(allIds) : new Set<string>();
+    setExcludedIds(next);
+    saveExcludedIds(currentUser.id, next);
+  };
+
   const pilotProject = useMemo(
     () => dashboardProjects.find((p) => isArchivePilotProject(p)) || null,
     [dashboardProjects]
@@ -453,100 +431,6 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
 
   const { kpis, includedProjectRows, allProjectRows, categories, topRejectedSheets, topPendingSheets, staleOrMissingProjects } =
     model;
-
-  const comparedRows = useMemo(() => {
-    if (compareProjectIds.length === 0) return [];
-    const byId = new Map(includedProjectRows.map((r) => [r.project.id, r]));
-    return compareProjectIds
-      .map((id) => byId.get(id))
-      .filter((r): r is ProjectLogAnalyticsRow => Boolean(r && r.hasSummary));
-  }, [compareProjectIds, includedProjectRows]);
-
-  const handleAutoCompareTopProjects = () => {
-    const topIds = includedProjectRows
-      .filter((r) => r.hasSummary && r.totalRows > 0)
-      .slice(0, 3)
-      .map((r) => r.project.id);
-    setCompareProjectIds(topIds);
-  };
-
-  // Filtered & sorted rows for the Projects Comparison Table
-  const displayedProjectRows = useMemo(() => {
-    const pq = prepareSmartSearchQuery(searchQuery);
-    const filtered = includedProjectRows.filter((row) => {
-      if (hasActiveItemFilter) {
-        if (projectFilter === 'missing') {
-          if (row.hasSummary && row.totalRows > 0) return false;
-        } else if (projectFilter === 'all' || projectFilter === 'analyzed') {
-          if (!row.hasSummary || row.totalRows <= 0) return false;
-        }
-      } else {
-        if (projectFilter === 'analyzed' && !row.hasSummary) return false;
-        if (projectFilter === 'missing' && row.hasLog) return false;
-      }
-      if (
-        projectFilter === 'needs_attention' &&
-        !(row.isStale || !row.hasLog || !row.hasSummary)
-      ) {
-        return false;
-      }
-
-      if (freshnessFilter === '7d') {
-        if (row.daysSinceUpdate === null || row.daysSinceUpdate > 7) return false;
-      } else if (freshnessFilter === '30d') {
-        if (row.daysSinceUpdate === null || row.daysSinceUpdate > 30) return false;
-      } else if (freshnessFilter === 'stale') {
-        if (!row.isStale) return false;
-      }
-
-      if (!pq.norm) return true;
-      return matchesSmartSearch(pq, [
-        row.project.name,
-        row.project.code,
-        row.latestLog?.fileName
-      ]);
-    });
-
-    const sorted = [...filtered].sort((a, b) => {
-      let diff = 0;
-      switch (sortKey) {
-        case 'name':
-          diff = a.project.name.localeCompare(b.project.name, 'ar');
-          break;
-        case 'approvalRate':
-          diff = a.approvalRate - b.approvalRate;
-          break;
-        case 'pendingCount':
-          diff = a.pendingCount - b.pendingCount;
-          break;
-        case 'rejectedCount':
-          diff = a.rejectedCount - b.rejectedCount;
-          break;
-        case 'updatedAt':
-          diff = (a.updatedAtIso || '').localeCompare(b.updatedAtIso || '');
-          break;
-        case 'totalRows':
-        default:
-          diff = a.totalRows - b.totalRows;
-          break;
-      }
-      if (diff === 0) {
-        return a.project.name.localeCompare(b.project.name, 'ar');
-      }
-      return sortDir === 'desc' ? -diff : diff;
-    });
-
-    return sorted;
-  }, [includedProjectRows, projectFilter, freshnessFilter, searchQuery, sortKey, sortDir, hasActiveItemFilter]);
-
-  const handleSortColumn = (key: ProjectSortKey) => {
-    if (sortKey === key) {
-      setSortDir((prev) => (prev === 'desc' ? 'asc' : 'desc'));
-    } else {
-      setSortKey(key);
-      setSortDir(key === 'name' ? 'asc' : 'desc');
-    }
-  };
 
   // Per-project donut cards data for projects with analyzed logs
   const chartData = useMemo(
@@ -858,15 +742,13 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                     <span className="text-xs font-extrabold text-[#0F172A] dark:text-[#F4F4F6]">
                       المشاريع الداخلة في التحليل
                     </span>
-                    {kpis.excludedProjectsCount > 0 && (
-                      <button
-                        type="button"
-                        onClick={clearExcludedProjects}
-                        className="text-[11px] font-bold text-[#1D4ED8] dark:text-[#D6D8DE] hover:underline cursor-pointer"
-                      >
-                        تضمين الكل
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={toggleAllProjectsIncluded}
+                      className="text-[11px] font-bold text-[#1D4ED8] dark:text-[#D6D8DE] hover:underline cursor-pointer"
+                    >
+                      {kpis.excludedProjectsCount === 0 ? 'إلغاء الكل' : 'تحديد الكل'}
+                    </button>
                   </div>
 
                   {pilotProject && (
@@ -887,6 +769,33 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                   )}
 
                   <div className="max-h-56 overflow-y-auto space-y-1 pl-1">
+                    {allProjectRows.length > 0 && (() => {
+                      const allIncluded = kpis.excludedProjectsCount === 0;
+                      const someIncluded =
+                        kpis.excludedProjectsCount > 0 &&
+                        kpis.excludedProjectsCount < allProjectRows.length;
+                      return (
+                        <label className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg bg-[#F8FAFC] dark:bg-[#1A1B1F] hover:bg-[#EFF6FF] dark:hover:bg-[#222329] border border-[#E2E8F0] dark:border-[#2A2B30] cursor-pointer text-xs font-extrabold">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={allIncluded}
+                              ref={(el) => {
+                                if (el) el.indeterminate = someIncluded;
+                              }}
+                              onChange={toggleAllProjectsIncluded}
+                              className="w-3.5 h-3.5 rounded border-[#CBD5E1] dark:border-[#34353D] text-[#2563EB] dark:text-[#D6D8DE] accent-[#2563EB] dark:accent-[#D6D8DE] focus:ring-[#2563EB] dark:focus:ring-[#555A69]/40 cursor-pointer shrink-0"
+                            />
+                            <span className="truncate text-[#0F172A] dark:text-[#F4F4F6]">
+                              {allIncluded ? 'إلغاء الكل' : 'تحديد الكل'}
+                            </span>
+                          </div>
+                          <span className="text-[10.5px] font-mono tabular-nums text-[#64748B] dark:text-[#A3A6B0] shrink-0">
+                            {allProjectRows.length - kpis.excludedProjectsCount}/{allProjectRows.length}
+                          </span>
+                        </label>
+                      );
+                    })()}
                     {allProjectRows.map((row) => {
                       const included = !row.isExcluded;
                       return (
@@ -1326,437 +1235,6 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
               })}
             </section>
           )}
-
-          {/* Side-by-Side Multi-Project Comparison Matrix (2 to 4 pinned projects) */}
-          {comparedRows.length >= 2 && (
-            <section className="bg-white dark:bg-[#131417] border border-blue-200 dark:border-[#3F434F] shadow-sm dark:shadow-none rounded-2xl p-4 sm:p-5 space-y-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <GitCompareArrows className="w-4 h-4 text-blue-600 dark:text-[#D6D8DE] shrink-0" />
-                  <h2 className="text-xs sm:text-sm font-extrabold text-[#0F172A] dark:text-[#F4F4F6]">
-                    مقارنة متقدمة جنباً إلى جنب ({comparedRows.length} مشاريع)
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setCompareProjectIds([])}
-                  className="text-[11px] font-bold text-slate-500 dark:text-[#A3A6B0] hover:text-rose-600 dark:hover:text-rose-400 inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                  <span>إغلاق المقارنة</span>
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                {(() => {
-                  const maxApproval = Math.max(...comparedRows.map((r) => r.approvalRate));
-                  return comparedRows.map((row) => {
-                    const total = Math.max(1, row.totalRows);
-                    const pendingPct = Math.round((row.pendingCount / total) * 100);
-                    const rejectedPct = Math.round((row.rejectedCount / total) * 100);
-                    const isTopApproval = row.approvalRate === maxApproval && maxApproval > 0;
-                    return (
-                      <div
-                        key={`cmp-${row.project.id}`}
-                        className="rounded-xl p-3.5 bg-[#F8FAFC] dark:bg-[#1A1B1F] border border-[#E2E8F0] dark:border-[#2A2B30] space-y-2.5 flex flex-col justify-between"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="text-xs sm:text-sm font-extrabold text-[#0F172A] dark:text-[#F4F4F6] truncate">
-                              {row.project.name}
-                            </div>
-                            <div className="text-[10.5px] text-[#64748B] dark:text-[#A3A6B0] mt-0.5">
-                              تحديث: {formatCardUpdatedAgoAr(row.updatedAtIso)}
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => toggleCompareProject(row.project.id)}
-                            aria-label={`إزالة ${row.project.name} من المقارنة`}
-                            className="p-1 rounded-md text-slate-400 hover:text-rose-500 cursor-pointer shrink-0"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-
-                        <div className="space-y-1.5 text-xs">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[#64748B] dark:text-[#A3A6B0]">نسبة الاعتماد</span>
-                            <span
-                              dir="ltr"
-                              className={`font-mono font-extrabold tabular-nums inline-flex items-center gap-1 ${
-                                isTopApproval
-                                  ? 'text-[#10B981]'
-                                  : 'text-[#0F172A] dark:text-[#F4F4F6]'
-                              }`}
-                            >
-                              {row.approvalRate}%
-                              {isTopApproval && (
-                                <span className="text-[9.5px] px-1.5 py-0.2 rounded bg-[#10B981]/15 text-[#10B981] font-sans">
-                                  الأعلى
-                                </span>
-                              )}
-                            </span>
-                          </div>
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[#64748B] dark:text-[#A3A6B0]">إجمالي البنود</span>
-                            <span dir="ltr" className="font-mono font-bold tabular-nums text-[#0F172A] dark:text-[#F4F4F6]">
-                              {row.totalRows.toLocaleString('en-US')} ({row.sheetsCount} شيت)
-                            </span>
-                          </div>
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[#64748B] dark:text-[#A3A6B0]">مراجعة (W)</span>
-                            <span dir="ltr" className="font-mono font-bold tabular-nums text-[#F59E0B]">
-                              {row.pendingCount.toLocaleString('en-US')} ({pendingPct}%)
-                            </span>
-                          </div>
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[#64748B] dark:text-[#A3A6B0]">مرفوض (C+D)</span>
-                            <span dir="ltr" className="font-mono font-bold tabular-nums text-[#FF0000]">
-                              {row.rejectedCount.toLocaleString('en-US')} ({rejectedPct}%)
-                            </span>
-                          </div>
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[#64748B] dark:text-[#A3A6B0]">معلّق (H)</span>
-                            <span dir="ltr" className="font-mono font-bold tabular-nums text-purple-600 dark:text-purple-400">
-                              {row.holdCount.toLocaleString('en-US')}
-                            </span>
-                          </div>
-                        </div>
-
-                        {canOpenRowAction(row.project.id) && (
-                          <button
-                            type="button"
-                            onClick={() => handleOpenRowAction(row.project.id)}
-                            className="w-full py-1.5 rounded-lg bg-white dark:bg-[#131417] border border-[#E2E8F0] dark:border-[#2A2B30] hover:border-blue-400 dark:hover:border-[#555A69] text-[11px] font-bold text-blue-600 dark:text-[#D6D8DE] inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
-                          >
-                            <span>فتح اللوج</span>
-                            <ArrowUpLeft className="w-3 h-3" />
-                          </button>
-                        )}
-                      </div>
-                    );
-                  });
-                })()}
-              </div>
-            </section>
-          )}
-
-          {/* Projects Comparison Table */}
-          <section className="bg-white dark:bg-[#131417] border border-[#E2E8F0] dark:border-[#2A2B30] shadow-sm dark:shadow-none rounded-2xl overflow-hidden">
-            <div className="p-3 sm:p-5 border-b border-[#E2E8F0] dark:border-[#2A2B30] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 sm:gap-3">
-              <div className="hidden md:block">
-                <h2 className="text-sm sm:text-base font-extrabold text-[#0F172A] dark:text-[#F4F4F6]">
-                  جدول مقارنة المشاريع (<span className="font-mono tabular-nums">{displayedProjectRows.length}</span>)
-                </h2>
-                <p className="text-xs text-[#64748B] dark:text-[#A3A6B0] mt-0.5">
-                  اضغط على عناوين الأعمدة للترتيب، أو حدد حتى 4 مشاريع للمقارنة جنباً إلى جنب.
-                </p>
-              </div>
-
-              <MobileFilterDrawer
-                label={`تصفية المشاريع (${displayedProjectRows.length})`}
-                activeCount={
-                  (searchQuery.trim() ? 1 : 0) +
-                  (freshnessFilter !== 'all' ? 1 : 0) +
-                  (projectFilter !== 'all' ? 1 : 0)
-                }
-                onReset={() => {
-                  setSearchQuery('');
-                  setFreshnessFilter('all');
-                  setProjectFilter('all');
-                }}
-              >
-              <div className="flex flex-wrap items-center gap-2">
-                {/* Search input */}
-                <div className="relative w-full sm:flex-initial sm:w-48">
-                  <Search className="w-3.5 h-3.5 text-[#64748B] dark:text-[#A3A6B0] absolute right-2.5 top-2.5 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="بحث باسم المشروع أو الملف..."
-                    className="w-full h-9 sm:h-8.5 pr-8 pl-3 rounded-lg bg-[#F8FAFC] dark:bg-[#1A1B1F] border border-[#E2E8F0] dark:border-[#2A2B30] text-xs text-[#0F172A] dark:text-[#F4F4F6] placeholder:text-[#94A3B8] dark:placeholder:text-[#7A7D87] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30 dark:focus:ring-[#555A69]/40 focus:border-[#2563EB] dark:focus:border-[#555A69]"
-                  />
-                </div>
-
-                {/* Freshness Time-Window Filter */}
-                <div className="flex-1 sm:flex-initial inline-flex items-center gap-1 h-9 sm:h-8.5 px-2 rounded-lg bg-[#F8FAFC] dark:bg-[#1A1B1F] border border-[#E2E8F0] dark:border-[#2A2B30]">
-                  <Calendar className="w-3.5 h-3.5 text-[#64748B] dark:text-[#A3A6B0] shrink-0" />
-                  <select
-                    aria-label="تصفية اللوجات حسب حداثة التحديث"
-                    value={freshnessFilter}
-                    onChange={(e) => setFreshnessFilter(e.target.value as LogFreshnessFilter)}
-                    className="w-full bg-transparent text-[11px] font-bold text-[#0F172A] dark:text-[#F4F4F6] focus:outline-none cursor-pointer"
-                  >
-                    <option value="all">كل فترات التحديث</option>
-                    <option value="7d">محدّث آخر 7 أيام</option>
-                    <option value="30d">محدّث آخر 30 يوم</option>
-                    <option value="stale">متأخر التحديث (&gt;{staleDaysThreshold} يوم)</option>
-                  </select>
-                </div>
-
-                {/* Quick Compare Top 3 Projects Button */}
-                {includedProjectRows.filter((r) => r.hasSummary && r.totalRows > 0).length >= 2 && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      compareProjectIds.length >= 2
-                        ? setCompareProjectIds([])
-                        : handleAutoCompareTopProjects()
-                    }
-                    className={`inline-flex items-center justify-center gap-1 h-9 sm:h-8.5 px-2.5 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                      compareProjectIds.length >= 2
-                        ? 'bg-[#F5B301] text-[#0B0D11] border-[#F5B301] dark:bg-[#F5B301] dark:text-[#0B0D11] dark:border-[#FFD04D]/60'
-                        : 'bg-white dark:bg-[#1A1B1F] text-[#475569] dark:text-[#D6D8DE] border-[#E2E8F0] dark:border-[#2A2B30] hover:border-blue-400 dark:hover:border-[#555A69]'
-                    }`}
-                  >
-                    <GitCompareArrows className="w-3.5 h-3.5" />
-                    <span>
-                      {compareProjectIds.length >= 2
-                        ? `مقارنة (${compareProjectIds.length})`
-                        : 'مقارنة سريعة'}
-                    </span>
-                  </button>
-                )}
-
-                {/* Segmented filter */}
-                <div className="w-full sm:w-auto grid grid-cols-4 sm:inline-flex items-center p-0.5 rounded-lg bg-[#F1F5F9] dark:bg-[#1A1B1F] border border-[#E2E8F0] dark:border-[#2A2B30] gap-0.5">
-                  {(
-                    [
-                      { id: 'all', label: 'الكل' },
-                      { id: 'analyzed', label: 'مُحلَّل' },
-                      { id: 'needs_attention', label: 'متابعة', desktopLabel: 'بحاجة لمتابعة' },
-                      { id: 'missing', label: 'بدون لوج' }
-                    ] as Array<{ id: 'all' | 'analyzed' | 'needs_attention' | 'missing'; label: string; desktopLabel?: string }>
-                  ).map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => setProjectFilter(opt.id)}
-                      className={`min-h-[30px] sm:min-h-0 px-1.5 sm:px-2.5 py-1 rounded-md text-[10.5px] sm:text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap text-center ${
-                        projectFilter === opt.id
-                          ? 'bg-[#2563EB] dark:bg-[#24262D] dark:border dark:border-[#3F434F] text-white dark:text-[#F8F9FA] shadow-2xs dark:shadow-none'
-                          : 'bg-[#F1F5F9] dark:bg-transparent text-[#475569] dark:text-[#A3A6B0] hover:text-[#0F172A] dark:hover:text-[#F4F4F6]'
-                      }`}
-                    >
-                      <span className="sm:hidden">{opt.label}</span>
-                      <span className="hidden sm:inline">{opt.desktopLabel || opt.label}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-              </MobileFilterDrawer>
-            </div>
-
-            {displayedProjectRows.length === 0 ? (
-              <div className="p-8 text-center text-xs sm:text-sm text-[#64748B] dark:text-[#A3A6B0]">
-                لا توجد مشاريع مطابقة لخيارات البحث أو التصفية الحالية.
-              </div>
-            ) : (
-              <>
-                {/* Sleek Mobile Project Log Cards (Zero Horizontal Scroll on Phones) */}
-                <div className="sm:hidden divide-y divide-[#F1F5F9] dark:divide-[#2A2B30]">
-                  {displayedProjectRows.map((row) => {
-                    const total = Math.max(1, row.totalRows);
-                    const appPct = row.hasSummary ? (row.approvedCount / total) * 100 : 0;
-                    const penPct = row.hasSummary ? (row.pendingCount / total) * 100 : 0;
-                    const rejPct = row.hasSummary ? (row.rejectedCount / total) * 100 : 0;
-
-                    return (
-                      <div
-                        key={`mob-log-${row.project.id}`}
-                        className="p-2.5 space-y-1.5 hover:bg-[#EFF6FF]/40 dark:hover:bg-[#15161A] transition-colors"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              <span className="text-[11.5px] font-extrabold text-[#0F172A] dark:text-[#F4F4F6] truncate">
-                                {row.project.name}
-                              </span>
-                              {row.isStandalone && (
-                                <span className="px-1.5 py-0.2 rounded bg-[#EFF6FF] dark:bg-[#1E2027] border border-[#BFDBFE] dark:border-[#3F434F] text-[#1D4ED8] dark:text-[#D6D8DE] text-[9px] font-bold shrink-0">
-                                  لوج مستقل
-                                </span>
-                              )}
-                            </div>
-                            {!row.hasLog && (
-                              <div className="mt-0.5 text-[10px] text-[#DC2626] dark:text-[#A3A6B0] font-semibold">
-                                بدون لوج
-                              </div>
-                            )}
-                          </div>
-
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            {row.hasSummary && (
-                              <div className="text-left font-mono tabular-nums">
-                                <div
-                                  className={`text-xs font-extrabold leading-none ${
-                                    row.approvalRate >= 75
-                                      ? 'text-[#10B981]'
-                                      : row.approvalRate >= 45
-                                        ? 'text-[#F59E0B]'
-                                        : 'text-[#FF0000]'
-                                  }`}
-                                >
-                                  {row.approvalRate}%
-                                </div>
-                                <div className="text-[9.5px] text-[#64748B] dark:text-[#A3A6B0] mt-0.5">
-                                  {row.totalRows.toLocaleString('en-US')} بند
-                                </div>
-                              </div>
-                            )}
-                            {canOpenRowAction(row.project.id) && (
-                              <button
-                                type="button"
-                                onClick={() => handleOpenRowAction(row.project.id)}
-                                className="px-2 py-1 rounded-lg border border-[#BFDBFE] dark:border-[#3F434F] bg-[#EFF6FF] dark:bg-[#1E2027] text-[#1D4ED8] dark:text-[#D6D8DE] text-[10.5px] font-bold inline-flex items-center gap-0.5 cursor-pointer whitespace-nowrap"
-                              >
-                                <span>
-                                  {row.isStandalone ? 'تحديث' : row.hasLog ? 'فتح' : 'رفع'}
-                                </span>
-                                <ArrowUpLeft className="w-3 h-3" />
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        {row.hasSummary && (
-                          <div className="space-y-1">
-                            <div className="w-full h-1.5 rounded-full bg-[#F1F5F9] dark:bg-[#2A2B30] overflow-hidden flex">
-                              {appPct > 0 && (
-                                <div
-                                  style={{ width: `${appPct}%` }}
-                                  className="bg-[#10B981] h-full"
-                                />
-                              )}
-                              {penPct > 0 && (
-                                <div
-                                  style={{ width: `${penPct}%` }}
-                                  className="bg-[#F59E0B] h-full"
-                                />
-                              )}
-                              {rejPct > 0 && (
-                                <div
-                                  style={{ width: `${rejPct}%` }}
-                                  className="bg-[#FF0000] h-full"
-                                />
-                              )}
-                            </div>
-                            <div className="flex items-center justify-between gap-1.5 text-[10px] font-mono tabular-nums">
-                              <span className="text-[#10B981] font-bold">
-                                A+B: {row.approvedCount.toLocaleString('en-US')}
-                              </span>
-                              <span className="text-[#F59E0B] font-bold">
-                                W: {row.pendingCount.toLocaleString('en-US')}
-                              </span>
-                              <span className="text-[#FF0000] font-bold">
-                                C+D: {row.rejectedCount.toLocaleString('en-US')}
-                              </span>
-                              <span className="text-[#64748B] dark:text-[#A3A6B0]">
-                                {row.sheetsCount} شيت
-                              </span>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* Desktop & Tablet Full Comparison Table */}
-                <div className="hidden sm:block overflow-x-auto">
-                  <table className="w-full text-right border-collapse">
-                    <thead>
-                      <tr className="bg-[#F8FAFC] dark:bg-[#15161A] border-b border-[#E2E8F0] dark:border-[#2A2B30] text-[11px] font-extrabold text-[#475569] dark:text-[#A3A6B0]">
-                        <th className="py-2.5 px-3 text-center whitespace-nowrap w-10" title="تحديد للمقارنة">
-                          مقارنة
-                        </th>
-                        <th className="py-2.5 px-4 whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => handleSortColumn('name')}
-                            className="inline-flex items-center gap-1 hover:text-[#1D4ED8] dark:hover:text-[#F8F9FA] cursor-pointer"
-                          >
-                            <span>المشروع</span>
-                            <ArrowDownUp className="w-3 h-3 opacity-60" />
-                          </button>
-                        </th>
-                        <th className="py-2.5 px-3 whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => handleSortColumn('updatedAt')}
-                            className="inline-flex items-center gap-1 hover:text-[#1D4ED8] dark:hover:text-[#F8F9FA] cursor-pointer"
-                          >
-                            <span>ملف اللوج وآخر تحديث</span>
-                            <ArrowDownUp className="w-3 h-3 opacity-60" />
-                          </button>
-                        </th>
-                        <th className="py-2.5 px-2.5 text-center whitespace-nowrap">الشيتات</th>
-                        <th className="py-2.5 px-2.5 text-center whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => handleSortColumn('totalRows')}
-                            className="inline-flex items-center gap-1 hover:text-[#1D4ED8] dark:hover:text-[#F8F9FA] cursor-pointer"
-                          >
-                            <span>الإجمالي</span>
-                            <ArrowDownUp className="w-3 h-3 opacity-60" />
-                          </button>
-                        </th>
-                        <th className="py-2.5 px-2.5 text-center whitespace-nowrap">معتمد (A+B)</th>
-                        <th className="py-2.5 px-2.5 text-center whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => handleSortColumn('pendingCount')}
-                            className="inline-flex items-center gap-1 hover:text-[#1D4ED8] dark:hover:text-[#F8F9FA] cursor-pointer"
-                          >
-                            <span>مراجعة (W)</span>
-                            <ArrowDownUp className="w-3 h-3 opacity-60" />
-                          </button>
-                        </th>
-                        <th className="py-2.5 px-2.5 text-center whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => handleSortColumn('rejectedCount')}
-                            className="inline-flex items-center gap-1 hover:text-[#1D4ED8] dark:hover:text-[#F8F9FA] cursor-pointer"
-                          >
-                            <span>مرفوض (C+D)</span>
-                            <ArrowDownUp className="w-3 h-3 opacity-60" />
-                          </button>
-                        </th>
-                        <th className="py-2.5 px-2.5 text-center whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => handleSortColumn('approvalRate')}
-                            className="inline-flex items-center gap-1 hover:text-[#1D4ED8] dark:hover:text-[#F8F9FA] cursor-pointer"
-                          >
-                            <span>نسبة الاعتماد</span>
-                            <ArrowDownUp className="w-3 h-3 opacity-60" />
-                          </button>
-                        </th>
-                        {(canOpenProjectLog || canOpenUploadCenter) && (
-                          <th className="py-2.5 px-3 text-center whitespace-nowrap">إجراء</th>
-                        )}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#F1F5F9] dark:divide-[#2A2B30] text-xs">
-                      {displayedProjectRows.map((row) => (
-                        <ProjectComparisonRow
-                          key={row.project.id}
-                          row={row}
-                          isCompared={compareProjectIds.includes(row.project.id)}
-                          onToggleCompare={() => toggleCompareProject(row.project.id)}
-                          showActionColumn={canOpenProjectLog || canOpenUploadCenter}
-                          canOpen={canOpenRowAction(row.project.id)}
-                          onOpen={() => handleOpenRowAction(row.project.id)}
-                        />
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </>
-            )}
-          </section>
 
           {/* Document Categories Distribution — Responsive 4-Column Cards Grid */}
           <section className="bg-white dark:bg-[#131417] border border-[#E2E8F0] dark:border-[#2A2B30] shadow-sm dark:shadow-none rounded-2xl p-4 sm:p-5 space-y-4">
@@ -2292,170 +1770,3 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
   );
 };
 
-interface ProjectComparisonRowProps {
-  row: ProjectLogAnalyticsRow;
-  isCompared: boolean;
-  onToggleCompare: () => void;
-  showActionColumn: boolean;
-  canOpen: boolean;
-  onOpen: () => void;
-}
-
-const ProjectComparisonRow: React.FC<ProjectComparisonRowProps> = ({
-  row,
-  isCompared,
-  onToggleCompare,
-  showActionColumn,
-  canOpen,
-  onOpen
-}) => {
-  const rateColor =
-    !row.hasSummary
-      ? 'text-[#94A3B8] dark:text-[#7A7D87]'
-      : row.approvalRate >= 75
-        ? 'text-[#10B981]'
-        : row.approvalRate >= 45
-          ? 'text-[#F59E0B]'
-          : 'text-[#FF0000]';
-
-  const barColor =
-    row.approvalRate >= 75
-      ? 'bg-[#10B981]'
-      : row.approvalRate >= 45
-        ? 'bg-[#F59E0B]'
-        : 'bg-[#FF0000]';
-
-  return (
-    <tr
-      className={`transition-colors ${
-        isCompared
-          ? 'bg-blue-50/50 dark:bg-[#1E2027]'
-          : 'hover:bg-[#EFF6FF]/40 dark:hover:bg-[#1A1B1F]'
-      }`}
-    >
-      <td className="py-3 px-3 text-center">
-        {row.hasSummary ? (
-          <button
-            type="button"
-            onClick={onToggleCompare}
-            aria-pressed={isCompared}
-            title={isCompared ? 'إزالة من المقارنة' : 'إضافة للمقارنة جنباً إلى جنب'}
-            className={`w-6 h-6 rounded-md border inline-flex items-center justify-center transition-colors cursor-pointer ${
-              isCompared
-                ? 'bg-[#F5B301] border-[#F5B301] text-[#0B0D11] dark:bg-[#F5B301] dark:border-[#FFD04D]/60 dark:text-[#0B0D11]'
-                : 'bg-white dark:bg-[#1A1B1F] border-[#CBD5E1] dark:border-[#34353D] text-transparent hover:border-blue-400 dark:hover:border-[#555A69]'
-            }`}
-          >
-            <Check className="w-3.5 h-3.5" />
-          </button>
-        ) : (
-          <span className="text-[#CBD5E1] dark:text-[#3E4049]">—</span>
-        )}
-      </td>
-      <td className="py-3 px-4">
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="font-bold text-[#0F172A] dark:text-[#F4F4F6] leading-snug">
-            {row.project.name}
-          </span>
-          {row.isStandalone && (
-            <span className="px-1.5 py-0.2 rounded bg-[#EFF6FF] dark:bg-[#1E2027] border border-[#BFDBFE] dark:border-[#3F434F] text-[#1D4ED8] dark:text-[#D6D8DE] text-[9.5px] font-bold shrink-0">
-              لوج مستقل
-            </span>
-          )}
-        </div>
-        {row.project.code && (
-          <div dir="ltr" className="text-[10.5px] font-mono text-[#64748B] dark:text-[#A3A6B0] mt-0.5 text-right">
-            {row.project.code}
-          </div>
-        )}
-      </td>
-
-      <td className="py-3 px-3 max-w-[260px]">
-        {row.latestLog ? (
-          <div className="min-w-0">
-            <div
-              className="font-semibold text-[#0F172A] dark:text-[#F4F4F6] truncate"
-              title={row.latestLog.fileName}
-            >
-              {row.latestLog.fileName}
-            </div>
-            <div className="text-[11px] text-[#64748B] dark:text-[#A3A6B0] mt-0.5 flex flex-wrap items-center gap-x-1.5">
-              <span className="font-mono tabular-nums">{formatShortArabicDate(row.updatedAtIso)}</span>
-              {row.isStale && (
-                <span className="text-[#7C3AED] dark:text-[#E8E9ED] font-bold">
-                  ({formatRelativeDaysAr(row.daysSinceUpdate)})
-                </span>
-              )}
-              {!row.hasSummary && (
-                <span className="text-[#7C3AED] dark:text-[#E8E9ED] font-bold">
-                  · بانتظار تحديث الملخص
-                </span>
-              )}
-            </div>
-          </div>
-        ) : (
-          <span className="text-[#DC2626] dark:text-[#A3A6B0] font-semibold">
-            لا يوجد شيت لوج مرفوع
-          </span>
-        )}
-      </td>
-
-      <td className="py-3 px-2.5 text-center font-mono tabular-nums text-[#64748B] dark:text-[#A3A6B0]">
-        {row.hasSummary ? row.sheetsCount : '—'}
-      </td>
-
-      <td className="py-3 px-2.5 text-center font-mono font-extrabold tabular-nums text-[#0F172A] dark:text-[#F4F4F6]">
-        {row.hasSummary ? row.totalRows.toLocaleString('en-US') : '—'}
-      </td>
-
-      <td className="py-3 px-2.5 text-center font-mono font-bold tabular-nums text-[#10B981]">
-        {row.hasSummary ? row.approvedCount.toLocaleString('en-US') : '—'}
-      </td>
-
-      <td className="py-3 px-2.5 text-center font-mono font-bold tabular-nums text-[#F59E0B]">
-        {row.hasSummary ? row.pendingCount.toLocaleString('en-US') : '—'}
-      </td>
-
-      <td className="py-3 px-2.5 text-center font-mono font-bold tabular-nums text-[#FF0000]">
-        {row.hasSummary ? row.rejectedCount.toLocaleString('en-US') : '—'}
-      </td>
-
-      <td className="py-3 px-2.5 text-center">
-        {row.hasSummary ? (
-          <div className="inline-flex flex-col items-center gap-1 min-w-[64px]">
-            <span className={`font-mono font-extrabold tabular-nums ${rateColor}`}>
-              {row.approvalRate}%
-            </span>
-            <div className="w-14 h-1.5 rounded-xs bg-[#F1F5F9] dark:bg-[#2A2B30] overflow-hidden">
-              <div
-                style={{ width: `${Math.min(100, Math.max(0, row.approvalRate))}%` }}
-                className={`h-full ${barColor}`}
-              />
-            </div>
-          </div>
-        ) : (
-          <span className="text-[#94A3B8] dark:text-[#7A7D87]">—</span>
-        )}
-      </td>
-
-      {showActionColumn && (
-        <td className="py-3 px-3 text-center">
-          {canOpen ? (
-            <button
-              type="button"
-              onClick={onOpen}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#BFDBFE] dark:border-[#3F434F] bg-[#EFF6FF] dark:bg-[#1E2027] hover:bg-[#2563EB] dark:hover:bg-[#2C2F38] hover:border-[#2563EB] dark:hover:border-[#555A69] text-[#1D4ED8] dark:text-[#D6D8DE] hover:text-white dark:hover:text-[#F8F9FA] text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <span>
-                {row.isStandalone ? 'إدارة / تحديث' : row.hasLog ? 'فتح اللوج' : 'رفع'}
-              </span>
-              <ArrowUpLeft className="w-3 h-3" />
-            </button>
-          ) : (
-            <span className="text-[#94A3B8] dark:text-[#7A7D87]">—</span>
-          )}
-        </td>
-      )}
-    </tr>
-  );
-};

@@ -54,6 +54,7 @@ const ExcelLogsDashboardView = lazy(screenLoaders['excel-logs-dashboard']);
 const ExcelLogsUploadCenterView = lazy(screenLoaders['excel-logs-upload-center']);
 const ProjectArchiveView = lazy(screenLoaders['project-archive']);
 
+const ExecutionView = lazy(screenLoaders.execution);
 const ExecutedWorksView = lazy(screenLoaders['executed-works']);
 const SiteDeliverablesView = lazy(screenLoaders['site-deliverables']);
 const PersonalNotesView = lazy(screenLoaders['personal-notes']);
@@ -97,6 +98,7 @@ import {
   AppNotification,
   ExecutedWork,
   BoqWorkItem,
+  ExecutionIrRecord,
   SiteDeliverable,
   PersonalNote,
   PersonalExpense,
@@ -164,6 +166,9 @@ export default function App() {
   );
   const [boqItems, setBoqItems] = useState<BoqWorkItem[]>(() =>
     dataService.getBoqItems()
+  );
+  const [executionIrRecords, setExecutionIrRecords] = useState<ExecutionIrRecord[]>(() =>
+    dataService.getExecutionIrRecords()
   );
   const [siteDeliverables, setSiteDeliverables] = useState<SiteDeliverable[]>(() =>
     dataService.getSiteDeliverables()
@@ -337,6 +342,7 @@ export default function App() {
       setTasks(dataService.getTasks());
       setExecutedWorks(dataService.getExecutedWorks());
       setBoqItems(dataService.getBoqItems());
+      setExecutionIrRecords(dataService.getExecutionIrRecords());
       setSiteDeliverables(dataService.getSiteDeliverables());
       setUsers(dataService.getUsers());
       setNotifications(dataService.getNotifications(activeUser));
@@ -399,7 +405,12 @@ export default function App() {
           // ignore history errors in sandboxed iframes
         }
       }
-      if (isProjectScopedTab(nextTab) && nextTab !== 'reports' && !selectedProjectId) {
+      if (
+        isProjectScopedTab(nextTab) &&
+        nextTab !== 'reports' &&
+        nextTab !== 'submittal-tracker' &&
+        !selectedProjectId
+      ) {
         const accessible = projects
           .filter((p) => canAccessProject(currentUser, p.id))
           .sort((a, b) => {
@@ -420,7 +431,7 @@ export default function App() {
       return;
     }
     if (autoInitSiteProjectUidRef.current === currentUser.id) return;
-    if (activeTab === 'reports') return;
+    if (activeTab === 'reports' || activeTab === 'submittal-tracker') return;
     if (currentUser.role !== 'site' && !isProjectScopedTab(activeTab)) return;
     const accessible = projects
       .filter((p) => canAccessProject(currentUser, p.id))
@@ -500,6 +511,7 @@ export default function App() {
       currentUser.role === 'admin'
         ? [
             'reports',
+            'execution',
             'excel-logs-dashboard',
             'excel-logs',
             'tasks',
@@ -508,6 +520,7 @@ export default function App() {
           ]
         : [
             'my-submissions',
+            'execution',
             'reports',
             'my-tasks',
             'site-deliverables',
@@ -845,6 +858,7 @@ export default function App() {
     reports: 'التقارير',
     'site-deliverables': 'استلامات الموقع',
     'executed-works': 'الأعمال المنفذة',
+    execution: 'التنفيذ',
     'submittal-tracker': 'تتبع التقديمات',
     'excel-logs': 'شيت اللوج',
     'excel-logs-dashboard': 'لوحة تحليل اللوجات',
@@ -1442,6 +1456,20 @@ export default function App() {
                 onOpenDashboard={() => handleNavigateGlobalTab('excel-logs-dashboard')}
               />
             )}
+
+          {/* SHARED TOP-LEVEL EXECUTION & APPROVAL STATUS SCREEN */}
+          {activeTab === 'execution' && canAccessTab(currentUser, 'execution') && (
+            <ExecutionView
+              currentUser={currentUser}
+              projects={sidebarProjects}
+              boqItems={boqItems}
+              executedWorks={executedWorks}
+              reports={reports}
+              executionIrRecords={executionIrRecords}
+              sharedExcelLogs={sharedLogs}
+              stalledDaysLimit={stalledDays}
+            />
+          )}
 
           {/* SHARED PRIVATE PERSONAL NOTES SCREEN (FOR EVERY USER WITH ACCESS) */}
           {activeTab === 'personal-notes' && canAccessTab(currentUser, 'personal-notes') && (

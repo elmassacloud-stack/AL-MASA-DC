@@ -97,8 +97,10 @@ service cloud.firestore {
 
     function userDataHasExecutedWorksAccess(u) {
       return userDataIsAdmin(u) || (
-        userDataIsActive(u) &&
-        (!('canAccessExecutedWorks' in u) || u.canAccessExecutedWorks != false)
+        userDataIsActive(u) && (
+          (!('canAccessExecutedWorks' in u) || u.canAccessExecutedWorks != false) ||
+          ('allowedTabs' in u && u.allowedTabs is list && ('execution' in u.allowedTabs || 'executed-works' in u.allowedTabs))
+        )
       );
     }
 
@@ -547,6 +549,45 @@ service cloud.firestore {
       return isSuperAdmin() || (userDocExists() && userDataCanDeleteBoqItem(currentUserData(), ext));
     }
 
+    function userDataCanCreateExecutionIrRecord(u, inc) {
+      return userDataIsAdminEditor(u) || (
+        userDataCanEdit(u)
+        && userDataHasExecutedWorksAccess(u)
+        && userDataHasProjectAccess(u, inc.projectId)
+        && inc.createdBy == request.auth.uid
+      );
+    }
+
+    function canCreateExecutionIrRecord(inc) {
+      return isSuperAdmin() || (userDocExists() && userDataCanCreateExecutionIrRecord(currentUserData(), inc));
+    }
+
+    function userDataCanUpdateExecutionIrRecord(u, inc, ext) {
+      return userDataIsAdminEditor(u) || (
+        userDataCanEdit(u)
+        && userDataHasExecutedWorksAccess(u)
+        && userDataHasProjectAccess(u, ext.projectId)
+        && inc.createdBy == ext.createdBy
+      );
+    }
+
+    function canUpdateExecutionIrRecord(inc, ext) {
+      return isSuperAdmin() || (userDocExists() && userDataCanUpdateExecutionIrRecord(currentUserData(), inc, ext));
+    }
+
+    function userDataCanDeleteExecutionIrRecord(u, ext) {
+      return userDataIsAdminEditor(u) || (
+        userDataCanEdit(u)
+        && userDataHasExecutedWorksAccess(u)
+        && userDataHasProjectAccess(u, ext.projectId)
+        && ext.createdBy == request.auth.uid
+      );
+    }
+
+    function canDeleteExecutionIrRecord(ext) {
+      return isSuperAdmin() || (userDocExists() && userDataCanDeleteExecutionIrRecord(currentUserData(), ext));
+    }
+
     function userDataCanReadExecutedWorkDoc(u, workData) {
       return userDataIsAdmin(u) || (
         userDataHasExecutedWorksAccess(u) &&
@@ -909,9 +950,9 @@ service cloud.firestore {
         && (!('canEditDailyReports' in data) || data.canEditDailyReports == null || data.canEditDailyReports is bool)
         && (!('allowedTabs' in data) || data.allowedTabs == null || (
           data.allowedTabs is list
-          && data.allowedTabs.size() <= 24
+          && data.allowedTabs.size() <= 30
           && data.allowedTabs.hasOnly([
-            'daily-report', 'reports', 'executed-works', 'site-deliverables',
+            'daily-report', 'reports', 'executed-works', 'execution', 'site-deliverables',
             'submittal-tracker', 'my-submissions', 'excel-logs',
             'excel-logs-dashboard', 'excel-logs-upload-center', 'project-reviews',
             'dashboard', 'issues', 'report-issue', 'tasks', 'my-tasks',
@@ -1154,7 +1195,13 @@ service cloud.firestore {
 
     function isValidBoqWorkItem(data) {
       return data.keys().hasAll(['id', 'projectId', 'projectName', 'itemName', 'discipline', 'unit', 'totalQuantity', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'projectId', 'projectName', 'itemName', 'discipline', 'unit', 'totalQuantity', 'openingExecutedQuantity', 'weeklyTarget', 'obstacles', 'sortOrder', 'changeHistory', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'projectId', 'projectName', 'itemName', 'discipline', 'unit', 'totalQuantity',
+          'openingExecutedQuantity', 'weeklyTarget', 'obstacles', 'sortOrder', 'changeHistory',
+          'linkedIrCodes', 'approvalCategoryTag', 'approvalMode', 'manualApprovedQuantity',
+          'manualApprovalStatus', 'approvalNotes',
+          'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+        ])
         && isValidId(data.id)
         && isValidId(data.projectId)
         && data.projectName is string && data.projectName.size() >= 1 && data.projectName.size() <= 200
@@ -1166,6 +1213,16 @@ service cloud.firestore {
         && (!('weeklyTarget' in data) || (data.weeklyTarget is number && data.weeklyTarget >= 0 && data.weeklyTarget <= 1000000000))
         && (!('obstacles' in data) || (data.obstacles is string && data.obstacles.size() <= 2000))
         && (!('sortOrder' in data) || (data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000000))
+        && (!('linkedIrCodes' in data) || (
+          data.linkedIrCodes is list
+          && data.linkedIrCodes.size() <= 30
+          && (data.linkedIrCodes.size() == 0 || (data.linkedIrCodes[0] is string && data.linkedIrCodes[0].size() <= 120))
+        ))
+        && (!('approvalCategoryTag' in data) || (data.approvalCategoryTag is string && data.approvalCategoryTag.size() <= 80))
+        && (!('approvalMode' in data) || data.approvalMode in ['auto', 'manual'])
+        && (!('manualApprovedQuantity' in data) || (data.manualApprovedQuantity is number && data.manualApprovedQuantity >= 0 && data.manualApprovedQuantity <= 1000000000))
+        && (!('manualApprovalStatus' in data) || data.manualApprovalStatus in ['A', 'B', 'W', 'C', 'D', 'H'])
+        && (!('approvalNotes' in data) || (data.approvalNotes is string && data.approvalNotes.size() <= 1000))
         && (!('changeHistory' in data) || (
           data.changeHistory is list
           && data.changeHistory.size() <= 100
@@ -1176,11 +1233,41 @@ service cloud.firestore {
             && data.changeHistory[0].timestamp is string && data.changeHistory[0].timestamp.size() <= 64
             && data.changeHistory[0].actorId is string && data.changeHistory[0].actorId.size() >= 1 && data.changeHistory[0].actorId.size() <= 128
             && data.changeHistory[0].actorName is string && data.changeHistory[0].actorName.size() >= 1 && data.changeHistory[0].actorName.size() <= 150
-            && data.changeHistory[0].type in ['executed_adjusted', 'total_adjusted', 'target_updated', 'obstacles_updated', 'edited']
+            && data.changeHistory[0].type in ['executed_adjusted', 'total_adjusted', 'target_updated', 'obstacles_updated', 'approval_updated', 'edited']
             && data.changeHistory[0].quantityDelta is number
             && data.changeHistory[0].summary is string && data.changeHistory[0].summary.size() >= 1 && data.changeHistory[0].summary.size() <= 500
           ))
         ))
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 150
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidExecutionIrRecord(data) {
+      return data.keys().hasAll(['id', 'projectId', 'projectName', 'irNumber', 'discipline', 'completionPercent', 'statusCode', 'description', 'sourceType', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'projectId', 'projectName', 'boqItemId', 'boqItemName',
+          'irNumber', 'rev', 'floorZone', 'discipline', 'completionPercent',
+          'approvedQuantity', 'statusCode', 'description', 'notes', 'submittedDate',
+          'sourceType', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.projectId)
+        && data.projectName is string && data.projectName.size() >= 1 && data.projectName.size() <= 200
+        && (!('boqItemId' in data) || isValidId(data.boqItemId))
+        && (!('boqItemName' in data) || (data.boqItemName is string && data.boqItemName.size() <= 300))
+        && data.irNumber is string && data.irNumber.size() >= 1 && data.irNumber.size() <= 120
+        && (!('rev' in data) || (data.rev is number && data.rev >= 0 && data.rev <= 999))
+        && (!('floorZone' in data) || (data.floorZone is string && data.floorZone.size() <= 160))
+        && data.discipline in ['civil_structural', 'architectural', 'electrical', 'mechanical', 'finishing', 'infrastructure', 'other']
+        && data.completionPercent is number && data.completionPercent >= 0 && data.completionPercent <= 100
+        && (!('approvedQuantity' in data) || (data.approvedQuantity is number && data.approvedQuantity >= 0 && data.approvedQuantity <= 1000000000))
+        && data.statusCode in ['A', 'B', 'W', 'C', 'D', 'H']
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 1000
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000))
+        && (!('submittedDate' in data) || (data.submittedDate is string && data.submittedDate.size() <= 20))
+        && data.sourceType in ['manual', 'daily_report', 'excel_log']
         && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
         && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 150
         && data.createdAt is string && data.createdAt.size() <= 64
@@ -1549,6 +1636,23 @@ service cloud.firestore {
         && incoming().projectId == existing().projectId
         && canUpdateBoqItem(incoming(), existing());
       allow delete: if isValidId(itemId) && canDeleteBoqItem(existing());
+    }
+
+    // Execution Inspection Requests (IRs) linked to BOQ Execution Progress
+    match /executionIrRecords/{recordId} {
+      allow get: if isValidId(recordId) && canReadExecutedWork(existing().projectId);
+      allow list: if canReadExecutedWork(resource.data.projectId);
+      allow create: if isValidId(recordId)
+        && isValidExecutionIrRecord(incoming())
+        && incoming().id == recordId
+        && canCreateExecutionIrRecord(incoming());
+      allow update: if isValidId(recordId)
+        && isValidExecutionIrRecord(incoming())
+        && incoming().id == recordId
+        && incoming().createdAt == existing().createdAt
+        && incoming().projectId == existing().projectId
+        && canUpdateExecutionIrRecord(incoming(), existing());
+      allow delete: if isValidId(recordId) && canDeleteExecutionIrRecord(existing());
     }
 
     // Site PDF Deliverables (48-hour retention - upload enabled for active editor accounts)

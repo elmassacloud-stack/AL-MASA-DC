@@ -149,13 +149,20 @@ export const AdminTasksView: React.FC<Props> = ({
     }
   }, [projects, projectId]);
 
-  // Active site users who have access to the currently selected project in the modal
-  const eligibleUsersForProject = React.useMemo(() => {
-    if (!projectId) return [];
+  // All active site users selectable first in the modal
+  const assignableSiteUsers = React.useMemo(() => {
     return users
-      .filter((u) => u.status !== 'disabled' && u.role === 'site' && canAccessProject(u, projectId))
+      .filter((u) => u.status !== 'disabled' && u.role === 'site')
       .sort((a, b) => a.displayName.localeCompare(b.displayName, 'ar'));
-  }, [users, projectId]);
+  }, [users]);
+
+  // Projects eligible for the currently selected user (all projects if general task)
+  const eligibleProjectsForAssignee = React.useMemo(() => {
+    if (!assignedToUserId) return projects;
+    const targetUser = users.find((u) => u.id === assignedToUserId);
+    if (!targetUser) return projects;
+    return projects.filter((p) => canAccessProject(targetUser, p.id));
+  }, [projects, users, assignedToUserId]);
 
   // All assignable/assigned users for the top filter dropdown
   const filterAssigneeOptions = React.useMemo(() => {
@@ -198,19 +205,19 @@ export const AdminTasksView: React.FC<Props> = ({
     }, 4500);
   };
 
-  const handleModalProjectChange = (nextProjId: string) => {
-    setProjectId(nextProjId);
-    if (assignedToUserId) {
-      const stillEligible = users.some(
-        (u) =>
-          u.id === assignedToUserId &&
-          u.status !== 'disabled' &&
-          u.role === 'site' &&
-          canAccessProject(u, nextProjId)
-      );
-      if (!stillEligible) {
-        setAssignedToUserId('');
+  const handleModalAssigneeChange = (nextUserId: string) => {
+    setAssignedToUserId(nextUserId);
+    if (nextUserId) {
+      const targetUser = users.find((u) => u.id === nextUserId);
+      if (targetUser) {
+        const userProjects = projects.filter((p) => canAccessProject(targetUser, p.id));
+        const currentStillValid = userProjects.some((p) => p.id === projectId);
+        if (!currentStillValid) {
+          setProjectId(userProjects[0]?.id || '');
+        }
       }
+    } else if (!projectId && projects.length > 0) {
+      setProjectId(projects[0].id);
     }
   };
 
@@ -962,58 +969,76 @@ export const AdminTasksView: React.FC<Props> = ({
 
             <form onSubmit={handleSubmitTask} className="space-y-4 text-xs sm:text-sm">
               <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  المشروع المكلف بالمهمة
-                </label>
-                <select
-                  value={projectId}
-                  onChange={(e) => handleModalProjectChange(e.target.value)}
-                  disabled={isSaving}
-                  className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#F5B301]/60 focus:outline-none dark:text-white"
-                >
-                  {projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1 flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5">
                     <User className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                     <span>المستخدم المكلف بالمهمة</span>
                   </span>
                   <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                    {eligibleUsersForProject.length > 0
-                      ? `${eligibleUsersForProject.length} مهندس مصرح له بالمشروع`
-                      : 'لا يوجد مهندسو موقع مخصصون لهذا المشروع'}
+                    {assignableSiteUsers.length > 0
+                      ? `${assignableSiteUsers.length} مهندس متاح`
+                      : 'لا يوجد مهندسو موقع متاحون'}
                   </span>
                 </label>
                 <select
                   value={assignedToUserId}
-                  onChange={(e) => setAssignedToUserId(e.target.value)}
+                  onChange={(e) => handleModalAssigneeChange(e.target.value)}
                   disabled={isSaving}
                   className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#F5B301]/60 focus:outline-none dark:text-white"
                 >
                   <option value="">كافة مهندسي المشروع (عام للجميع)</option>
-                  {eligibleUsersForProject.map((u) => (
+                  {assignableSiteUsers.map((u) => (
                     <option key={u.id} value={u.id}>
                       {u.displayName}
                       {u.jobTitle ? ` — ${u.jobTitle}` : ''}
                     </option>
                   ))}
                   {assignedToUserId &&
-                    !eligibleUsersForProject.some((u) => u.id === assignedToUserId) && (
+                    !assignableSiteUsers.some((u) => u.id === assignedToUserId) && (
                       <option value={assignedToUserId}>
-                        {editingTask?.assignedToUserName || 'مستخدم سابق'} (غير مخصص حالياً للمشروع)
+                        {editingTask?.assignedToUserName || 'مستخدم سابق'} (غير نشط حالياً)
                       </option>
                     )}
                 </select>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                  عند اختيار مستخدم محدد، تظهر المهمة ويصل الإشعار له فقط دون بقية المهندسين المشتركين في نفس المشروع.
+                  عند اختيار مستخدم محدد، تظهر المهمة ويصل الإشعار له فقط وتُعرض المشاريع المصرح له بها.
                 </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1 flex items-center justify-between gap-2">
+                  <span>المشروع المكلف بالمهمة</span>
+                  {assignedToUserId && (
+                    <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                      {eligibleProjectsForAssignee.length > 0
+                        ? `${eligibleProjectsForAssignee.length} مشروع مصرح له`
+                        : 'لا توجد مشاريع مخصصة لهذا المستخدم'}
+                    </span>
+                  )}
+                </label>
+                <select
+                  value={projectId}
+                  onChange={(e) => setProjectId(e.target.value)}
+                  disabled={isSaving}
+                  className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#F5B301]/60 focus:outline-none dark:text-white"
+                >
+                  {eligibleProjectsForAssignee.length === 0 && !projectId && (
+                    <option value="">لا توجد مشاريع متاحة لهذا المستخدم</option>
+                  )}
+                  {eligibleProjectsForAssignee.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                  {projectId &&
+                    !eligibleProjectsForAssignee.some((p) => p.id === projectId) && (
+                      <option value={projectId}>
+                        {projects.find((p) => p.id === projectId)?.name ||
+                          editingTask?.projectName ||
+                          'مشروع سابق'}
+                      </option>
+                    )}
+                </select>
               </div>
 
               <div>

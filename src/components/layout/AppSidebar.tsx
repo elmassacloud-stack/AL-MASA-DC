@@ -20,6 +20,7 @@ import {
   PanelRightOpen,
   X,
   ClipboardPlus,
+  ClipboardCheck,
   History,
   FolderArchive,
   Wallet,
@@ -395,6 +396,20 @@ export const AppSidebar: React.FC<AppSidebarProps> = React.memo(({
                 icon: UploadCloud
               })}
 
+            {canAccessTab(currentUser, 'submittal-tracker') &&
+              renderMainNavButton({
+                id: 'submittal-tracker',
+                label: 'تتبع التقديمات',
+                icon: Search
+              })}
+
+            {canAccessTab(currentUser, 'execution') &&
+              renderMainNavButton({
+                id: 'execution',
+                label: 'التنفيذ',
+                icon: ClipboardCheck
+              })}
+
             {/* LEVEL 1: PROJECTS 3-LEVEL NESTED ACCORDION */}
             {visibleSubTabs.length > 0 && (
             <div className="pt-0.5">
@@ -656,6 +671,20 @@ export const AppSidebar: React.FC<AppSidebarProps> = React.memo(({
                 id: 'excel-logs-upload-center',
                 label: 'مركز رفع اللوجات',
                 icon: UploadCloud
+              })}
+
+            {canAccessTab(currentUser, 'submittal-tracker') &&
+              renderMainNavButton({
+                id: 'submittal-tracker',
+                label: 'تتبع التقديمات',
+                icon: Search
+              })}
+
+            {canAccessTab(currentUser, 'execution') &&
+              renderMainNavButton({
+                id: 'execution',
+                label: 'التنفيذ',
+                icon: ClipboardCheck
               })}
 
             {/* LEVEL 1: PROJECTS 3-LEVEL NESTED ACCORDION */}

@@ -2,14 +2,14 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: 'Inter', 'Alexandria', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-mono: 'Inter', 'Alexandria', sans-serif;
+  --font-sans: 'Alexandria', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'Space Mono', 'Alexandria', ui-monospace, SFMono-Regular, monospace;
 }
 
 @layer base {
   :root {
-    --font-cairo: 'Inter', 'Alexandria', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    --font-mono: 'Inter', 'Alexandria', sans-serif;
+    --font-cairo: 'Alexandria', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    --font-mono: 'Space Mono', 'Alexandria', ui-monospace, SFMono-Regular, monospace;
     color-scheme: light;
 
     /* Light Mode Chart Tokens */

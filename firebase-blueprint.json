@@ -248,12 +248,49 @@
           "type": "array",
           "description": "Bounded log (max 100 entries) of direct BOQ quantity/field adjustments made by engineers with date, actor, delta, and summary."
         },
+        "linkedIrCodes": {
+          "type": "array",
+          "description": "Bounded list (max 30 entries) of IR/submittal codes linked to this BOQ item for automatic approval sync."
+        },
+        "approvalCategoryTag": { "type": "string", "maxLength": 80 },
+        "approvalMode": { "type": "string", "enum": ["auto", "manual"] },
+        "manualApprovedQuantity": { "type": "number" },
+        "manualApprovalStatus": { "type": "string", "enum": ["A", "B", "W", "C", "D", "H"] },
+        "approvalNotes": { "type": "string", "maxLength": 1000 },
         "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
         "createdByName": { "type": "string", "minLength": 1, "maxLength": 150 },
         "createdAt": { "type": "string", "maxLength": 64 },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "projectId", "projectName", "itemName", "discipline", "unit", "totalQuantity", "createdBy", "createdByName", "createdAt", "updatedAt"]
+    },
+    "ExecutionIrRecord": {
+      "title": "ExecutionIrRecord",
+      "description": "Inspection Request (IR) approval record linked to a project and optionally a specific BOQ work item for tracking execution vs approval gaps.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "boqItemId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "boqItemName": { "type": "string", "maxLength": 300 },
+        "irNumber": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "rev": { "type": "number" },
+        "floorZone": { "type": "string", "maxLength": 120 },
+        "discipline": { "type": "string", "enum": ["civil_structural", "architectural", "electrical", "mechanical", "finishing", "infrastructure", "other"] },
+        "completionPercent": { "type": "number" },
+        "approvedQuantity": { "type": "number" },
+        "statusCode": { "type": "string", "enum": ["A", "B", "W", "C", "D", "H"] },
+        "description": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "notes": { "type": "string", "maxLength": 1500 },
+        "submittedDate": { "type": "string", "maxLength": 20 },
+        "sourceType": { "type": "string", "enum": ["manual", "daily_report", "excel_log"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "projectId", "projectName", "irNumber", "discipline", "completionPercent", "statusCode", "description", "sourceType", "createdBy", "createdByName", "createdAt", "updatedAt"]
     },
     "SiteDeliverable": {
       "title": "SiteDeliverable",
@@ -617,7 +654,11 @@
     },
     "/boqItems/{itemId}": {
       "schema": { "$ref": "#/entities/BoqWorkItem" },
-      "description": "Project BOQ items for cumulative executed progress, weekly targets, and obstacles tracking."
+      "description": "Project BOQ items for cumulative executed progress, weekly targets, obstacles, and hybrid approval tracking."
+    },
+    "/executionIrRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/ExecutionIrRecord" },
+      "description": "Inspection Request (IR) records linked to BOQ items for Execution vs Approval tracking."
     },
     "/siteDeliverables/{deliverableId}": {
       "schema": { "$ref": "#/entities/SiteDeliverable" },

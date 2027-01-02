@@ -197,6 +197,7 @@ export const STORAGE_KEYS = {
   ANNOUNCEMENTS: 'dc_announcements_v2',
   EXECUTED_WORKS: 'dc_executed_works_v2',
   BOQ_ITEMS: 'dc_boq_items_v1',
+  EXECUTION_IR_RECORDS: 'dc_execution_ir_records_v1',
   SITE_DELIVERABLES: 'dc_site_deliverables_v2',
   USERS: 'dc_users_v2',
   NOTIFICATIONS: 'dc_notifications_v2',

@@ -39,6 +39,8 @@ import {
   BoqWorkItem,
   BoqChangeEntry,
   BoqChangeType,
+  ExecutionIrRecord,
+  SubmittalStatusCode,
   WorkDiscipline,
   SiteDeliverable,
   SiteDeliverableStatus,
@@ -341,6 +343,7 @@ class DataService {
     localStorage.removeItem(STORAGE_KEYS.ANNOUNCEMENTS);
     localStorage.removeItem(STORAGE_KEYS.EXECUTED_WORKS);
     localStorage.removeItem(STORAGE_KEYS.BOQ_ITEMS);
+    localStorage.removeItem(STORAGE_KEYS.EXECUTION_IR_RECORDS);
     localStorage.removeItem(STORAGE_KEYS.SITE_DELIVERABLES);
     localStorage.removeItem(STORAGE_KEYS.USERS);
     localStorage.removeItem(STORAGE_KEYS.NOTIFICATIONS);
@@ -757,7 +760,7 @@ class DataService {
   }
 
   private buildSyncSignature(user: UserProfile): string {
-    const canExecWorks = canAccessExecutedWorksTab(user);
+    const canExecWorks = canAccessExecutedWorksTab(user) || canAccessTab(user, 'execution');
     const canDeliverables = canAccessSiteDeliverablesTab(user);
     const canExcelLogs = canAccessTab(user, 'excel-logs');
     const assigned = normalizeAssignedProjectsList(user.assignedProjects);
@@ -768,7 +771,7 @@ class DataService {
   public startRealtimeSync(user: UserProfile) {
     const isAdmin = user.role === 'admin' || isSuperAdminEmail(user.email);
     const allProjAccess = hasAllProjectsAccess(user);
-    const canExecWorks = canAccessExecutedWorksTab(user);
+    const canExecWorks = canAccessExecutedWorksTab(user) || canAccessTab(user, 'execution');
     const canDeliverables = canAccessSiteDeliverablesTab(user);
     const canExcelLogs = canAccessTab(user, 'excel-logs') || isAdmin;
     const assigned = normalizeAssignedProjectsList(user.assignedProjects);
@@ -1179,6 +1182,7 @@ class DataService {
       if (!canExecWorks) {
         safeStorage.setJson(STORAGE_KEYS.EXECUTED_WORKS, []);
         safeStorage.setJson(STORAGE_KEYS.BOQ_ITEMS, []);
+        safeStorage.setJson(STORAGE_KEYS.EXECUTION_IR_RECORDS, []);
         this.notify();
       } else {
         this.subscribeToScopedCollection<ExecutedWork>(
@@ -1212,6 +1216,19 @@ class DataService {
             return a.createdAt.localeCompare(b.createdAt);
           },
           { maxDocs: 200, group: 'executedWorks' }
+        );
+        this.subscribeToScopedCollection<ExecutionIrRecord>(
+          'executionIrRecords',
+          'projectId',
+          allProjAccess,
+          assigned,
+          STORAGE_KEYS.EXECUTION_IR_RECORDS,
+          (list) => {
+            safeStorage.setJson(STORAGE_KEYS.EXECUTION_IR_RECORDS, list);
+            this.notify();
+          },
+          (a, b) => (b.submittedDate || b.createdAt).localeCompare(a.submittedDate || a.createdAt),
+          { maxDocs: 250, group: 'executedWorks' }
         );
       }
     }
@@ -1594,6 +1611,7 @@ class DataService {
   private readonly emptyProjects: Project[] = [];
   private readonly emptyExecutedWorks: ExecutedWork[] = [];
   private readonly emptyBoqItems: BoqWorkItem[] = [];
+  private readonly emptyExecutionIrRecords: ExecutionIrRecord[] = [];
   private readonly emptyAnnouncements: Announcement[] = [];
   private readonly emptyPersonalNotes: PersonalNote[] = [];
   private readonly emptyPersonalExpenses: PersonalExpense[] = [];
@@ -1835,6 +1853,27 @@ class DataService {
         ? Math.min(1000000000, Math.round(item.weeklyTarget * 1000) / 1000)
         : undefined;
 
+    const cleanedLinkedIrCodes = Array.isArray(item.linkedIrCodes)
+      ? Array.from(
+          new Set(
+            item.linkedIrCodes
+              .map((c) => (typeof c === 'string' ? c.trim().slice(0, 120) : ''))
+              .filter(Boolean)
+          )
+        ).slice(0, 30)
+      : undefined;
+    const manualApprovedQty =
+      typeof item.manualApprovedQuantity === 'number' &&
+      Number.isFinite(item.manualApprovedQuantity) &&
+      item.manualApprovedQuantity >= 0
+        ? Math.min(1000000000, Math.round(item.manualApprovedQuantity * 1000) / 1000)
+        : undefined;
+    const validStatusCodes: SubmittalStatusCode[] = ['A', 'B', 'W', 'C', 'D', 'H'];
+    const manualStatus =
+      item.manualApprovalStatus && validStatusCodes.includes(item.manualApprovalStatus)
+        ? item.manualApprovalStatus
+        : undefined;
+
     const existingProjectCount = list.filter((b) => b.projectId === item.projectId).length;
     const newItem: BoqWorkItem = stripUndefined({
       id: 'boq-' + Date.now().toString(36) + '-' + Math.random().toString(36).substring(2, 6),
@@ -1848,6 +1887,12 @@ class DataService {
       weeklyTarget: weeklyTarget !== undefined && weeklyTarget > 0 ? weeklyTarget : undefined,
       obstacles: item.obstacles?.trim().slice(0, 2000) || undefined,
       sortOrder: typeof item.sortOrder === 'number' ? item.sortOrder : existingProjectCount + 1,
+      linkedIrCodes: cleanedLinkedIrCodes && cleanedLinkedIrCodes.length > 0 ? cleanedLinkedIrCodes : undefined,
+      approvalCategoryTag: item.approvalCategoryTag?.trim().slice(0, 80) || undefined,
+      approvalMode: item.approvalMode === 'manual' ? 'manual' : item.approvalMode === 'auto' ? 'auto' : undefined,
+      manualApprovedQuantity: manualApprovedQty,
+      manualApprovalStatus: manualStatus,
+      approvalNotes: item.approvalNotes?.trim().slice(0, 1000) || undefined,
       createdBy: auth.currentUser?.uid || item.createdBy,
       createdByName: item.createdByName.trim().slice(0, 150) || 'مستخدم',
       createdAt: now,
@@ -1958,6 +2003,12 @@ class DataService {
         | 'weeklyTarget'
         | 'obstacles'
         | 'sortOrder'
+        | 'linkedIrCodes'
+        | 'approvalCategoryTag'
+        | 'approvalMode'
+        | 'manualApprovedQuantity'
+        | 'manualApprovalStatus'
+        | 'approvalNotes'
       >
     >,
     changeMeta?: {
@@ -2044,6 +2095,77 @@ class DataService {
       nextItem.sortOrder = Math.max(0, Math.min(1000000, Math.round(updates.sortOrder)));
       patch.sortOrder = nextItem.sortOrder;
     }
+    if ('linkedIrCodes' in updates) {
+      const cleaned = Array.isArray(updates.linkedIrCodes)
+        ? Array.from(
+            new Set(
+              updates.linkedIrCodes
+                .map((c) => (typeof c === 'string' ? c.trim().slice(0, 120) : ''))
+                .filter(Boolean)
+            )
+          ).slice(0, 30)
+        : [];
+      if (cleaned.length > 0) {
+        nextItem.linkedIrCodes = cleaned;
+        patch.linkedIrCodes = cleaned;
+      } else {
+        delete nextItem.linkedIrCodes;
+        patch.linkedIrCodes = deleteField();
+      }
+    }
+    if ('approvalCategoryTag' in updates) {
+      const trimmedTag = (updates.approvalCategoryTag || '').trim().slice(0, 80);
+      if (trimmedTag) {
+        nextItem.approvalCategoryTag = trimmedTag;
+        patch.approvalCategoryTag = trimmedTag;
+      } else {
+        delete nextItem.approvalCategoryTag;
+        patch.approvalCategoryTag = deleteField();
+      }
+    }
+    if ('approvalMode' in updates) {
+      if (updates.approvalMode === 'manual' || updates.approvalMode === 'auto') {
+        nextItem.approvalMode = updates.approvalMode;
+        patch.approvalMode = updates.approvalMode;
+      } else {
+        delete nextItem.approvalMode;
+        patch.approvalMode = deleteField();
+      }
+    }
+    if ('manualApprovedQuantity' in updates) {
+      if (
+        typeof updates.manualApprovedQuantity === 'number' &&
+        Number.isFinite(updates.manualApprovedQuantity) &&
+        updates.manualApprovedQuantity >= 0
+      ) {
+        const val = Math.min(1000000000, Math.round(updates.manualApprovedQuantity * 1000) / 1000);
+        nextItem.manualApprovedQuantity = val;
+        patch.manualApprovedQuantity = val;
+      } else {
+        delete nextItem.manualApprovedQuantity;
+        patch.manualApprovedQuantity = deleteField();
+      }
+    }
+    if ('manualApprovalStatus' in updates) {
+      const validCodes: SubmittalStatusCode[] = ['A', 'B', 'W', 'C', 'D', 'H'];
+      if (updates.manualApprovalStatus && validCodes.includes(updates.manualApprovalStatus)) {
+        nextItem.manualApprovalStatus = updates.manualApprovalStatus;
+        patch.manualApprovalStatus = updates.manualApprovalStatus;
+      } else {
+        delete nextItem.manualApprovalStatus;
+        patch.manualApprovalStatus = deleteField();
+      }
+    }
+    if ('approvalNotes' in updates) {
+      const trimmedNotes = (updates.approvalNotes || '').trim().slice(0, 1000);
+      if (trimmedNotes) {
+        nextItem.approvalNotes = trimmedNotes;
+        patch.approvalNotes = trimmedNotes;
+      } else {
+        delete nextItem.approvalNotes;
+        patch.approvalNotes = deleteField();
+      }
+    }
 
     // Build automatic change log entry for period progress & modification tracking
     const prevOpening = existing.openingExecutedQuantity || 0;
@@ -2052,12 +2174,18 @@ class DataService {
     const totalChanged = nextItem.totalQuantity !== existing.totalQuantity;
     const targetChanged = (nextItem.weeklyTarget || 0) !== (existing.weeklyTarget || 0);
     const obstaclesChanged = (nextItem.obstacles || '') !== (existing.obstacles || '');
+    const approvalChanged =
+      (nextItem.approvalMode || 'auto') !== (existing.approvalMode || 'auto') ||
+      (nextItem.manualApprovedQuantity ?? -1) !== (existing.manualApprovedQuantity ?? -1) ||
+      (nextItem.manualApprovalStatus || '') !== (existing.manualApprovalStatus || '') ||
+      (nextItem.approvalCategoryTag || '') !== (existing.approvalCategoryTag || '') ||
+      JSON.stringify(nextItem.linkedIrCodes || []) !== JSON.stringify(existing.linkedIrCodes || []);
     const metaChanged =
       nextItem.itemName !== existing.itemName ||
       nextItem.unit !== existing.unit ||
       nextItem.discipline !== existing.discipline;
 
-    if (quantityDelta !== 0 || totalChanged || targetChanged || obstaclesChanged || metaChanged) {
+    if (quantityDelta !== 0 || totalChanged || targetChanged || obstaclesChanged || approvalChanged || metaChanged) {
       const summaryParts: string[] = [];
       const unitLabel = nextItem.unit || existing.unit || '';
       if (quantityDelta !== 0) {
@@ -2084,6 +2212,17 @@ class DataService {
             : 'إزالة المعوقات'
         );
       }
+      if (approvalChanged) {
+        summaryParts.push(
+          nextItem.approvalMode === 'manual'
+            ? `تحديث موقف الاعتماد يدوياً (${nextItem.manualApprovalStatus || '—'}${
+                typeof nextItem.manualApprovedQuantity === 'number'
+                  ? ` • ${nextItem.manualApprovedQuantity} ${unitLabel}`
+                  : ''
+              })`
+            : 'تحديث ربط طلبات الاعتماد التلقائي (IR)'
+        );
+      }
       if (metaChanged && summaryParts.length === 0) {
         summaryParts.push('تحديث بيانات البند');
       }
@@ -2097,7 +2236,9 @@ class DataService {
               ? 'target_updated'
               : obstaclesChanged
                 ? 'obstacles_updated'
-                : 'edited';
+                : approvalChanged
+                  ? 'approval_updated'
+                  : 'edited';
 
       const activeUser = this.getCurrentUser();
       const actorId = (changeMeta?.actorId || activeUser?.id || existing.createdBy || 'system').slice(0, 128);
@@ -2159,6 +2300,240 @@ class DataService {
     safeStorage.setJson(
       STORAGE_KEYS.BOQ_ITEMS,
       list.filter((b) => b.id !== itemId)
+    );
+    this.notify();
+    return true;
+  }
+
+  // --- Execution IR Records (طلبات الاعتماد المرتبطة بالتنفيذ) ---
+  public getExecutionIrRecords(): ExecutionIrRecord[] {
+    const parsed = safeStorage.getJson<ExecutionIrRecord[]>(
+      STORAGE_KEYS.EXECUTION_IR_RECORDS,
+      this.emptyExecutionIrRecords
+    );
+    return Array.isArray(parsed) ? parsed : this.emptyExecutionIrRecords;
+  }
+
+  public async addExecutionIrRecord(
+    record: Omit<ExecutionIrRecord, 'id' | 'createdAt' | 'updatedAt'>
+  ): Promise<ExecutionIrRecord> {
+    assertFirestoreWriteAvailable();
+    const list = this.getExecutionIrRecords();
+    const now = new Date().toISOString();
+    const irNumber = record.irNumber.trim().slice(0, 120);
+    if (!irNumber) {
+      throw new Error('يرجى إدخال رقم طلب الاعتماد (IR Number).');
+    }
+    const description = record.description.trim().slice(0, 1000);
+    if (!description) {
+      throw new Error('يرجى إدخال توصيف طلب الاعتماد.');
+    }
+
+    const completionPercent = Math.max(
+      0,
+      Math.min(100, Math.round((Number(record.completionPercent) || 0) * 10) / 10)
+    );
+    const approvedQty =
+      typeof record.approvedQuantity === 'number' &&
+      Number.isFinite(record.approvedQuantity) &&
+      record.approvedQuantity >= 0
+        ? Math.min(1000000000, Math.round(record.approvedQuantity * 1000) / 1000)
+        : undefined;
+    const revNum =
+      typeof record.rev === 'number' && Number.isFinite(record.rev) && record.rev >= 0
+        ? Math.min(999, Math.round(record.rev))
+        : undefined;
+
+    const newRecord: ExecutionIrRecord = stripUndefined({
+      id: 'exir-' + Date.now().toString(36) + '-' + Math.random().toString(36).substring(2, 6),
+      projectId: record.projectId,
+      projectName: record.projectName.trim().slice(0, 200),
+      boqItemId: record.boqItemId?.trim() || undefined,
+      boqItemName: record.boqItemName?.trim().slice(0, 300) || undefined,
+      irNumber,
+      rev: revNum,
+      floorZone: record.floorZone?.trim().slice(0, 160) || undefined,
+      discipline: record.discipline,
+      completionPercent,
+      approvedQuantity: approvedQty,
+      statusCode: record.statusCode,
+      description,
+      notes: record.notes?.trim().slice(0, 2000) || undefined,
+      submittedDate: record.submittedDate?.trim().slice(0, 20) || getTodayDateStr(),
+      sourceType: record.sourceType || 'manual',
+      createdBy: auth.currentUser?.uid || record.createdBy,
+      createdByName: record.createdByName.trim().slice(0, 150) || 'مستخدم',
+      createdAt: now,
+      updatedAt: now
+    });
+
+    try {
+      await setDoc(doc(db, 'executionIrRecords', newRecord.id), stripUndefined(newRecord));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, `executionIrRecords/${newRecord.id}`);
+    }
+
+    safeStorage.setJson(STORAGE_KEYS.EXECUTION_IR_RECORDS, [newRecord, ...list]);
+    this.notify();
+    return newRecord;
+  }
+
+  public async updateExecutionIrRecord(
+    recordId: string,
+    updates: Partial<
+      Pick<
+        ExecutionIrRecord,
+        | 'boqItemId'
+        | 'boqItemName'
+        | 'irNumber'
+        | 'rev'
+        | 'floorZone'
+        | 'discipline'
+        | 'completionPercent'
+        | 'approvedQuantity'
+        | 'statusCode'
+        | 'description'
+        | 'notes'
+        | 'submittedDate'
+      >
+    >
+  ): Promise<boolean> {
+    assertFirestoreWriteAvailable();
+    const list = this.getExecutionIrRecords();
+    const idx = list.findIndex((r) => r.id === recordId);
+    if (idx === -1) return false;
+    const existing = list[idx];
+    const updatedAt = new Date().toISOString();
+    const patch: Record<string, unknown> = { updatedAt };
+    const nextRecord: ExecutionIrRecord = { ...existing, updatedAt };
+
+    if ('boqItemId' in updates) {
+      const cleaned = updates.boqItemId?.trim();
+      if (cleaned) {
+        nextRecord.boqItemId = cleaned;
+        patch.boqItemId = cleaned;
+      } else {
+        delete nextRecord.boqItemId;
+        patch.boqItemId = deleteField();
+      }
+    }
+    if ('boqItemName' in updates) {
+      const cleaned = updates.boqItemName?.trim().slice(0, 300);
+      if (cleaned) {
+        nextRecord.boqItemName = cleaned;
+        patch.boqItemName = cleaned;
+      } else {
+        delete nextRecord.boqItemName;
+        patch.boqItemName = deleteField();
+      }
+    }
+    if (updates.irNumber !== undefined) {
+      const cleaned = updates.irNumber.trim().slice(0, 120);
+      if (!cleaned) throw new Error('يرجى إدخال رقم طلب الاعتماد (IR Number).');
+      nextRecord.irNumber = cleaned;
+      patch.irNumber = cleaned;
+    }
+    if ('rev' in updates) {
+      if (typeof updates.rev === 'number' && Number.isFinite(updates.rev) && updates.rev >= 0) {
+        const val = Math.min(999, Math.round(updates.rev));
+        nextRecord.rev = val;
+        patch.rev = val;
+      } else {
+        delete nextRecord.rev;
+        patch.rev = deleteField();
+      }
+    }
+    if ('floorZone' in updates) {
+      const cleaned = updates.floorZone?.trim().slice(0, 160);
+      if (cleaned) {
+        nextRecord.floorZone = cleaned;
+        patch.floorZone = cleaned;
+      } else {
+        delete nextRecord.floorZone;
+        patch.floorZone = deleteField();
+      }
+    }
+    if (updates.discipline !== undefined) {
+      nextRecord.discipline = updates.discipline;
+      patch.discipline = updates.discipline;
+    }
+    if (updates.completionPercent !== undefined) {
+      const val = Math.max(0, Math.min(100, Math.round((Number(updates.completionPercent) || 0) * 10) / 10));
+      nextRecord.completionPercent = val;
+      patch.completionPercent = val;
+    }
+    if ('approvedQuantity' in updates) {
+      if (
+        typeof updates.approvedQuantity === 'number' &&
+        Number.isFinite(updates.approvedQuantity) &&
+        updates.approvedQuantity >= 0
+      ) {
+        const val = Math.min(1000000000, Math.round(updates.approvedQuantity * 1000) / 1000);
+        nextRecord.approvedQuantity = val;
+        patch.approvedQuantity = val;
+      } else {
+        delete nextRecord.approvedQuantity;
+        patch.approvedQuantity = deleteField();
+      }
+    }
+    if (updates.statusCode !== undefined) {
+      nextRecord.statusCode = updates.statusCode;
+      patch.statusCode = updates.statusCode;
+    }
+    if (updates.description !== undefined) {
+      const cleaned = updates.description.trim().slice(0, 1000);
+      if (!cleaned) throw new Error('يرجى إدخال توصيف طلب الاعتماد.');
+      nextRecord.description = cleaned;
+      patch.description = cleaned;
+    }
+    if ('notes' in updates) {
+      const cleaned = updates.notes?.trim().slice(0, 2000);
+      if (cleaned) {
+        nextRecord.notes = cleaned;
+        patch.notes = cleaned;
+      } else {
+        delete nextRecord.notes;
+        patch.notes = deleteField();
+      }
+    }
+    if ('submittedDate' in updates) {
+      const cleaned = updates.submittedDate?.trim().slice(0, 20);
+      if (cleaned) {
+        nextRecord.submittedDate = cleaned;
+        patch.submittedDate = cleaned;
+      } else {
+        delete nextRecord.submittedDate;
+        patch.submittedDate = deleteField();
+      }
+    }
+
+    try {
+      await updateDoc(doc(db, 'executionIrRecords', recordId), patch);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `executionIrRecords/${recordId}`);
+    }
+
+    list[idx] = nextRecord;
+    safeStorage.setJson(STORAGE_KEYS.EXECUTION_IR_RECORDS, list);
+    this.notify();
+    return true;
+  }
+
+  public async deleteExecutionIrRecord(recordId: string): Promise<boolean> {
+    assertFirestoreWriteAvailable();
+    const list = this.getExecutionIrRecords();
+    const target = list.find((r) => r.id === recordId);
+    if (!target) return false;
+
+    try {
+      await deleteDoc(doc(db, 'executionIrRecords', recordId));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `executionIrRecords/${recordId}`);
+    }
+
+    safeStorage.setJson(
+      STORAGE_KEYS.EXECUTION_IR_RECORDS,
+      list.filter((r) => r.id !== recordId)
     );
     this.notify();
     return true;

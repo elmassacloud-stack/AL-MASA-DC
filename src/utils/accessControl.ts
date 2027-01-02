@@ -12,6 +12,7 @@ export const ALL_VALID_APP_TAB_IDS: readonly AppTabId[] = [
   'daily-report',
   'reports',
   'executed-works',
+  'execution',
   'site-deliverables',
   'submittal-tracker',
   'my-submissions',
@@ -53,6 +54,7 @@ export const ADMIN_TAB_OPTIONS: readonly TabPermissionOption[] = [
   { id: 'dashboard', label: 'المؤشرات', group: 'general' },
   { id: 'excel-logs-dashboard', label: 'لوحة تحليل اللوجات', group: 'general' },
   { id: 'excel-logs-upload-center', label: 'مركز رفع اللوجات', group: 'general' },
+  { id: 'execution', label: 'التنفيذ', group: 'general' },
   { id: 'issues', label: 'المشكلات', group: 'general' },
   { id: 'tasks', label: 'المهام', group: 'general' },
   { id: 'personal-notes', label: 'مهامي الشخصية', group: 'general' },
@@ -74,6 +76,7 @@ export const SITE_TAB_OPTIONS: readonly TabPermissionOption[] = [
   // General tabs
   { id: 'excel-logs-dashboard', label: 'لوحة تحليل اللوجات', group: 'general' },
   { id: 'excel-logs-upload-center', label: 'مركز رفع اللوجات', group: 'general' },
+  { id: 'execution', label: 'التنفيذ', group: 'general' },
   { id: 'report-issue', label: 'إبلاغ عن عائق', group: 'general', editOnly: true },
   { id: 'my-tasks', label: 'المهام', group: 'general' },
   { id: 'personal-notes', label: 'مهامي الشخصية', group: 'general' },
@@ -317,6 +320,7 @@ export function canAccessTab(
   if (tabId === 'submittal-tracker') return false;
   if (tabId === 'excel-logs-upload-center') return false;
   if (tabId === 'executed-works') return user.canAccessExecutedWorks !== false;
+  if (tabId === 'execution') return user.canAccessExecutedWorks !== false;
   if (tabId === 'site-deliverables') return true;
   return true;
 }
@@ -348,6 +352,7 @@ export function getDefaultLandingTab(user: UserProfile | null | undefined): stri
           'dashboard',
           'excel-logs-dashboard',
           'excel-logs-upload-center',
+          'execution',
           'reports',
           'excel-logs',
           'submittal-tracker',
@@ -365,6 +370,7 @@ export function getDefaultLandingTab(user: UserProfile | null | undefined): stri
       : [
           'daily-report',
           'reports',
+          'execution',
           'excel-logs-dashboard',
           'excel-logs-upload-center',
           'excel-logs',

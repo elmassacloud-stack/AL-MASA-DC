@@ -297,7 +297,33 @@ export const AdminAnnouncementsView: React.FC<Props> = ({
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
                   المشاريع المستهدفة (اتركها فارغة لكافة المشاريع)
                 </label>
-                <div className="space-y-1.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 max-h-36 overflow-y-auto">
+                <div className="space-y-1.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 max-h-40 overflow-y-auto">
+                  {projects.length > 0 && (() => {
+                    const allChecked = targetProjects.length === projects.length;
+                    return (
+                      <label className="flex items-center justify-between gap-2 cursor-pointer text-xs pb-1.5 mb-1 border-b border-slate-200 dark:border-slate-700 font-bold">
+                        <span className="inline-flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={allChecked}
+                            ref={(el) => {
+                              if (el) el.indeterminate = targetProjects.length > 0 && !allChecked;
+                            }}
+                            onChange={() =>
+                              setTargetProjects(allChecked ? [] : projects.map((p) => p.id))
+                            }
+                            className="w-4 h-4 rounded-md text-blue-600 focus:ring-[#F5B301]/60"
+                          />
+                          <span className="text-slate-900 dark:text-white">
+                            {allChecked ? 'إلغاء الكل' : 'تحديد الكل'}
+                          </span>
+                        </span>
+                        <span className="font-mono text-[11px] text-slate-500">
+                          {targetProjects.length}/{projects.length}
+                        </span>
+                      </label>
+                    );
+                  })()}
                   {projects.map((p) => {
                     const isChecked = targetProjects.includes(p.id);
                     return (

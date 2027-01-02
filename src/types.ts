@@ -5,6 +5,7 @@ export type AppTabId =
   | 'daily-report'
   | 'reports'
   | 'executed-works'
+  | 'execution'
   | 'site-deliverables'
   | 'submittal-tracker'
   | 'my-submissions'
@@ -271,6 +272,7 @@ export type BoqChangeType =
   | 'total_adjusted'
   | 'target_updated'
   | 'obstacles_updated'
+  | 'approval_updated'
   | 'edited';
 
 export interface BoqChangeEntry {
@@ -288,6 +290,8 @@ export interface BoqChangeEntry {
   summary: string;
 }
 
+export type BoqApprovalMode = 'auto' | 'manual';
+
 export interface BoqWorkItem {
   id: string;
   projectId: string;
@@ -301,6 +305,38 @@ export interface BoqWorkItem {
   obstacles?: string; // المعوقات
   sortOrder?: number;
   changeHistory?: BoqChangeEntry[]; // سجل التعديلات والزيادات المباشرة على البند (محدود بآخر 100 تعديل)
+  // Hybrid Approval & IR Linkage fields
+  linkedIrCodes?: string[]; // أكواد طلبات الفحص (IR/Submittal) المرتبطة بالبند
+  approvalCategoryTag?: string; // وسم/تصنيف موحّد للربط التلقائي مع لوجات الإكسيل والتقارير
+  approvalMode?: BoqApprovalMode; // 'auto' من اللوج/التقارير أو 'manual' تعديل يدوي
+  manualApprovedQuantity?: number; // الكمية المعتمدة المدخلة يدوياً
+  manualApprovalStatus?: SubmittalStatusCode; // كود الاعتماد اليدوي (A/B/W/C/D/H)
+  approvalNotes?: string; // ملاحظات موقف الاعتماد
+  createdBy: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ExecutionIrSourceType = 'manual' | 'daily_report' | 'excel_log';
+
+export interface ExecutionIrRecord {
+  id: string;
+  projectId: string;
+  projectName: string;
+  boqItemId?: string;
+  boqItemName?: string;
+  irNumber: string; // e.g., ALFY_IR_ARCH_0735
+  rev?: number;
+  floorZone?: string; // الدور / المنطقة
+  discipline: WorkDiscipline;
+  completionPercent: number; // 0..100
+  approvedQuantity?: number; // الكمية المغطاة بالطلب لحساب الوزن بدقة
+  statusCode: SubmittalStatusCode; // A | B | W | C | D | H
+  description: string; // التوصيف
+  notes?: string; // ملاحظات / معوقات
+  submittedDate?: string; // YYYY-MM-DD
+  sourceType: ExecutionIrSourceType;
   createdBy: string;
   createdByName: string;
   createdAt: string;

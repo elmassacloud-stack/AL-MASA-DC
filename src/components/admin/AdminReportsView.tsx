@@ -2759,36 +2759,43 @@ export const AdminReportsView: React.FC<Props> = ({
             </div>
 
             {/* Activity Type Filter: IR / SD / MIR / MOS / RFI / TS / CPR ... */}
-            <div className="space-y-1.5 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <label className="font-bold text-slate-700 dark:text-slate-200">
-                  فلتر نوع الأعمال (IR / SD / MIR ...)
-                </label>
-                {pdfActivityTypes.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setPdfActivityTypes([])}
-                    className="text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
-                  >
-                    عرض كل الأنواع
-                  </button>
-                )}
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPdfActivityTypes([]);
-                    setPdfError(null);
-                  }}
-                  className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-bold border cursor-pointer transition-colors whitespace-nowrap ${
-                    pdfActivityTypes.length === 0
-                      ? 'bg-rose-600 text-white border-rose-600'
-                      : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-rose-400'
-                  }`}
-                >
-                  الكل
-                </button>
+            {(() => {
+              const allPdfCodes = [
+                ...ACTIVITY_TYPE_DEFINITIONS.map((d) => d.code),
+                ...((pdfActivityTypeItemCounts.get('OTHER') || 0) > 0 ? ['OTHER' as const] : [])
+              ];
+              const allPdfSelected =
+                allPdfCodes.length > 0 && allPdfCodes.every((c) => pdfActivityTypes.includes(c));
+              const handleToggleAllPdfTypes = () => {
+                setPdfActivityTypes(allPdfSelected ? [] : allPdfCodes);
+                setPdfError(null);
+              };
+              return (
+                <div className="space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="font-bold text-slate-700 dark:text-slate-200">
+                      فلتر نوع الأعمال (IR / SD / MIR ...)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={handleToggleAllPdfTypes}
+                      className="text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                    >
+                      {allPdfSelected ? 'إلغاء الكل' : 'تحديد الكل'}
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleToggleAllPdfTypes}
+                      className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-bold border cursor-pointer transition-colors whitespace-nowrap ${
+                        pdfActivityTypes.length === 0 || allPdfSelected
+                          ? 'bg-rose-600 text-white border-rose-600'
+                          : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-rose-400'
+                      }`}
+                    >
+                      {allPdfSelected ? 'إلغاء الكل' : 'تحديد الكل'}
+                    </button>
                 {ACTIVITY_TYPE_DEFINITIONS.map((def) => {
                   const isSelected = pdfActivityTypes.includes(def.code);
                   const count = pdfActivityTypeItemCounts.get(def.code) || 0;
@@ -2843,8 +2850,10 @@ export const AdminReportsView: React.FC<Props> = ({
                     </span>
                   </button>
                 )}
+                </div>
               </div>
-            </div>
+              );
+            })()}
 
             {/* Live Match Summary Box */}
             <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">

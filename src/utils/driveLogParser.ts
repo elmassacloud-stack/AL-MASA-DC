@@ -2655,19 +2655,9 @@ export function analyzeSheet(
  * Analyzes ALL internal sheets inside an uploaded Excel workbook (latest revision per code only)
  * and aggregates workbook-wide KPIs.
  */
-export function analyzeWorkbook(
-  workbook: ParsedWorkbookData,
-  sheetOverrides: Record<number, SheetOverrideConfig> = {},
-  excludedSheetIndices: number[] = [],
-  dateFilter?: DateFilterConfig
+export function summarizeAnalyzedSheets(
+  sheets: SheetAnalytics[]
 ): { sheets: SheetAnalytics[]; totals: WorkbookTotals } {
-  const excludedSet = new Set(excludedSheetIndices);
-  const sheets = workbook.sheets
-    .map((sheet, idx) =>
-      excludedSet.has(idx) ? null : analyzeSheet(sheet, idx, sheetOverrides[idx], dateFilter)
-    )
-    .filter((s): s is SheetAnalytics => s !== null);
-
   let nonEmptySheetsCount = 0;
   let totalRawRows = 0;
 
@@ -2718,6 +2708,22 @@ export function analyzeWorkbook(
       approvalRate: workbookSerialSummary.approvalRate
     }
   };
+}
+
+export function analyzeWorkbook(
+  workbook: ParsedWorkbookData,
+  sheetOverrides: Record<number, SheetOverrideConfig> = {},
+  excludedSheetIndices: number[] = [],
+  dateFilter?: DateFilterConfig
+): { sheets: SheetAnalytics[]; totals: WorkbookTotals } {
+  const excludedSet = new Set(excludedSheetIndices);
+  const sheets = workbook.sheets
+    .map((sheet, idx) =>
+      excludedSet.has(idx) ? null : analyzeSheet(sheet, idx, sheetOverrides[idx], dateFilter)
+    )
+    .filter((s): s is SheetAnalytics => s !== null);
+
+  return summarizeAnalyzedSheets(sheets);
 }
 
 export async function exportExtractedLogsToExcel(
