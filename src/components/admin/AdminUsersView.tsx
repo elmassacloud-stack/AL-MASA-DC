@@ -24,10 +24,9 @@ import {
   SlidersHorizontal,
   FolderKanban,
   LayoutGrid,
-  ClipboardCheck,
   Pencil
 } from 'lucide-react';
-import { AppTabId, UserProfile, Project, ReviewOnlyProject, UserRole, UserAccessMode } from '../../types';
+import { AppTabId, UserProfile, Project, UserRole, UserAccessMode } from '../../types';
 import { dataService, formatFirestoreError } from '../../services/dataService';
 import { translateFirebaseAuthError } from '../../services/firebase';
 import { isSuperAdminEmail } from '../../config';
@@ -195,11 +194,11 @@ const TabPermissionsPicker: React.FC<TabPermissionsPickerProps> = ({
                       disabled={disabledByView}
                       checked={checked}
                       onChange={() => toggleTab(opt.id)}
-                      className="w-3.5 h-3.5 rounded text-blue-600 focus:ring-blue-500"
+                      className="w-3.5 h-3.5 rounded text-blue-600 focus:ring-[#F5B301]/60"
                     />
                     <span className="font-bold truncate">{opt.label}</span>
                     {disabledByView && (
-                      <span className="text-[9px] font-mono text-amber-700 dark:text-amber-400 mr-auto">
+                      <span className="text-[9px] font-mono text-violet-700 dark:text-violet-400 mr-auto">
                         EDIT
                       </span>
                     )}
@@ -239,7 +238,7 @@ const TabPermissionsPicker: React.FC<TabPermissionsPickerProps> = ({
                     />
                     <span className="font-bold truncate">{opt.label}</span>
                     {disabledByView && (
-                      <span className="text-[9px] font-mono text-amber-700 dark:text-amber-400 mr-auto">
+                      <span className="text-[9px] font-mono text-violet-700 dark:text-violet-400 mr-auto">
                         EDIT
                       </span>
                     )}
@@ -272,7 +271,6 @@ const TabPermissionsPicker: React.FC<TabPermissionsPickerProps> = ({
 interface Props {
   users: UserProfile[];
   projects: Project[];
-  reviewProjects: ReviewOnlyProject[];
   currentUser: UserProfile;
   initialSearchQuery?: string;
   searchQueryTick?: number;
@@ -281,7 +279,6 @@ interface Props {
 export const AdminUsersView: React.FC<Props> = ({
   users,
   projects,
-  reviewProjects,
   currentUser,
   initialSearchQuery,
   searchQueryTick
@@ -317,8 +314,6 @@ export const AdminUsersView: React.FC<Props> = ({
   const [assignedProjects, setAssignedProjects] = useState<string[]>(
     projects[0]?.id ? [projects[0].id] : []
   );
-  const [reviewAllProjects, setReviewAllProjects] = useState<boolean>(false);
-  const [reviewAssignedProjects, setReviewAssignedProjects] = useState<string[]>([]);
   const [phone, setPhone] = useState<string>('');
   const [createError, setCreateError] = useState<string | null>(null);
   const [isSubmittingCreate, setIsSubmittingCreate] = useState<boolean>(false);
@@ -326,24 +321,6 @@ export const AdminUsersView: React.FC<Props> = ({
   // Edit user state
   const [editError, setEditError] = useState<string | null>(null);
   const [isSubmittingEdit, setIsSubmittingEdit] = useState<boolean>(false);
-
-  const allReviewSelectableProjects = React.useMemo(
-    () => [
-      ...projects.map((p) => ({
-        id: p.id,
-        name: p.name,
-        code: p.code,
-        isReviewOnly: false as const
-      })),
-      ...reviewProjects.map((p) => ({
-        id: p.id,
-        name: p.name,
-        code: p.code,
-        isReviewOnly: true as const
-      }))
-    ],
-    [projects, reviewProjects]
-  );
 
   const showToast = (msg: string) => {
     setActionFeedback(msg);
@@ -364,8 +341,6 @@ export const AdminUsersView: React.FC<Props> = ({
     setRestrictCreateTabs(false);
     setCreateAllowedTabs([]);
     setAssignedProjects(projects[0]?.id ? [projects[0].id] : []);
-    setReviewAllProjects(false);
-    setReviewAssignedProjects([]);
     setPhone('');
     setCreateError(null);
   };
@@ -431,9 +406,6 @@ export const AdminUsersView: React.FC<Props> = ({
         canEditDailyReports: role === 'admin' ? true : canEditDailyReports,
         allowedTabs: resolvedAllowedTabs,
         assignedProjects: role === 'admin' || allProjects ? projects.map((p) => p.id) : assignedProjects,
-        reviewAllProjects: role === 'admin' ? true : reviewAllProjects,
-        reviewAssignedProjects:
-          role === 'admin' || reviewAllProjects ? [] : reviewAssignedProjects,
         phone: phone.trim()
       });
 
@@ -512,14 +484,6 @@ export const AdminUsersView: React.FC<Props> = ({
             : editingUser.canEditDailyReports !== false,
         allowedTabs: resolvedAllowedTabs,
         assignedProjects: isAll ? projects.map((p) => p.id) : editingUser.assignedProjects,
-        reviewAllProjects:
-          editingUser.role === 'admin' || isSuperTarget
-            ? true
-            : Boolean(editingUser.reviewAllProjects),
-        reviewAssignedProjects:
-          editingUser.role === 'admin' || isSuperTarget || editingUser.reviewAllProjects
-            ? []
-            : editingUser.reviewAssignedProjects || [],
         phone: (editingUser.phone || '').trim() || undefined
       });
       setEditingUser(null);
@@ -632,21 +596,6 @@ export const AdminUsersView: React.FC<Props> = ({
     setEditingUser({ ...editingUser, assignedProjects: updated });
   };
 
-  const toggleReviewProjectInCreate = (projId: string) => {
-    setReviewAssignedProjects((prev) =>
-      prev.includes(projId) ? prev.filter((id) => id !== projId) : [...prev, projId]
-    );
-  };
-
-  const toggleReviewProjectInEdit = (projId: string) => {
-    if (!editingUser) return;
-    const current = editingUser.reviewAssignedProjects || [];
-    const updated = current.includes(projId)
-      ? current.filter((id) => id !== projId)
-      : [...current, projId];
-    setEditingUser({ ...editingUser, reviewAssignedProjects: updated });
-  };
-
   const preparedUserSearch = prepareSmartSearchQuery(searchQuery);
   const filteredUsers = users.filter((u) => {
     if (!preparedUserSearch.norm) return true;
@@ -684,7 +633,7 @@ export const AdminUsersView: React.FC<Props> = ({
                 type="button"
                 disabled={isApplyingBulkReportEdit}
                 onClick={() => void handleEnableEditReportsForAllUsers()}
-                className="px-3.5 py-2.5 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/70 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap disabled:opacity-60"
+                className="px-3.5 py-2.5 bg-violet-50 hover:bg-violet-100 dark:bg-violet-950/70 dark:hover:bg-violet-900/60 text-violet-800 dark:text-violet-300 border border-violet-200 dark:border-violet-800 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap disabled:opacity-60"
               >
                 {isApplyingBulkReportEdit ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -697,7 +646,7 @@ export const AdminUsersView: React.FC<Props> = ({
             <button
               type="button"
               onClick={handleOpenCreateModal}
-              className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
+              className="px-4 py-2.5 bg-[#F5B301] hover:bg-[#E0A300] dark:hover:bg-[#FFBF1A] text-[#0B0D11] rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
             >
               <UserPlus className="w-4 h-4" />
               <span>إضافة مستخدم جديد</span>
@@ -769,7 +718,7 @@ export const AdminUsersView: React.FC<Props> = ({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="بحث بالاسم، المسمى الوظيفي، أو البريد الإلكتروني..."
-            className="w-full h-10 pr-9 pl-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs sm:text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
+            className="w-full h-10 pr-9 pl-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs sm:text-sm focus:ring-2 focus:ring-[#F5B301]/60 focus:outline-none dark:text-white"
           />
           <Search className="w-4 h-4 text-slate-400 absolute right-3 top-3 pointer-events-none" />
         </div>
@@ -814,12 +763,12 @@ export const AdminUsersView: React.FC<Props> = ({
                           {!searchQuery.trim() && index === 2 ? 'DC MANGER' : user.displayName}
                         </h3>
                         {isMe && (
-                          <span className="text-[10px] bg-blue-600 text-white px-2 py-0.5 rounded-full font-bold">
+                          <span className="text-[10px] bg-[#F5B301] text-[#0B0D11] px-2 py-0.5 rounded-full font-bold">
                             أنت
                           </span>
                         )}
                         {isSuper && (
-                          <span className="text-[10px] bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-800 px-2 py-0.5 rounded-full font-bold inline-flex items-center gap-1">
+                          <span className="text-[10px] bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-300 border border-violet-300 dark:border-violet-800 px-2 py-0.5 rounded-full font-bold inline-flex items-center gap-1">
                             <ShieldCheck className="w-3 h-3" />
                             <span>المسؤول الرئيسي</span>
                           </span>
@@ -884,7 +833,7 @@ export const AdminUsersView: React.FC<Props> = ({
                         <span>معدل (EDIT)</span>
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold bg-amber-50 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold bg-violet-50 dark:bg-violet-950/70 text-violet-800 dark:text-violet-300 border border-violet-200 dark:border-violet-800">
                         <Eye className="w-3 h-3" />
                         <span>قارئ فقط (VIEW)</span>
                       </span>
@@ -917,45 +866,6 @@ export const AdminUsersView: React.FC<Props> = ({
                       ))
                     )}
                   </div>
-                </div>
-
-                {/* Independent Review Projects Indicator */}
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-slate-600 dark:text-slate-400 font-medium flex items-center gap-1">
-                      <ClipboardCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                      <span>مشاريع المراجعة والتقارير:</span>
-                    </span>
-                    {user.role === 'admin' || isSuper || user.reviewAllProjects ? (
-                      <span className="text-[11px] px-2 py-0.5 rounded-md font-bold bg-teal-50 dark:bg-teal-950/70 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
-                        كل المشاريع
-                      </span>
-                    ) : (user.reviewAssignedProjects || []).length === 0 ? (
-                      <span className="text-[11px] text-slate-400 dark:text-slate-500 font-semibold">
-                        غير مخصص
-                      </span>
-                    ) : (
-                      <span className="text-[11px] px-2 py-0.5 rounded-md font-bold bg-teal-50 dark:bg-teal-950/70 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 font-mono">
-                        {(user.reviewAssignedProjects || []).length} مشروع
-                      </span>
-                    )}
-                  </div>
-                  {!(user.role === 'admin' || isSuper || user.reviewAllProjects) &&
-                    (user.reviewAssignedProjects || []).length > 0 && (
-                      <div className="flex flex-wrap gap-1 pt-0.5">
-                        {allReviewSelectableProjects
-                          .filter((p) => (user.reviewAssignedProjects || []).includes(p.id))
-                          .map((p) => (
-                            <span
-                              key={p.id}
-                              className="text-[10.5px] px-2 py-0.5 rounded-md bg-teal-50/70 dark:bg-teal-950/40 text-teal-800 dark:text-teal-200 border border-teal-200/80 dark:border-teal-800/80 font-semibold"
-                            >
-                              {p.name}
-                              {p.isReviewOnly ? ' • مراجعة' : ''}
-                            </span>
-                          ))}
-                      </div>
-                    )}
                 </div>
 
                 {/* Tab Permissions Indicator */}
@@ -1005,7 +915,7 @@ export const AdminUsersView: React.FC<Props> = ({
                 {user.role === 'site' && !isSuper && (
                   <div className="flex items-center justify-between gap-2 text-xs pt-1 border-t border-slate-100 dark:border-slate-800/80">
                     <span className="text-slate-600 dark:text-slate-400 font-medium flex items-center gap-1">
-                      <Pencil className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                      <Pencil className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400" />
                       <span>تعديل التقرير اليومي:</span>
                     </span>
                     {userAccessMode === 'view' ? (
@@ -1089,7 +999,7 @@ export const AdminUsersView: React.FC<Props> = ({
                             onClick={() => toggleAccessMode(user)}
                             className={`px-2 py-1.5 rounded-lg border font-bold text-[11px] flex items-center gap-1 transition-colors cursor-pointer ${
                               userAccessMode === 'edit'
-                                ? 'border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950'
+                                ? 'border-violet-200 dark:border-violet-800 text-violet-700 dark:text-violet-300 hover:bg-violet-50 dark:hover:bg-violet-950'
                                 : 'border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950'
                             }`}
                             title={
@@ -1116,7 +1026,7 @@ export const AdminUsersView: React.FC<Props> = ({
                             onClick={() => toggleStatus(user)}
                             className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
                               user.status === 'active'
-                                ? 'border-slate-200 dark:border-slate-700 text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950'
+                                ? 'border-slate-200 dark:border-slate-700 text-violet-600 hover:bg-violet-50 dark:hover:bg-violet-950'
                                 : 'border-emerald-200 dark:border-emerald-800 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950'
                             }`}
                             title={user.status === 'active' ? 'تعطيل الحساب' : 'تفعيل الحساب'}
@@ -1189,7 +1099,7 @@ export const AdminUsersView: React.FC<Props> = ({
                     onChange={(e) =>
                       setEditingUser({ ...editingUser, displayName: e.target.value })
                     }
-                    className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
+                    className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#F5B301]/60 focus:outline-none dark:text-white"
                   />
                 </div>
 
@@ -1204,7 +1114,7 @@ export const AdminUsersView: React.FC<Props> = ({
                       setEditingUser({ ...editingUser, jobTitle: e.target.value })
                     }
                     placeholder="مهندس موقع / مراقب وثائق"
-                    className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
+                    className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#F5B301]/60 focus:outline-none dark:text-white"
                   />
                 </div>
               </div>
@@ -1238,7 +1148,7 @@ export const AdminUsersView: React.FC<Props> = ({
                             allowedTabs: nextAllowedTabs
                           });
                         }}
-                        className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white font-bold"
+                        className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#F5B301]/60 focus:outline-none dark:text-white font-bold"
                       >
                         <option value="site">مهندس / مراقب موقع (Site)</option>
                         <option value="admin">مسؤول النظام / مدير DC (Admin)</option>
@@ -1256,7 +1166,7 @@ export const AdminUsersView: React.FC<Props> = ({
                         onChange={(e) =>
                           setEditingUser({ ...editingUser, phone: e.target.value })
                         }
-                        className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white font-mono text-left"
+                        className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#F5B301]/60 focus:outline-none dark:text-white font-mono text-left"
                       />
                     </div>
                   </div>
@@ -1300,16 +1210,16 @@ export const AdminUsersView: React.FC<Props> = ({
                           }
                           className={`p-3 rounded-xl border text-right transition-all cursor-pointer ${
                             getUserAccessMode(editingUser) === 'view'
-                              ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-500 ring-2 ring-amber-500/20'
+                              ? 'bg-violet-50 dark:bg-violet-950/60 border-violet-500 ring-2 ring-violet-500/20'
                               : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 hover:border-slate-300'
                           }`}
                         >
                           <div className="flex items-center justify-between">
                             <span className="font-bold text-xs text-slate-900 dark:text-white flex items-center gap-1.5">
-                              <Eye className="w-3.5 h-3.5 text-amber-600" />
+                              <Eye className="w-3.5 h-3.5 text-violet-600" />
                               <span>قارئ فقط</span>
                             </span>
-                            <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900 text-amber-800 dark:text-amber-200">
+                            <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-900 text-violet-800 dark:text-violet-200">
                               VIEW
                             </span>
                           </div>
@@ -1376,7 +1286,7 @@ export const AdminUsersView: React.FC<Props> = ({
                             canEditDailyReports: e.target.checked
                           })
                         }
-                        className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500"
+                        className="w-4 h-4 rounded text-blue-600 focus:ring-[#F5B301]/60"
                       />
                       <div>
                         <span className="font-bold text-blue-900 dark:text-blue-200 text-xs flex items-center gap-1.5">
@@ -1391,7 +1301,7 @@ export const AdminUsersView: React.FC<Props> = ({
                   )}
 
                   {!Array.isArray(editingUser.allowedTabs) && (
-                    <label className="flex items-center gap-2.5 p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 cursor-pointer">
+                    <label className="flex items-center gap-2.5 p-3 rounded-xl bg-violet-50/70 dark:bg-violet-950/30 border border-violet-200 dark:border-violet-800 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={editingUser.canAccessExecutedWorks !== false}
@@ -1401,14 +1311,14 @@ export const AdminUsersView: React.FC<Props> = ({
                             canAccessExecutedWorks: e.target.checked
                           })
                         }
-                        className="w-4 h-4 rounded text-amber-600 focus:ring-amber-500"
+                        className="w-4 h-4 rounded text-violet-600 focus:ring-violet-500"
                       />
                       <div>
-                        <span className="font-bold text-amber-900 dark:text-amber-200 text-xs flex items-center gap-1.5">
+                        <span className="font-bold text-violet-900 dark:text-violet-200 text-xs flex items-center gap-1.5">
                           <Hammer className="w-3.5 h-3.5" />
                           <span>صلاحية الوصول إلى تبويب «الأعمال المنفذة بالموقع»</span>
                         </span>
-                        <span className="text-[11px] text-amber-700 dark:text-amber-400">
+                        <span className="text-[11px] text-violet-700 dark:text-violet-400">
                           يتيح للمستخدم عرض وتسجيل بنود الأعمال المنفذة للمشاريع المسندة إليه
                         </span>
                       </div>
@@ -1450,7 +1360,7 @@ export const AdminUsersView: React.FC<Props> = ({
                               type="checkbox"
                               checked={isChecked}
                               onChange={() => toggleProjectInEdit(p.id)}
-                              className="w-4 h-4 rounded-md text-blue-600 focus:ring-blue-500"
+                              className="w-4 h-4 rounded-md text-blue-600 focus:ring-[#F5B301]/60"
                             />
                             <div>
                               <span className="font-bold text-slate-800 dark:text-slate-200 block text-xs">
@@ -1463,118 +1373,6 @@ export const AdminUsersView: React.FC<Props> = ({
                       })}
                     </div>
                   )}
-
-                  {/* Independent Review & Reports Projects Access */}
-                  <div className="p-3.5 rounded-xl bg-teal-50/60 dark:bg-teal-950/25 border border-teal-200/90 dark:border-teal-800/80 space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-bold text-teal-900 dark:text-teal-200 text-xs flex items-center gap-1.5">
-                        <ClipboardCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                        <span>مشاريع تبويب «المراجعة والتقارير» (قائمة مستقلة)</span>
-                      </span>
-                      {!editingUser.reviewAllProjects && (
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setEditingUser({
-                                ...editingUser,
-                                reviewAssignedProjects: editingUser.allProjects
-                                  ? projects.map((p) => p.id)
-                                  : [...(editingUser.assignedProjects || [])]
-                              })
-                            }
-                            className="px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-white dark:bg-slate-800 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-700 hover:bg-teal-100/70 cursor-pointer"
-                          >
-                            نسخ مشاريع الموقع
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setEditingUser({
-                                ...editingUser,
-                                reviewAssignedProjects: allReviewSelectableProjects.map((p) => p.id)
-                              })
-                            }
-                            className="px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 cursor-pointer"
-                          >
-                            الكل
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setEditingUser({ ...editingUser, reviewAssignedProjects: [] })
-                            }
-                            className="px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-white dark:bg-slate-800 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800 hover:bg-rose-50 cursor-pointer"
-                          >
-                            مسح
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    <label className="flex items-center gap-2.5 p-2.5 rounded-lg bg-white/80 dark:bg-slate-900/70 border border-teal-200/80 dark:border-teal-800/70 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(editingUser.reviewAllProjects)}
-                        onChange={(e) =>
-                          setEditingUser({ ...editingUser, reviewAllProjects: e.target.checked })
-                        }
-                        className="w-4 h-4 rounded text-teal-600 focus:ring-teal-500"
-                      />
-                      <div>
-                        <span className="font-bold text-slate-900 dark:text-white text-xs block">
-                          كل مشاريع المراجعة والتقارير (المسجلة + الخاصة بالمراجعة)
-                        </span>
-                        <span className="text-[11px] text-slate-600 dark:text-slate-400">
-                          صلاحية مستقلة لا تؤثر على مشاريع التقرير اليومي أو التبويبات الأخرى
-                        </span>
-                      </div>
-                    </label>
-
-                    {!editingUser.reviewAllProjects && (
-                      <div className="space-y-1.5 max-h-48 overflow-y-auto p-1">
-                        {allReviewSelectableProjects.length === 0 ? (
-                          <p className="text-xs text-slate-500">لا توجد مشاريع متاحة حالياً.</p>
-                        ) : (
-                          allReviewSelectableProjects.map((p) => {
-                            const isChecked = (editingUser.reviewAssignedProjects || []).includes(p.id);
-                            return (
-                              <label
-                                key={p.id}
-                                className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-teal-400 cursor-pointer"
-                              >
-                                <div className="flex items-center gap-2.5 min-w-0">
-                                  <input
-                                    type="checkbox"
-                                    checked={isChecked}
-                                    onChange={() => toggleReviewProjectInEdit(p.id)}
-                                    className="w-4 h-4 rounded-md text-teal-600 focus:ring-teal-500 shrink-0"
-                                  />
-                                  <div className="min-w-0">
-                                    <span className="font-bold text-slate-800 dark:text-slate-200 block text-xs truncate">
-                                      {p.name}
-                                    </span>
-                                    <span className="text-[10.5px] text-slate-500 font-mono">
-                                      {p.code}
-                                    </span>
-                                  </div>
-                                </div>
-                                {p.isReviewOnly ? (
-                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-teal-100 dark:bg-teal-950 text-teal-800 dark:text-teal-300 border border-teal-200 dark:border-teal-800 shrink-0">
-                                    خاص بالمراجعة
-                                  </span>
-                                ) : (
-                                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 shrink-0">
-                                    مشروع بالتطبيق
-                                  </span>
-                                )}
-                              </label>
-                            );
-                          })
-                        )}
-                      </div>
-                    )}
-                  </div>
                 </div>
               )}
 
@@ -1589,7 +1387,7 @@ export const AdminUsersView: React.FC<Props> = ({
                 <button
                   type="submit"
                   disabled={isSubmittingEdit}
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl cursor-pointer shadow-xs flex items-center gap-2 disabled:opacity-50"
+                  className="px-5 py-2 bg-[#F5B301] hover:bg-[#E0A300] dark:hover:bg-[#FFBF1A] text-[#0B0D11] font-bold rounded-xl cursor-pointer shadow-xs flex items-center gap-2 disabled:opacity-50"
                 >
                   {isSubmittingEdit && <Loader2 className="w-4 h-4 animate-spin" />}
                   <span>حفظ التعديلات</span>
@@ -1641,7 +1439,7 @@ export const AdminUsersView: React.FC<Props> = ({
                     placeholder="مثال: م/ عبد الله الشمري"
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
-                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
+                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#F5B301]/60 focus:outline-none dark:text-white"
                   />
                 </div>
 
@@ -1655,7 +1453,7 @@ export const AdminUsersView: React.FC<Props> = ({
                     placeholder="مثال: مهندس موقع / مراقب وثائق"
                     value={jobTitle}
                     onChange={(e) => setJobTitle(e.target.value)}
-                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
+                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#F5B301]/60 focus:outline-none dark:text-white"
                   />
                 </div>
               </div>
@@ -1673,7 +1471,7 @@ export const AdminUsersView: React.FC<Props> = ({
                       placeholder="engineer@company.com"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      className="w-full h-11 pr-9 pl-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white font-mono text-left"
+                      className="w-full h-11 pr-9 pl-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#F5B301]/60 focus:outline-none dark:text-white font-mono text-left"
                     />
                     <Mail className="w-4 h-4 text-slate-400 absolute right-3 top-3.5 pointer-events-none" />
                   </div>
@@ -1692,7 +1490,7 @@ export const AdminUsersView: React.FC<Props> = ({
                       placeholder="6 أحرف على الأقل"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      className="w-full h-11 pr-9 pl-9 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white font-mono text-left"
+                      className="w-full h-11 pr-9 pl-9 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#F5B301]/60 focus:outline-none dark:text-white font-mono text-left"
                     />
                     <KeyRound className="w-4 h-4 text-slate-400 absolute right-3 top-3.5 pointer-events-none" />
                     <button
@@ -1728,7 +1526,7 @@ export const AdminUsersView: React.FC<Props> = ({
                         );
                       }
                     }}
-                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white font-bold"
+                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#F5B301]/60 focus:outline-none dark:text-white font-bold"
                   >
                     <option value="site">مهندس / مراقب موقع (مقيد بمشاريع)</option>
                     <option value="admin">مسؤول النظام / مدير DC (كامل الصلاحيات)</option>
@@ -1745,7 +1543,7 @@ export const AdminUsersView: React.FC<Props> = ({
                     placeholder="+966 50 000 0000"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
-                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white font-mono text-left"
+                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#F5B301]/60 focus:outline-none dark:text-white font-mono text-left"
                   />
                 </div>
               </div>
@@ -1784,16 +1582,16 @@ export const AdminUsersView: React.FC<Props> = ({
                     onClick={() => setAccessMode('view')}
                     className={`p-3 rounded-xl border text-right transition-all cursor-pointer ${
                       accessMode === 'view'
-                        ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-500 ring-2 ring-amber-500/20'
+                        ? 'bg-violet-50 dark:bg-violet-950/60 border-violet-500 ring-2 ring-violet-500/20'
                         : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 hover:border-slate-300'
                     }`}
                   >
                     <div className="flex items-center justify-between">
                       <span className="font-bold text-xs text-slate-900 dark:text-white flex items-center gap-1.5">
-                        <Eye className="w-3.5 h-3.5 text-amber-600" />
+                        <Eye className="w-3.5 h-3.5 text-violet-600" />
                         <span>قارئ فقط</span>
                       </span>
-                      <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900 text-amber-800 dark:text-amber-200">
+                      <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-900 text-violet-800 dark:text-violet-200">
                         VIEW
                       </span>
                     </div>
@@ -1844,7 +1642,7 @@ export const AdminUsersView: React.FC<Props> = ({
                         type="checkbox"
                         checked={canEditDailyReports}
                         onChange={(e) => setCanEditDailyReports(e.target.checked)}
-                        className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500"
+                        className="w-4 h-4 rounded text-blue-600 focus:ring-[#F5B301]/60"
                       />
                       <span className="font-bold text-blue-900 dark:text-blue-200 text-xs flex items-center gap-1.5">
                         <Pencil className="w-3.5 h-3.5" />
@@ -1854,14 +1652,14 @@ export const AdminUsersView: React.FC<Props> = ({
                   )}
 
                   {!restrictCreateTabs && (
-                    <label className="flex items-center gap-2.5 p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 cursor-pointer">
+                    <label className="flex items-center gap-2.5 p-3 rounded-xl bg-violet-50/70 dark:bg-violet-950/30 border border-violet-200 dark:border-violet-800 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={canAccessExecutedWorks}
                         onChange={(e) => setCanAccessExecutedWorks(e.target.checked)}
-                        className="w-4 h-4 rounded text-amber-600 focus:ring-amber-500"
+                        className="w-4 h-4 rounded text-violet-600 focus:ring-violet-500"
                       />
-                      <span className="font-bold text-amber-900 dark:text-amber-200 text-xs flex items-center gap-1.5">
+                      <span className="font-bold text-violet-900 dark:text-violet-200 text-xs flex items-center gap-1.5">
                         <Hammer className="w-3.5 h-3.5" />
                         <span>السماح بالوصول إلى تبويب «الأعمال المنفذة بالموقع»</span>
                       </span>
@@ -1893,7 +1691,7 @@ export const AdminUsersView: React.FC<Props> = ({
                                 type="checkbox"
                                 checked={isChecked}
                                 onChange={() => toggleProjectInAssign(p.id)}
-                                className="w-4 h-4 rounded-md text-blue-600 focus:ring-blue-500"
+                                className="w-4 h-4 rounded-md text-blue-600 focus:ring-[#F5B301]/60"
                               />
                               <span className="text-slate-800 dark:text-slate-200 font-semibold">
                                 {p.name} ({p.code})
@@ -1904,100 +1702,6 @@ export const AdminUsersView: React.FC<Props> = ({
                       )}
                     </div>
                   )}
-
-                  {/* Independent Review & Reports Projects Access (Create Modal) */}
-                  <div className="p-3.5 rounded-xl bg-teal-50/60 dark:bg-teal-950/25 border border-teal-200/90 dark:border-teal-800/80 space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-bold text-teal-900 dark:text-teal-200 text-xs flex items-center gap-1.5">
-                        <ClipboardCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                        <span>مشاريع تبويب «المراجعة والتقارير» (قائمة مستقلة)</span>
-                      </span>
-                      {!reviewAllProjects && (
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setReviewAssignedProjects(
-                                allProjects ? projects.map((p) => p.id) : [...assignedProjects]
-                              )
-                            }
-                            className="px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-white dark:bg-slate-800 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-700 hover:bg-teal-100/70 cursor-pointer"
-                          >
-                            نسخ مشاريع الموقع
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setReviewAssignedProjects(
-                                allReviewSelectableProjects.map((p) => p.id)
-                              )
-                            }
-                            className="px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 cursor-pointer"
-                          >
-                            الكل
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setReviewAssignedProjects([])}
-                            className="px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-white dark:bg-slate-800 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800 hover:bg-rose-50 cursor-pointer"
-                          >
-                            مسح
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    <label className="flex items-center gap-2.5 p-2.5 rounded-lg bg-white/80 dark:bg-slate-900/70 border border-teal-200/80 dark:border-teal-800/70 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={reviewAllProjects}
-                        onChange={(e) => setReviewAllProjects(e.target.checked)}
-                        className="w-4 h-4 rounded text-teal-600 focus:ring-teal-500"
-                      />
-                      <span className="font-bold text-slate-900 dark:text-white text-xs">
-                        كل مشاريع المراجعة والتقارير (المسجلة + الخاصة بالمراجعة)
-                      </span>
-                    </label>
-
-                    {!reviewAllProjects && (
-                      <div className="space-y-1.5 max-h-40 overflow-y-auto p-1">
-                        {allReviewSelectableProjects.length === 0 ? (
-                          <p className="text-xs text-slate-500">لا توجد مشاريع متاحة حالياً.</p>
-                        ) : (
-                          allReviewSelectableProjects.map((p) => {
-                            const isChecked = reviewAssignedProjects.includes(p.id);
-                            return (
-                              <label
-                                key={p.id}
-                                className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-teal-400 cursor-pointer"
-                              >
-                                <div className="flex items-center gap-2 min-w-0">
-                                  <input
-                                    type="checkbox"
-                                    checked={isChecked}
-                                    onChange={() => toggleReviewProjectInCreate(p.id)}
-                                    className="w-4 h-4 rounded-md text-teal-600 focus:ring-teal-500 shrink-0"
-                                  />
-                                  <span className="text-slate-800 dark:text-slate-200 font-semibold text-xs truncate">
-                                    {p.name} ({p.code})
-                                  </span>
-                                </div>
-                                {p.isReviewOnly ? (
-                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-teal-100 dark:bg-teal-950 text-teal-800 dark:text-teal-300 shrink-0">
-                                    خاص بالمراجعة
-                                  </span>
-                                ) : (
-                                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 shrink-0">
-                                    مشروع بالتطبيق
-                                  </span>
-                                )}
-                              </label>
-                            );
-                          })
-                        )}
-                      </div>
-                    )}
-                  </div>
                 </div>
               )}
 
@@ -2012,7 +1716,7 @@ export const AdminUsersView: React.FC<Props> = ({
                 <button
                   type="submit"
                   disabled={isSubmittingCreate}
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl cursor-pointer shadow-xs flex items-center gap-2 disabled:opacity-50"
+                  className="px-5 py-2 bg-[#F5B301] hover:bg-[#E0A300] dark:hover:bg-[#FFBF1A] text-[#0B0D11] font-bold rounded-xl cursor-pointer shadow-xs flex items-center gap-2 disabled:opacity-50"
                 >
                   {isSubmittingCreate && <Loader2 className="w-4 h-4 animate-spin" />}
                   <span>إنشاء المستخدم</span>

@@ -485,10 +485,10 @@ export const AdminProjectsView: React.FC<Props> = ({
   }, [projectProgressMap]);
 
   const getProgressBarColor = (pct: number): string => {
-    if (pct >= 80) return '#059669';
-    if (pct >= 40) return 'var(--brand-primary, #2563eb)';
-    if (pct > 0) return '#d97706';
-    return '#94a3b8';
+    if (pct >= 80) return 'var(--chart-completed)';
+    if (pct >= 40) return 'var(--chart-mid)';
+    if (pct > 0) return 'var(--chart-pending)';
+    return 'var(--chart-other)';
   };
 
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
@@ -676,7 +676,7 @@ export const AdminProjectsView: React.FC<Props> = ({
             <button
               type="button"
               onClick={handleOpenCreateModal}
-              className="flex-1 sm:flex-none min-h-[42px] px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+              className="flex-1 sm:flex-none min-h-[42px] px-4 py-2 bg-[#F5B301] hover:bg-[#E0A300] dark:hover:bg-[#FFBF1A] text-[#0B0D11] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
             >
               <Plus className="w-4 h-4" />
               <span>إضافة مشروع جديد</span>
@@ -779,7 +779,7 @@ export const AdminProjectsView: React.FC<Props> = ({
                   onClick={() => setChartViewMode('percent')}
                   className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                     chartViewMode === 'percent'
-                      ? 'bg-blue-600 text-white shadow-xs'
+                      ? 'bg-[#F5B301] text-[#0B0D11] shadow-xs'
                       : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
@@ -790,7 +790,7 @@ export const AdminProjectsView: React.FC<Props> = ({
                   onClick={() => setChartViewMode('counts')}
                   className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                     chartViewMode === 'counts'
-                      ? 'bg-blue-600 text-white shadow-xs'
+                      ? 'bg-[#F5B301] text-[#0B0D11] shadow-xs'
                       : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
@@ -817,7 +817,7 @@ export const AdminProjectsView: React.FC<Props> = ({
                       <CartesianGrid
                         strokeDasharray="3 3"
                         vertical={false}
-                        stroke="rgba(148, 163, 184, 0.25)"
+                        stroke="var(--chart-grid)"
                       />
                       <XAxis
                         dataKey="shortName"
@@ -829,11 +829,11 @@ export const AdminProjectsView: React.FC<Props> = ({
                                 : progressChartData.length >= 5
                             }
                             isCompact={isCompactChart}
-                            fill="#64748b"
+                            fill="var(--chart-tick)"
                             fontWeight={700}
                           />
                         }
-                        axisLine={{ stroke: 'rgba(148, 163, 184, 0.35)' }}
+                        axisLine={{ stroke: 'var(--chart-grid)' }}
                         tickLine={false}
                         interval={0}
                         height={
@@ -849,13 +849,13 @@ export const AdminProjectsView: React.FC<Props> = ({
                       <YAxis
                         domain={[0, 100]}
                         tickFormatter={(val) => `${val}%`}
-                        tick={{ fontSize: 11, fill: '#64748b' }}
+                        tick={{ fontSize: 11, fill: 'var(--chart-tick)' }}
                         axisLine={false}
                         tickLine={false}
                         width={42}
                       />
                       <Tooltip
-                        cursor={{ fill: 'rgba(148, 163, 184, 0.12)' }}
+                        cursor={{ fill: 'var(--chart-cursor)' }}
                         content={({ active, payload }) => {
                           if (!active || !payload || payload.length === 0) return null;
                           const item = payload[0].payload as (typeof progressChartData)[number];
@@ -905,14 +905,14 @@ export const AdminProjectsView: React.FC<Props> = ({
                                     <span className="text-slate-500 dark:text-slate-400">
                                       المتبقي عن المخطط:
                                     </span>
-                                    <strong className="font-mono text-amber-700 dark:text-amber-400">
+                                    <strong className="font-mono text-violet-700 dark:text-violet-400">
                                       {item.remainingCount} بند
                                     </strong>
                                   </div>
                                 )}
                               </div>
                               {!item.hasExplicitPlan && (
-                                <div className="text-[10px] text-amber-700 dark:text-amber-400 pt-1">
+                                <div className="text-[10px] text-violet-700 dark:text-violet-400 pt-1">
                                   يُحسب من متوسط نسب البنود المسجلة — اضغط على العمود لتحديد العدد المخطط
                                 </div>
                               )}
@@ -950,7 +950,7 @@ export const AdminProjectsView: React.FC<Props> = ({
                           style={{
                             fontSize: 11,
                             fontWeight: 800,
-                            fill: '#475569'
+                            fill: 'var(--chart-tick)'
                           }}
                         />
                       </Bar>
@@ -964,7 +964,7 @@ export const AdminProjectsView: React.FC<Props> = ({
                       <CartesianGrid
                         strokeDasharray="3 3"
                         vertical={false}
-                        stroke="rgba(148, 163, 184, 0.25)"
+                        stroke="var(--chart-grid)"
                       />
                       <XAxis
                         dataKey="shortName"
@@ -976,11 +976,11 @@ export const AdminProjectsView: React.FC<Props> = ({
                                 : progressChartData.length >= 5
                             }
                             isCompact={isCompactChart}
-                            fill="#64748b"
+                            fill="var(--chart-tick)"
                             fontWeight={700}
                           />
                         }
-                        axisLine={{ stroke: 'rgba(148, 163, 184, 0.35)' }}
+                        axisLine={{ stroke: 'var(--chart-grid)' }}
                         tickLine={false}
                         interval={0}
                         height={
@@ -995,13 +995,13 @@ export const AdminProjectsView: React.FC<Props> = ({
                       />
                       <YAxis
                         allowDecimals={false}
-                        tick={{ fontSize: 11, fill: '#64748b' }}
+                        tick={{ fontSize: 11, fill: 'var(--chart-tick)' }}
                         axisLine={false}
                         tickLine={false}
                         width={36}
                       />
                       <Tooltip
-                        cursor={{ fill: 'rgba(148, 163, 184, 0.12)' }}
+                        cursor={{ fill: 'var(--chart-cursor)' }}
                         content={({ active, payload }) => {
                           if (!active || !payload || payload.length === 0) return null;
                           const item = payload[0].payload as (typeof progressChartData)[number];
@@ -1049,7 +1049,7 @@ export const AdminProjectsView: React.FC<Props> = ({
                       <Bar
                         dataKey="plannedCount"
                         name="الأعمال المخطط لها"
-                        fill="#cbd5e1"
+                        fill="var(--chart-planned)"
                         radius={[6, 6, 0, 0]}
                         maxBarSize={32}
                         className="cursor-pointer"
@@ -1066,7 +1066,7 @@ export const AdminProjectsView: React.FC<Props> = ({
                       <Bar
                         dataKey="executedCount"
                         name="الأعمال المنجزة (Executed Works)"
-                        fill="var(--brand-primary, #2563eb)"
+                        fill="var(--chart-mid)"
                         radius={[6, 6, 0, 0]}
                         maxBarSize={32}
                         className="cursor-pointer"
@@ -1099,7 +1099,7 @@ export const AdminProjectsView: React.FC<Props> = ({
                     <span>جاري التنفيذ (40% - 79%)</span>
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-sm bg-amber-600 inline-block" />
+                    <span className="w-2.5 h-2.5 rounded-sm bg-violet-600 inline-block" />
                     <span>مرحلة مبكرة (أقل من 40%)</span>
                   </span>
                 </div>
@@ -1138,7 +1138,7 @@ export const AdminProjectsView: React.FC<Props> = ({
             placeholder="بحث باسم المشروع، الكود، الموقع، المالك، أو نطاق العمل..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full h-11 pr-10 pl-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-medium dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+            className="w-full h-11 pr-10 pl-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-medium dark:text-white outline-none focus:ring-2 focus:ring-[#F5B301]/60"
           />
         </div>
 
@@ -1146,7 +1146,7 @@ export const AdminProjectsView: React.FC<Props> = ({
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as 'all' | 'active' | 'completed')}
-            className="w-full h-11 px-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+            className="w-full h-11 px-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold dark:text-white outline-none focus:ring-2 focus:ring-[#F5B301]/60"
           >
             <option value="all">جميع الحالات ({projects.length})</option>
             <option value="active">مشاريع نشطة ({activeCount})</option>
@@ -1158,7 +1158,7 @@ export const AdminProjectsView: React.FC<Props> = ({
           <select
             value={disciplineFilter}
             onChange={(e) => setDisciplineFilter(e.target.value)}
-            className="w-full h-11 px-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+            className="w-full h-11 px-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold dark:text-white outline-none focus:ring-2 focus:ring-[#F5B301]/60"
           >
             <option value="all">جميع تخصصات نطاق العمل</option>
             {ALL_DISCIPLINES.map((disc) => (
@@ -1181,7 +1181,7 @@ export const AdminProjectsView: React.FC<Props> = ({
           <button
             type="button"
             onClick={handleOpenCreateModal}
-            className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold cursor-pointer transition-colors"
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#F5B301] hover:bg-[#E0A300] dark:hover:bg-[#FFBF1A] text-[#0B0D11] rounded-xl text-xs font-bold cursor-pointer transition-colors"
           >
             <Plus className="w-4 h-4" />
             <span>إضافة مشروع جديد</span>
@@ -1283,7 +1283,7 @@ export const AdminProjectsView: React.FC<Props> = ({
                           title={isActive ? 'تحديد كمكتمل / أرشفة' : 'إعادة تفعيل المشروع'}
                           className={`p-2 rounded-lg cursor-pointer transition-colors ${
                             isActive
-                              ? 'text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/50 bg-slate-50 dark:bg-slate-800'
+                              ? 'text-violet-600 hover:bg-violet-50 dark:hover:bg-violet-950/50 bg-slate-50 dark:bg-slate-800'
                               : 'text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 bg-slate-50 dark:bg-slate-800'
                           }`}
                         >
@@ -1481,7 +1481,7 @@ export const AdminProjectsView: React.FC<Props> = ({
 
                     <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/50">
                       <div className="text-[10px] text-slate-500 font-semibold flex items-center justify-center gap-0.5">
-                        <AlertTriangle className="w-3 h-3 text-amber-600" />
+                        <AlertTriangle className="w-3 h-3 text-violet-600" />
                         <span>عوائق</span>
                       </div>
                       <div className="text-xs font-extrabold text-slate-900 dark:text-white font-mono tabular-nums mt-0.5">
@@ -1590,7 +1590,7 @@ export const AdminProjectsView: React.FC<Props> = ({
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="مثال: مشروع مستشفى رافيل التخصصي - المرحلة 4"
-                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-[#F5B301]/60"
                   />
                 </div>
 
@@ -1606,7 +1606,7 @@ export const AdminProjectsView: React.FC<Props> = ({
                     value={code}
                     onChange={(e) => setCode(e.target.value)}
                     placeholder="MA-050-PROJECT"
-                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono uppercase dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono uppercase dark:text-white outline-none focus:ring-2 focus:ring-[#F5B301]/60"
                   />
                 </div>
 
@@ -1615,7 +1615,7 @@ export const AdminProjectsView: React.FC<Props> = ({
                   <select
                     value={status}
                     onChange={(e) => setStatus(e.target.value as 'active' | 'completed')}
-                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-bold dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-bold dark:text-white outline-none focus:ring-2 focus:ring-[#F5B301]/60"
                   >
                     <option value="active">نشط (يستقبل تقارير)</option>
                     <option value="completed">مكتمل / مؤرشف</option>
@@ -1632,7 +1632,7 @@ export const AdminProjectsView: React.FC<Props> = ({
                     value={location}
                     onChange={(e) => setLocation(e.target.value)}
                     placeholder="مثال: القاهرة الجديدة / التجمع الخامس"
-                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-[#F5B301]/60"
                   />
                 </div>
 
@@ -1646,7 +1646,7 @@ export const AdminProjectsView: React.FC<Props> = ({
                     value={clientName}
                     onChange={(e) => setClientName(e.target.value)}
                     placeholder="مثال: دار الهندسة / المالك"
-                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-[#F5B301]/60"
                   />
                 </div>
 
@@ -1662,7 +1662,7 @@ export const AdminProjectsView: React.FC<Props> = ({
                       value={plannedWorksCountInput}
                       onChange={(e) => setPlannedWorksCountInput(e.target.value)}
                       placeholder="مثال: 50"
-                      className="w-36 h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono font-bold text-center dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+                      className="w-36 h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono font-bold text-center dark:text-white outline-none focus:ring-2 focus:ring-[#F5B301]/60"
                     />
                     <span className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
                       يُستخدم لحساب نسبة إنجاز المشروع بدقة في الرسم البياني بمقارنة عدد الأعمال المنفذة (Executed Works) بالمخطط له.
@@ -1701,7 +1701,7 @@ export const AdminProjectsView: React.FC<Props> = ({
                         onClick={() => toggleCreateDiscipline(disc)}
                         className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                           selected
-                            ? 'bg-blue-600 text-white border-blue-600'
+                            ? 'bg-[#F5B301] text-[#0B0D11] border-[#F5B301]'
                             : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:border-blue-400'
                         }`}
                       >
@@ -1722,7 +1722,7 @@ export const AdminProjectsView: React.FC<Props> = ({
                     value={workScope}
                     onChange={(e) => setWorkScope(e.target.value)}
                     placeholder="اكتب نطاق العمل بالتفصيل: مثال (توريد وتنفيذ أعمال الهيكل الخرساني والمباني والتشطيبات المعمارية وأنظمة التكييف والكهرباء حتى التسليم الابتدائي)..."
-                    className="w-full p-3 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full p-3 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-[#F5B301]/60"
                   />
                 </div>
               </div>
@@ -1737,7 +1737,7 @@ export const AdminProjectsView: React.FC<Props> = ({
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="ملاحظات إدارية أو تفاصيل إضافية حول المشروع..."
-                  className="w-full p-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full p-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-[#F5B301]/60"
                 />
               </div>
 
@@ -1783,7 +1783,7 @@ export const AdminProjectsView: React.FC<Props> = ({
                 <button
                   type="submit"
                   disabled={isSubmittingCreate}
-                  className="flex-1 py-3 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-xl font-bold cursor-pointer flex items-center justify-center gap-2 transition-colors"
+                  className="flex-1 py-3 bg-[#F5B301] hover:bg-[#E0A300] dark:hover:bg-[#FFBF1A] disabled:opacity-60 text-[#0B0D11] rounded-xl font-bold cursor-pointer flex items-center justify-center gap-2 transition-colors"
                 >
                   {isSubmittingCreate && <Loader2 className="w-4 h-4 animate-spin" />}
                   <span>حفظ وإضافة المشروع</span>
@@ -1846,7 +1846,7 @@ export const AdminProjectsView: React.FC<Props> = ({
                     onChange={(e) =>
                       setEditingProject({ ...editingProject, name: e.target.value })
                     }
-                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-[#F5B301]/60"
                   />
                 </div>
 
@@ -1863,7 +1863,7 @@ export const AdminProjectsView: React.FC<Props> = ({
                     onChange={(e) =>
                       setEditingProject({ ...editingProject, code: e.target.value })
                     }
-                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono uppercase dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono uppercase dark:text-white outline-none focus:ring-2 focus:ring-[#F5B301]/60"
                   />
                 </div>
 
@@ -1877,7 +1877,7 @@ export const AdminProjectsView: React.FC<Props> = ({
                         status: e.target.value as 'active' | 'completed'
                       })
                     }
-                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-bold dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-bold dark:text-white outline-none focus:ring-2 focus:ring-[#F5B301]/60"
                   >
                     <option value="active">نشط</option>
                     <option value="completed">مكتمل</option>
@@ -1896,7 +1896,7 @@ export const AdminProjectsView: React.FC<Props> = ({
                       setEditingProject({ ...editingProject, location: e.target.value })
                     }
                     placeholder="مثال: القاهرة الجديدة"
-                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-[#F5B301]/60"
                   />
                 </div>
 
@@ -1912,7 +1912,7 @@ export const AdminProjectsView: React.FC<Props> = ({
                       setEditingProject({ ...editingProject, clientName: e.target.value })
                     }
                     placeholder="مثال: المالك أو المكتب الاستشاري"
-                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-[#F5B301]/60"
                   />
                 </div>
 
@@ -1937,7 +1937,7 @@ export const AdminProjectsView: React.FC<Props> = ({
                         })
                       }
                       placeholder="مثال: 50"
-                      className="w-36 h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono font-bold text-center dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+                      className="w-36 h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono font-bold text-center dark:text-white outline-none focus:ring-2 focus:ring-[#F5B301]/60"
                     />
                     <span className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
                       يُحدّث نسبة إنجاز المشروع مباشرة في الرسم البياني بمقارنة الأعمال المنفذة بالمخطط له.
@@ -1982,7 +1982,7 @@ export const AdminProjectsView: React.FC<Props> = ({
                         onClick={() => toggleEditDiscipline(disc)}
                         className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                           selected
-                            ? 'bg-blue-600 text-white border-blue-600'
+                            ? 'bg-[#F5B301] text-[#0B0D11] border-[#F5B301]'
                             : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:border-blue-400'
                         }`}
                       >
@@ -2005,7 +2005,7 @@ export const AdminProjectsView: React.FC<Props> = ({
                       setEditingProject({ ...editingProject, workScope: e.target.value })
                     }
                     placeholder="تفاصيل نطاق الأعمال المعتمدة لهذا المشروع..."
-                    className="w-full p-3 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full p-3 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-[#F5B301]/60"
                   />
                 </div>
               </div>
@@ -2021,7 +2021,7 @@ export const AdminProjectsView: React.FC<Props> = ({
                   onChange={(e) =>
                     setEditingProject({ ...editingProject, description: e.target.value })
                   }
-                  className="w-full p-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full p-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl dark:text-white outline-none focus:ring-2 focus:ring-[#F5B301]/60"
                 />
               </div>
 
@@ -2067,7 +2067,7 @@ export const AdminProjectsView: React.FC<Props> = ({
                 <button
                   type="submit"
                   disabled={isSubmittingEdit}
-                  className="flex-1 py-3 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-xl font-bold cursor-pointer flex items-center justify-center gap-2 transition-colors"
+                  className="flex-1 py-3 bg-[#F5B301] hover:bg-[#E0A300] dark:hover:bg-[#FFBF1A] disabled:opacity-60 text-[#0B0D11] rounded-xl font-bold cursor-pointer flex items-center justify-center gap-2 transition-colors"
                 >
                   {isSubmittingEdit && <Loader2 className="w-4 h-4 animate-spin" />}
                   <span>حفظ التعديلات</span>

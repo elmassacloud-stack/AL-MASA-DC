@@ -56,25 +56,51 @@ export function isNotificationTargetingUser(notif: AppNotification, user: UserPr
   return Boolean(userEmail && normalizeEmail(notif.targetUserId) === userEmail);
 }
 
+const EMPTY_NOTIFICATIONS: AppNotification[] = [];
+let cachedNotifKey = '';
+let cachedNotifResult: AppNotification[] = EMPTY_NOTIFICATIONS;
+
 export function getNotifications(
   ctx: NotificationsDomainContext,
   user?: UserProfile | null
 ): AppNotification[] {
   try {
-    const data = safeStorage.getItem(STORAGE_KEYS.NOTIFICATIONS);
-    const list: AppNotification[] = data ? JSON.parse(data) : [];
-
     const activeUser = user ?? ctx.getCurrentUser();
+    const today = getTodayDateStr();
+    const currentHour = new Date().getHours();
+    const cutoffHour = ctx.getCutoffHour();
+    const prefsKey = activeUser?.notificationPreferences
+      ? JSON.stringify(activeUser.notificationPreferences)
+      : '';
+    const cacheKey = [
+      safeStorage.getVersion(STORAGE_KEYS.NOTIFICATIONS),
+      safeStorage.getVersion(STORAGE_KEYS.PROJECTS),
+      safeStorage.getVersion(STORAGE_KEYS.REPORTS),
+      activeUser?.id || '',
+      activeUser?.role || '',
+      prefsKey,
+      cutoffHour,
+      currentHour,
+      today
+    ].join('|');
+
+    if (cachedNotifKey === cacheKey) {
+      return cachedNotifResult;
+    }
+
+    const rawStored = safeStorage.getJson<AppNotification[]>(
+      STORAGE_KEYS.NOTIFICATIONS,
+      EMPTY_NOTIFICATIONS
+    );
+    const list: AppNotification[] = Array.isArray(rawStored) ? [...rawStored] : [];
+
     const isAdmin = activeUser?.role === 'admin' || isSuperAdminEmail(activeUser?.email);
     const userPrefs = activeUser?.notificationPreferences;
     const allowDailyReports = normalizeNotificationPreferences(userPrefs).dailyReports;
 
     if (activeUser && isAdmin && allowDailyReports) {
       const projects = ctx.getProjects().filter((p) => p.status === 'active');
-      const today = getTodayDateStr();
       const reports = ctx.getReports();
-      const currentHour = new Date().getHours();
-      const cutoffHour = ctx.getCutoffHour();
 
       if (currentHour >= cutoffHour) {
         projects.forEach((proj) => {
@@ -98,15 +124,18 @@ export function getNotifications(
     }
 
     if (!activeUser || isAdmin) {
-      return list.filter(
+      const filtered = list.filter(
         (n) =>
           (!activeUser || !n.targetUserId || isNotificationTargetingUser(n, activeUser)) &&
           (!n.targetRole || n.targetRole === 'admin' || n.targetRole === 'all') &&
           isNotificationAllowedForUser(n, userPrefs)
       );
+      cachedNotifKey = cacheKey;
+      cachedNotifResult = filtered;
+      return filtered;
     }
 
-    return list.filter((n) => {
+    const filteredSite = list.filter((n) => {
       if (
         n.targetRole === 'admin' ||
         n.type === 'missing_report' ||
@@ -129,8 +158,11 @@ export function getNotifications(
       }
       return isNotificationAllowedForUser(n, userPrefs);
     });
+    cachedNotifKey = cacheKey;
+    cachedNotifResult = filteredSite;
+    return filteredSite;
   } catch {
-    return [];
+    return EMPTY_NOTIFICATIONS;
   }
 }
 

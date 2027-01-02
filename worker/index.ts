@@ -89,7 +89,6 @@ const ALLOWED_CATEGORIES = new Set([
   'reports',
   'executed-works',
   'expenses',
-  'project-reviews',
   'excel-logs'
 ]);
 
@@ -144,7 +143,7 @@ const ALLOWED_MIME_TYPES = new Set([
 
 const SAFE_ID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
 const STRICT_DC_KEY_REGEX =
-  /^dc\/(deliverables|tasks|reports|executed-works|expenses|project-reviews|excel-logs)\/[a-zA-Z0-9_-]{1,128}\/[a-zA-Z0-9_-]{1,128}\/[a-zA-Z0-9._-]{1,180}$/;
+  /^dc\/(deliverables|tasks|reports|executed-works|expenses|excel-logs)\/[a-zA-Z0-9_-]{1,128}\/[a-zA-Z0-9_-]{1,128}\/[a-zA-Z0-9._-]{1,180}$/;
 
 // Plain JSON JWKS cache (no in-flight Promises stored across Cloudflare Worker requests)
 let cachedJwks: { data: JSONWebKeySet; expiresAt: number } | null = null;
@@ -259,8 +258,6 @@ interface AuthorizedUserProfile {
   accessMode: string;
   allProjects: boolean;
   assignedProjects: string[];
-  reviewAllProjects: boolean;
-  reviewAssignedProjects: string[];
   canAccessExecutedWorks: boolean;
   allowedTabs: string[] | null;
 }
@@ -408,8 +405,6 @@ function parseUserProfile(fields: FirestoreFields): AuthorizedUserProfile {
     accessMode: readFsString(fields, 'accessMode'),
     allProjects: readFsBool(fields, 'allProjects') === true,
     assignedProjects: readFsStringArray(fields, 'assignedProjects'),
-    reviewAllProjects: readFsBool(fields, 'reviewAllProjects') === true,
-    reviewAssignedProjects: readFsStringArray(fields, 'reviewAssignedProjects'),
     canAccessExecutedWorks: readFsBool(fields, 'canAccessExecutedWorks') !== false,
     allowedTabs: hasExplicitAllowedTabs ? readFsStringArray(fields, 'allowedTabs') : null
   };
@@ -418,11 +413,6 @@ function parseUserProfile(fields: FirestoreFields): AuthorizedUserProfile {
 function userHasProjectAccess(user: AuthorizedUserProfile, projectId: string): boolean {
   if (!projectId) return false;
   return user.allProjects || user.assignedProjects.includes(projectId);
-}
-
-function userHasReviewProjectAccess(user: AuthorizedUserProfile, projectId: string): boolean {
-  if (!projectId) return false;
-  return user.reviewAllProjects || user.reviewAssignedProjects.includes(projectId);
 }
 
 function userHasExcelLogsTabAccess(user: AuthorizedUserProfile): boolean {
@@ -608,16 +598,6 @@ async function authorizeR2ObjectDelete(
             readFsString(docFields, 'authorId') === auth.uid &&
             readFsString(docFields, 'reviewStatus') === 'pending';
         }
-      }
-      break;
-    }
-
-    case 'project-reviews': {
-      // Key layout: dc/project-reviews/{reviewId}/{attachmentId}/{fileName}
-      const docFields = await fetchFirestoreDocument(env, 'projectReviews', scopeId, auth.idToken);
-      if (docFields) {
-        const projectId = readFsString(docFields, 'projectId');
-        allowed = userHasReviewProjectAccess(user, projectId);
       }
       break;
     }

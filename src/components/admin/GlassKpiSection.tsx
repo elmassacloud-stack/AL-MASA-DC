@@ -44,9 +44,11 @@ export const GlassKpiSection: React.FC<GlassKpiSectionProps> = ({
         unit={`/ ${reportsExpectedCount}`}
         isFraction
         largeNumber
+        darkValueColor="mint"
+        darkColorUnit
         note={`${complianceRate}% تم الاستلام`}
         icon={<FileCheck2 className="w-[18px] h-[18px]" />}
-        tint="blue"
+        tint="amber"
         isSelected={selectedCardId === 'reports'}
         onClick={() => {
           setSelectedCardId('reports');
@@ -61,6 +63,7 @@ export const GlassKpiSection: React.FC<GlassKpiSectionProps> = ({
         unit="بلاغ عاجل"
         largeNumber
         tintedNumber
+        darkValueColor="crimson"
         note={urgentIssuesCount > 0 ? 'تتطلب تدخلاً فورياً' : 'الوضع مستقر'}
         icon={<AlertTriangle className="w-[18px] h-[18px]" />}
         tint="red"
@@ -77,6 +80,7 @@ export const GlassKpiSection: React.FC<GlassKpiSectionProps> = ({
         value={openIssuesCount}
         unit="قيد المتابعة"
         largeNumber
+        darkValueColor="lavender"
         note={`${totalIssuesCount} مسجلة إجمالاً`}
         icon={<ShieldAlert className="w-[18px] h-[18px]" />}
         tint="amber"
@@ -94,6 +98,7 @@ export const GlassKpiSection: React.FC<GlassKpiSectionProps> = ({
         value={overdueTasksCount}
         unit="تجاوزت الموعد"
         largeNumber
+        darkValueColor="orange"
         note={overdueTasksCount > 0 ? 'مطلوب حث الموقع' : 'جميع المهام بالموعد'}
         icon={<Clock className="w-[18px] h-[18px]" />}
         tint="pink"
@@ -110,6 +115,7 @@ export const GlassKpiSection: React.FC<GlassKpiSectionProps> = ({
         value={avgResolutionDays}
         unit="يوم"
         largeNumber
+        darkValueColor="cyan"
         note="متوسط وقت معالجة العائق"
         icon={<TrendingUp className="w-[18px] h-[18px]" />}
         tint="teal"

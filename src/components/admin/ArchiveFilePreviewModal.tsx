@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import * as XLSX from 'xlsx';
 import {
   AlertCircle,
   Download,
@@ -131,7 +130,7 @@ export const ArchiveFilePreviewModal: React.FC<ArchiveFilePreviewModalProps> = (
         if (cancelled) return;
 
         if (nextKind === 'excel') {
-          const buffer = await blob.arrayBuffer();
+          const [buffer, XLSX] = await Promise.all([blob.arrayBuffer(), import('xlsx')]);
           if (cancelled) return;
           const workbook = XLSX.read(buffer, { type: 'array' });
           const sheets: ExcelPreviewSheet[] = workbook.SheetNames.slice(0, 12).map((sheetName) => {
@@ -238,7 +237,7 @@ export const ArchiveFilePreviewModal: React.FC<ArchiveFilePreviewModalProps> = (
                     </span>
                   )}
                   {parsedMeta.discipline && (
-                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold font-mono bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold font-mono bg-violet-50 dark:bg-violet-950 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-800">
                       {parsedMeta.discipline}
                     </span>
                   )}
@@ -274,7 +273,7 @@ export const ArchiveFilePreviewModal: React.FC<ArchiveFilePreviewModalProps> = (
               type="button"
               disabled={downloading}
               onClick={() => void handleDownload()}
-              className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              className="px-3 py-1.5 rounded-xl bg-[#F5B301] hover:bg-[#E0A300] dark:hover:bg-[#FFBF1A] text-[#0B0D11] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
             >
               {downloading ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -310,7 +309,7 @@ export const ArchiveFilePreviewModal: React.FC<ArchiveFilePreviewModalProps> = (
               <button
                 type="button"
                 onClick={() => void handleDownload()}
-                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-[#F5B301] hover:bg-[#E0A300] dark:hover:bg-[#FFBF1A] text-[#0B0D11] text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
               >
                 <Download className="w-4 h-4" />
                 <span>تحميل الملف بدلاً من المعاينة</span>
@@ -400,7 +399,7 @@ export const ArchiveFilePreviewModal: React.FC<ArchiveFilePreviewModalProps> = (
               <button
                 type="button"
                 onClick={() => void handleDownload()}
-                className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
+                className="px-4 py-2.5 rounded-xl bg-[#F5B301] hover:bg-[#E0A300] dark:hover:bg-[#FFBF1A] text-[#0B0D11] text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
               >
                 <Download className="w-4 h-4" />
                 <span>تحميل الملف الآن</span>

@@ -45,7 +45,7 @@ import { EditDailyReportModal } from '../site/EditDailyReportModal';
 import { LoadOlderButton } from '../common/LoadOlderButton';
 import { matchesSmartSearch, prepareSmartSearchQuery } from '../../utils/smartSearch';
 import { GlassKpiStage, GlassKpiCard } from '../common/GlassKpiCards';
-import { canUserEdit, canUserEditReport } from '../../utils/accessControl';
+import { canExportPdf, canUserEdit, canUserEditReport } from '../../utils/accessControl';
 import { normalizeSubmittalNumberKey } from '../../utils/submittalTracking';
 import { DEFAULT_STALLED_DAYS_THRESHOLD } from '../../config';
 import {
@@ -56,6 +56,7 @@ import {
   ProjectExcelLogIndex
 } from '../../utils/reportIntegrity';
 import { MobileFilterDrawer } from '../common/MobileFilterDrawer';
+import { SeenStatusBadge, isAdminAuthoredReport } from '../common/SeenStatusBadge';
 
 interface Props {
   reports: DailyReport[];
@@ -342,6 +343,7 @@ export const AdminReportsView: React.FC<Props> = ({
 
   const isAdmin = currentUser.role === 'admin';
   const canEdit = canUserEdit(currentUser);
+  const allowPdfExport = canExportPdf(currentUser);
   const canAdminManage = isAdmin && canEdit;
   const canEditReport = (report: DailyReport): boolean => canUserEditReport(currentUser, report);
 
@@ -455,20 +457,22 @@ export const AdminReportsView: React.FC<Props> = ({
     return counts;
   }, [reports, reportActivitiesMap]);
 
-  // Deduplicated engineers list with report counts
+  // Deduplicated engineers list with report counts (scoped to authorized reports for non-admin users)
   const engineerOptions = useMemo(() => {
     const map = new Map<
       string,
       { id: string; name: string; email: string; reportCount: number }
     >();
 
-    for (const u of users) {
-      map.set(u.id, {
-        id: u.id,
-        name: u.displayName,
-        email: u.email,
-        reportCount: 0
-      });
+    if (isAdmin) {
+      for (const u of users) {
+        map.set(u.id, {
+          id: u.id,
+          name: u.displayName,
+          email: u.email,
+          reportCount: 0
+        });
+      }
     }
 
     for (const rep of reports) {
@@ -490,7 +494,7 @@ export const AdminReportsView: React.FC<Props> = ({
       if (b.reportCount !== a.reportCount) return b.reportCount - a.reportCount;
       return a.name.localeCompare(b.name, 'ar');
     });
-  }, [users, reports]);
+  }, [isAdmin, users, reports]);
 
   const filteredEngineerOptions = useMemo(() => {
     const pq = prepareSmartSearchQuery(engineerSearch);
@@ -1035,6 +1039,36 @@ export const AdminReportsView: React.FC<Props> = ({
     return scopeShort;
   }, [filterActivityType, filterActivityScope]);
 
+  const unseenReportIdsKey = useMemo(() => {
+    if (currentUser.role !== 'admin') return '';
+    return filteredReports
+      .filter((r) => !isAdminAuthoredReport(r, users) && !r.seenBy?.[currentUser.id])
+      .map((r) => r.id)
+      .join(',');
+  }, [filteredReports, users, currentUser.id, currentUser.role]);
+
+  useEffect(() => {
+    if (currentUser.role !== 'admin' || !unseenReportIdsKey) return;
+    const ids = unseenReportIdsKey.split(',').filter(Boolean);
+    if (ids.length === 0) return;
+    void dataService.markReportsAsSeen(ids, currentUser);
+  }, [unseenReportIdsKey, currentUser]);
+
+  const unseenAdminReportsForSiteKey = useMemo(() => {
+    if (currentUser.role !== 'site') return '';
+    return filteredReports
+      .filter((r) => isAdminAuthoredReport(r, users) && !r.seenBy?.[currentUser.id])
+      .map((r) => r.id)
+      .join(',');
+  }, [filteredReports, users, currentUser.id, currentUser.role]);
+
+  useEffect(() => {
+    if (currentUser.role !== 'site' || !unseenAdminReportsForSiteKey) return;
+    const ids = unseenAdminReportsForSiteKey.split(',').filter(Boolean);
+    if (ids.length === 0) return;
+    void dataService.markAdminReportsAsSeenBySite(ids, currentUser);
+  }, [unseenAdminReportsForSiteKey, currentUser]);
+
   const handleOpenReport = (report: DailyReport, highlightSubmittal?: string) => {
     setSelectedReport(report);
     setHighlightedSubmittalKey(
@@ -1043,6 +1077,19 @@ export const AdminReportsView: React.FC<Props> = ({
     setAdminFeedbackInput(report.adminFeedback || '');
     setSavedFeedbackMsg(false);
     setFeedbackErrorMsg(null);
+    if (
+      currentUser.role === 'admin' &&
+      !isAdminAuthoredReport(report, users) &&
+      !report.seenBy?.[currentUser.id]
+    ) {
+      void dataService.markReportAsSeen(report.id, currentUser);
+    } else if (
+      currentUser.role === 'site' &&
+      isAdminAuthoredReport(report, users) &&
+      !report.seenBy?.[currentUser.id]
+    ) {
+      void dataService.markAdminReportsAsSeenBySite([report.id], currentUser);
+    }
   };
 
   useEffect(() => {
@@ -1080,15 +1127,21 @@ export const AdminReportsView: React.FC<Props> = ({
       <div className="bg-white dark:bg-slate-900 rounded-2xl p-3 md:p-6 border border-slate-200 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-3 md:gap-4">
         <div className="hidden md:block min-w-0">
           <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <FileText className="w-5 h-5 text-blue-600 shrink-0" />
-            <span>
-              {isAdmin ? 'سجل تقارير الأعمال اليومية لجميع المواقع' : 'سجل تقارير الأعمال اليومية والتصدير'}
+            <FileText className="w-5 h-5 text-[#D99E00] dark:text-[#F5B301] shrink-0" />
+            <span className="truncate">
+              {filterProjectId !== 'all'
+                ? `سجل التقارير اليومية — ${projects.find((p) => p.id === filterProjectId)?.name || 'المشروع المحدد'}`
+                : isAdmin
+                  ? 'سجل تقارير الأعمال اليومية لجميع المواقع'
+                  : 'سجل تقارير الأعمال اليومية لجميع المشاريع المصرح بها'}
             </span>
           </h2>
           <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1">
             {canAdminManage
               ? 'تدقيق ومراجعة تقارير المشاريع والبحث المتقدم حسب النطاق الزمني، اسم المهندس، ونوع النشاط'
-              : 'استعراض وتصدير تقارير الأعمال اليومية (PDF / Excel) والبحث المتقدم حسب المشروع والنطاق الزمني ونوع النشاط'}
+              : allowPdfExport
+                ? 'استعراض وتصدير تقارير الأعمال اليومية (PDF / Excel) والبحث المتقدم حسب المشروع والنطاق الزمني ونوع النشاط'
+                : 'استعراض وتصدير تقارير الأعمال اليومية للمشاريع المصرح بها (Excel) والبحث المتقدم حسب المشروع والنطاق الزمني ونوع النشاط'}
           </p>
         </div>
 
@@ -1099,15 +1152,17 @@ export const AdminReportsView: React.FC<Props> = ({
               تقرير مطابق
             </span>
           </span>
-          <button
-            type="button"
-            onClick={openPdfExportModal}
-            disabled={reports.length === 0}
-            className="min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
-          >
-            <FileDown className="w-4 h-4 shrink-0" />
-            <span>تصدير إلى PDF</span>
-          </button>
+          {allowPdfExport && (
+            <button
+              type="button"
+              onClick={openPdfExportModal}
+              disabled={reports.length === 0}
+              className="min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
+            >
+              <FileDown className="w-4 h-4 shrink-0" />
+              <span>تصدير إلى PDF</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -1148,9 +1203,9 @@ export const AdminReportsView: React.FC<Props> = ({
                     key={preset.id}
                     type="button"
                     onClick={() => handleApplyDatePreset(preset.id)}
-                    className={`min-h-[32px] sm:min-h-[34px] px-1.5 sm:px-3 py-1 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                    className={`min-h-[32px] sm:min-h-[34px] px-1.5 sm:px-3 py-1 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-extrabold whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B301]/60 ${
                       isActive
-                        ? 'bg-blue-600 text-white'
+                        ? 'bg-[#F5B301] text-[#0B0D11] shadow-xs'
                         : 'text-slate-700 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-700/70'
                     }`}
                   >
@@ -1165,9 +1220,9 @@ export const AdminReportsView: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => handleApplyDatePreset('custom')}
-                className={`min-h-[32px] sm:min-h-[34px] px-2 sm:px-3 py-1 sm:py-1.5 rounded-lg text-[10.5px] sm:text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                className={`min-h-[32px] sm:min-h-[34px] px-2 sm:px-3 py-1 sm:py-1.5 rounded-lg text-[10.5px] sm:text-xs font-extrabold whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B301]/60 ${
                   datePreset === 'custom'
-                    ? 'bg-blue-600 text-white'
+                    ? 'bg-[#F5B301] text-[#0B0D11] shadow-xs'
                     : 'text-slate-700 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-700/70'
                 }`}
               >
@@ -1248,9 +1303,9 @@ export const AdminReportsView: React.FC<Props> = ({
                 setIsActivityMenuOpen(false);
               }}
               aria-expanded={isEngineerMenuOpen}
-              className={`w-full h-10 px-3 rounded-xl border text-right flex items-center justify-between gap-2 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+              className={`w-full h-10 px-3 rounded-xl border text-right flex items-center justify-between gap-2 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B301]/60 ${
                 filterSender !== 'all'
-                  ? 'bg-blue-50/60 dark:bg-blue-950/40 border-blue-400 dark:border-blue-700 text-slate-900 dark:text-white'
+                  ? 'bg-[#F5B301]/12 dark:bg-[#F5B301]/14 border-[#F5B301]/60 dark:border-[#F5B301]/50 text-slate-900 dark:text-white'
                   : 'bg-slate-50 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white'
               }`}
             >
@@ -1292,7 +1347,7 @@ export const AdminReportsView: React.FC<Props> = ({
                     }}
                     className={`w-full px-3 py-2.5 text-right flex items-center justify-between gap-2 cursor-pointer transition-colors ${
                       filterSender === 'all'
-                        ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 font-bold'
+                        ? 'bg-[#F5B301]/14 dark:bg-[#F5B301]/15 text-slate-900 dark:text-[#F1F5F9] font-bold'
                         : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
                     }`}
                   >
@@ -1318,7 +1373,7 @@ export const AdminReportsView: React.FC<Props> = ({
                           }}
                           className={`w-full px-3 py-2 text-right flex items-center justify-between gap-2 cursor-pointer transition-colors ${
                             isSelected
-                              ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 font-bold'
+                              ? 'bg-[#F5B301]/14 dark:bg-[#F5B301]/15 text-slate-900 dark:text-[#F1F5F9] font-bold'
                               : 'text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
                           }`}
                         >
@@ -1357,9 +1412,9 @@ export const AdminReportsView: React.FC<Props> = ({
                 setIsEngineerMenuOpen(false);
               }}
               aria-expanded={isActivityMenuOpen}
-              className={`w-full h-10 px-3 rounded-xl border text-right flex items-center justify-between gap-2 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+              className={`w-full h-10 px-3 rounded-xl border text-right flex items-center justify-between gap-2 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B301]/60 ${
                 filterActivityType !== 'all' || filterActivityScope !== 'all'
-                  ? 'bg-blue-50/60 dark:bg-blue-950/40 border-blue-400 dark:border-blue-700 text-slate-900 dark:text-white'
+                  ? 'bg-[#F5B301]/12 dark:bg-[#F5B301]/14 border-[#F5B301]/60 dark:border-[#F5B301]/50 text-slate-900 dark:text-white'
                   : 'bg-slate-50 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white'
               }`}
             >
@@ -1388,7 +1443,7 @@ export const AdminReportsView: React.FC<Props> = ({
                     }
                     className={`px-2 py-1 rounded-md text-[11px] font-mono font-bold tabular-nums cursor-pointer transition-colors whitespace-nowrap ${
                       isSelected
-                        ? 'bg-blue-600 text-white'
+                        ? 'bg-[#F5B301] text-[#0B0D11] shadow-2xs'
                         : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                     }`}
                     title={`${getActivityLabel(code)} (${count} تقرير)`}
@@ -1415,7 +1470,7 @@ export const AdminReportsView: React.FC<Props> = ({
                         onClick={() => setFilterActivityScope(scope.id)}
                         className={`w-full px-2.5 py-1.5 rounded-lg text-right flex items-center justify-between gap-2 cursor-pointer transition-colors ${
                           isSelected
-                            ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-bold'
+                            ? 'bg-[#F5B301]/14 dark:bg-[#F5B301]/15 text-slate-900 dark:text-[#F1F5F9] font-bold'
                             : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
                         }`}
                       >
@@ -1439,7 +1494,7 @@ export const AdminReportsView: React.FC<Props> = ({
                     }}
                     className={`w-full px-2.5 py-1.5 rounded-lg text-right flex items-center justify-between gap-2 cursor-pointer transition-colors ${
                       filterActivityType === 'all'
-                        ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-bold'
+                        ? 'bg-[#F5B301]/14 dark:bg-[#F5B301]/15 text-slate-900 dark:text-[#F1F5F9] font-bold'
                         : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
                     }`}
                   >
@@ -1461,7 +1516,7 @@ export const AdminReportsView: React.FC<Props> = ({
                         }}
                         className={`w-full px-2.5 py-1.5 rounded-lg text-right flex items-center justify-between gap-2 cursor-pointer transition-colors ${
                           isSelected
-                            ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-bold'
+                            ? 'bg-[#F5B301]/14 dark:bg-[#F5B301]/15 text-slate-900 dark:text-[#F1F5F9] font-bold'
                             : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
                         }`}
                       >
@@ -1480,7 +1535,7 @@ export const AdminReportsView: React.FC<Props> = ({
                     }}
                     className={`w-full px-2.5 py-1.5 rounded-lg text-right flex items-center justify-between gap-2 cursor-pointer transition-colors ${
                       filterActivityType === 'OTHER'
-                        ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-bold'
+                        ? 'bg-[#F5B301]/14 dark:bg-[#F5B301]/15 text-slate-900 dark:text-[#F1F5F9] font-bold'
                         : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
                     }`}
                   >
@@ -1626,7 +1681,7 @@ export const AdminReportsView: React.FC<Props> = ({
             <button
               type="button"
               onClick={handleResetAllFilters}
-              className="mt-1 px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              className="mt-1 px-4 py-2 rounded-xl text-xs font-extrabold bg-[#F5B301] hover:bg-[#E0A300] dark:bg-[#F5B301] dark:hover:bg-[#FFBF1A] text-[#0B0D11] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>إعادة ضبط جميع الفلاتر</span>
@@ -1639,17 +1694,16 @@ export const AdminReportsView: React.FC<Props> = ({
             const audit = getReportIdentityAudit(report, users);
             const activities = reportActivitiesMap.get(report.id)?.all || [];
             const displayActivities = activities.filter((c) => c !== 'OTHER');
-
             return (
               <div
                 key={report.id}
-                className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 hover:border-blue-400 dark:hover:border-blue-700 transition-colors flex flex-col justify-between gap-3.5"
+                className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 hover:border-[#F5B301]/60 dark:hover:border-[#F5B301]/45 transition-colors flex flex-col justify-between gap-3.5"
               >
                 <div className="space-y-3">
                   {/* Card Top: Project Title + Report Date */}
                   <div className="flex items-start justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
                     <div className="flex items-start gap-2.5 min-w-0">
-                      <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 flex items-center justify-center shrink-0">
+                      <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-[#1A1E26] border border-slate-200 dark:border-[#F5B301]/30 text-slate-800 dark:text-[#F5B301] flex items-center justify-center shrink-0">
                         <Building className="w-4 h-4" />
                       </div>
                       <div className="min-w-0">
@@ -1683,8 +1737,8 @@ export const AdminReportsView: React.FC<Props> = ({
                           report.status === 'reviewed'
                             ? 'text-emerald-700 dark:text-emerald-400'
                             : report.status === 'needs_revision'
-                              ? 'text-amber-700 dark:text-amber-400'
-                              : 'text-blue-700 dark:text-blue-400'
+                              ? 'text-violet-700 dark:text-violet-400'
+                              : 'text-sky-700 dark:text-[#38BDF8]'
                         }`}
                       >
                         {report.status === 'reviewed'
@@ -1700,7 +1754,7 @@ export const AdminReportsView: React.FC<Props> = ({
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-700 dark:text-slate-300">
                     <span>
                       الأعمال المقدمة:{' '}
-                      <strong className="font-mono tabular-nums text-blue-600 dark:text-blue-400">
+                      <strong className="font-mono tabular-nums text-sky-700 dark:text-[#38BDF8]">
                         {report.submittedWorks.length}
                       </strong>
                     </span>
@@ -1757,13 +1811,43 @@ export const AdminReportsView: React.FC<Props> = ({
                   )}
 
                   {report.adminFeedback && (
-                    <div className="p-2.5 rounded-xl bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200/80 dark:border-blue-900 text-xs text-blue-900 dark:text-blue-200 flex items-start gap-2">
-                      <MessageSquare className="w-3.5 h-3.5 text-blue-600 shrink-0 mt-0.5" />
+                    <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#1A1E26] border border-slate-200 dark:border-[#F5B301]/30 text-xs text-slate-800 dark:text-[#E2E8F0] flex items-start gap-2">
+                      <MessageSquare className="w-3.5 h-3.5 text-slate-700 dark:text-[#F5B301] shrink-0 mt-0.5" />
                       <span className="line-clamp-2">
                         <strong>تعليق الإدارة:</strong> {report.adminFeedback}
                       </span>
                     </div>
                   )}
+                  <div className="pt-1">
+                    {(() => {
+                      const adminSent = isAdminAuthoredReport(report, users);
+                      if (currentUser.role !== 'admin') {
+                        return adminSent ? null : (
+                          <SeenStatusBadge
+                            seenBy={report.seenBy}
+                            filterRole="admin"
+                            forceSingleCheck={true}
+                            entityTitle={`${report.projectName} — ${report.reportDate}`}
+                          />
+                        );
+                      }
+                      return adminSent ? (
+                        <SeenStatusBadge
+                          seenBy={report.seenBy}
+                          deliveredBy={report.deliveredBy}
+                          filterRole="site"
+                          threeStageDelivery={true}
+                          entityTitle={`${report.projectName} — ${report.reportDate}`}
+                        />
+                      ) : (
+                        <SeenStatusBadge
+                          seenBy={report.seenBy}
+                          filterRole="admin"
+                          entityTitle={`${report.projectName} — ${report.reportDate}`}
+                        />
+                      );
+                    })()}
+                  </div>
                 </div>
 
                 {/* Card Actions */}
@@ -1771,8 +1855,11 @@ export const AdminReportsView: React.FC<Props> = ({
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => handleOpenReport(report)}
-                      className="min-h-[34px] px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleOpenReport(report);
+                      }}
+                      className="min-h-[34px] px-3 py-1.5 rounded-xl text-xs font-extrabold bg-slate-900 text-white border border-[#F5B301]/70 hover:bg-[#F5B301] hover:text-[#0B0D11] hover:border-[#F5B301] dark:bg-[#1A1E26] dark:text-[#F1F5F9] dark:border-[#F5B301]/55 dark:hover:bg-[#F5B301] dark:hover:text-[#0B0D11] dark:hover:border-[#FFD04D] transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                     >
                       <Eye className="w-3.5 h-3.5" />
                       <span>{canAdminManage ? 'فتح وتدقيق التقرير' : 'عرض وتصدير التقرير'}</span>
@@ -1780,35 +1867,37 @@ export const AdminReportsView: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => exportDailyReportToExcel(report)}
-                      className="min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 transition-colors inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      className="min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-transparent border border-transparent text-slate-600 dark:text-[#A3A6B0] hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-[#1E232E] dark:hover:text-[#F1F5F9] transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                       title="تصدير نموذج إكسل مطابق"
                     >
-                      <FileSpreadsheet className="w-3.5 h-3.5" />
+                      <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                       <span>Excel</span>
                     </button>
-                    <button
-                      type="button"
-                      disabled={exportingSinglePdfId === report.id}
-                      onClick={() => handleExportSingleReportPdf(report, 'download')}
-                      className="min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-bold bg-rose-50 text-rose-700 dark:bg-rose-950/80 dark:text-rose-300 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 dark:hover:bg-rose-900/60 disabled:opacity-60 transition-colors inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                      title="تصدير التقرير بصيغة PDF جاهز للمشاركة"
-                    >
-                      {exportingSinglePdfId === report.id ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <FileDown className="w-3.5 h-3.5" />
-                      )}
-                      <span>PDF</span>
-                    </button>
+                    {allowPdfExport && (
+                      <button
+                        type="button"
+                        disabled={exportingSinglePdfId === report.id}
+                        onClick={() => handleExportSingleReportPdf(report, 'download')}
+                        className="min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-transparent border border-transparent text-slate-600 dark:text-[#A3A6B0] hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-[#1E232E] dark:hover:text-[#F1F5F9] disabled:opacity-60 transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                        title="تصدير التقرير بصيغة PDF جاهز للمشاركة"
+                      >
+                        {exportingSinglePdfId === report.id ? (
+                          <Loader2 className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 animate-spin shrink-0" />
+                        ) : (
+                          <FileDown className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0" />
+                        )}
+                        <span>PDF</span>
+                      </button>
+                    )}
                     {canEditReport(report) && (
                       <button
                         type="button"
                         onClick={() => setEditingReport(report)}
-                        className="min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-bold bg-amber-50 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 border border-amber-200 dark:border-amber-800 hover:bg-amber-100 dark:hover:bg-amber-900/60 transition-colors inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                        className="min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-transparent border border-transparent text-slate-600 dark:text-[#A3A6B0] hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-[#1E232E] dark:hover:text-[#F1F5F9] transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                         title="تعديل التقرير"
                         aria-label="تعديل التقرير"
                       >
-                        <Pencil className="w-3.5 h-3.5" />
+                        <Pencil className="w-3.5 h-3.5 text-slate-500 dark:text-[#9AA6B8] shrink-0" />
                         <span>تعديل</span>
                       </button>
                     )}
@@ -1818,7 +1907,7 @@ export const AdminReportsView: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => handleCopyReportSummary(report)}
-                      className="p-2 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 dark:text-slate-400 dark:hover:text-blue-300 dark:hover:bg-blue-950/60 transition-colors cursor-pointer"
+                      className="p-2 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-[#F5B301]/15 dark:text-slate-400 dark:hover:text-[#F1F5F9] dark:hover:bg-[#F5B301]/15 transition-colors cursor-pointer"
                       title="نسخ ملخص التقرير"
                       aria-label="نسخ ملخص التقرير"
                     >
@@ -1866,6 +1955,37 @@ export const AdminReportsView: React.FC<Props> = ({
                 <p className="text-[11px] sm:text-xs text-slate-700 dark:text-slate-300 font-medium mt-0.5 truncate">
                   المرسل: {getReportIdentityAudit(selectedReport, users).currentName} ({getReportIdentityAudit(selectedReport, users).currentEmail})
                 </p>
+                <div className="mt-1">
+                  {(() => {
+                    const liveReport = reports.find((r) => r.id === selectedReport.id) || selectedReport;
+                    const adminSent = isAdminAuthoredReport(liveReport, users);
+                    if (currentUser.role !== 'admin') {
+                      return adminSent ? null : (
+                        <SeenStatusBadge
+                          seenBy={liveReport.seenBy}
+                          filterRole="admin"
+                          forceSingleCheck={true}
+                          entityTitle={`${liveReport.projectName} — ${liveReport.reportDate}`}
+                        />
+                      );
+                    }
+                    return adminSent ? (
+                      <SeenStatusBadge
+                        seenBy={liveReport.seenBy}
+                        deliveredBy={liveReport.deliveredBy}
+                        filterRole="site"
+                        threeStageDelivery={true}
+                        entityTitle={`${liveReport.projectName} — ${liveReport.reportDate}`}
+                      />
+                    ) : (
+                      <SeenStatusBadge
+                        seenBy={liveReport.seenBy}
+                        filterRole="admin"
+                        entityTitle={`${liveReport.projectName} — ${liveReport.reportDate}`}
+                      />
+                    );
+                  })()}
+                </div>
               </div>
               <button
                 onClick={() => setSelectedReport(null)}
@@ -1928,9 +2048,9 @@ export const AdminReportsView: React.FC<Props> = ({
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                   <h4 className="font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-blue-600" />
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#F5B301]" />
                     <span>الأعمال المقدمة (Submitted Works)</span>
-                    <span className="text-xs font-mono bg-blue-50 dark:bg-blue-950 text-blue-600 px-2 py-0.5 rounded-md">
+                    <span className="text-xs font-mono bg-slate-100 dark:bg-[#1A1E26] text-slate-900 dark:text-[#38BDF8] border border-slate-200 dark:border-[#2C3342] px-2 py-0.5 rounded-md">
                       {selectedReport.submittedWorks.length}
                     </span>
                   </h4>
@@ -1964,7 +2084,7 @@ export const AdminReportsView: React.FC<Props> = ({
                           key={`mob-sub-${item.id}`}
                           className={`p-3 rounded-xl border text-xs space-y-1.5 ${
                             isHighlighted
-                              ? 'bg-amber-50/90 dark:bg-amber-950/50 border-amber-400 dark:border-amber-600'
+                              ? 'bg-violet-50/90 dark:bg-violet-950/50 border-violet-400 dark:border-violet-600'
                               : 'bg-slate-50/70 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800'
                           }`}
                         >
@@ -1976,7 +2096,7 @@ export const AdminReportsView: React.FC<Props> = ({
                               <span dir="ltr" className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
                                 R{item.rev}
                               </span>
-                              <StatusBadge status={item.status} size="sm" />
+                              <StatusBadge status={item.status} size="sm" codeOnly />
                             </div>
                           </div>
                           <p className="font-semibold text-slate-900 dark:text-white leading-snug">
@@ -1985,7 +2105,7 @@ export const AdminReportsView: React.FC<Props> = ({
                           {(pendingAge.isOverdue || (canAdminManage && isRejected)) && (
                             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                               {pendingAge.isOverdue && (
-                                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-violet-700 dark:text-violet-300">
                                   <Clock className="w-3 h-3" />
                                   معلق منذ {pendingAge.daysElapsed} يوم
                                 </span>
@@ -2053,7 +2173,7 @@ export const AdminReportsView: React.FC<Props> = ({
                               key={item.id}
                               className={
                                 isHighlighted
-                                  ? 'bg-amber-50/90 dark:bg-amber-950/50 ring-1 ring-inset ring-amber-400 dark:ring-amber-600'
+                                  ? 'bg-violet-50/90 dark:bg-violet-950/50 ring-1 ring-inset ring-violet-400 dark:ring-violet-600'
                                   : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
                               }
                             >
@@ -2064,7 +2184,7 @@ export const AdminReportsView: React.FC<Props> = ({
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <span>{item.itemDescription}</span>
                                   {isHighlighted && (
-                                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 dark:bg-amber-800 dark:text-amber-100">
+                                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-violet-200 text-violet-950 dark:bg-violet-800 dark:text-violet-100">
                                       البند المحدد
                                     </span>
                                   )}
@@ -2081,9 +2201,9 @@ export const AdminReportsView: React.FC<Props> = ({
                               <td className="py-2 px-3 text-center font-mono">{item.rev}</td>
                               <td className="py-2 px-3 text-center">
                                 <div className="inline-flex flex-col items-center gap-1">
-                                  <StatusBadge status={item.status} size="sm" />
+                                  <StatusBadge status={item.status} size="sm" codeOnly />
                                   {pendingAge.isOverdue && (
-                                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-violet-700 dark:text-violet-300">
                                       <Clock className="w-3 h-3" />
                                       معلق منذ {pendingAge.daysElapsed} يوم
                                     </span>
@@ -2162,7 +2282,7 @@ export const AdminReportsView: React.FC<Props> = ({
                               <span dir="ltr" className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
                                 R{item.rev}
                               </span>
-                              <StatusBadge status={item.status} size="sm" />
+                              <StatusBadge status={item.status} size="sm" codeOnly />
                             </div>
                           </div>
                           <p className="font-semibold text-slate-900 dark:text-white leading-snug">
@@ -2171,7 +2291,7 @@ export const AdminReportsView: React.FC<Props> = ({
                           {(pendingAge.isOverdue || (canAdminManage && isRejected)) && (
                             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                               {pendingAge.isOverdue && (
-                                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-violet-700 dark:text-violet-300">
                                   <Clock className="w-3 h-3" />
                                   معلق منذ {pendingAge.daysElapsed} يوم
                                 </span>
@@ -2267,9 +2387,9 @@ export const AdminReportsView: React.FC<Props> = ({
                               <td className="py-2 px-3 text-center font-mono">{item.rev}</td>
                               <td className="py-2 px-3 text-center">
                                 <div className="inline-flex flex-col items-center gap-1">
-                                  <StatusBadge status={item.status} size="sm" />
+                                  <StatusBadge status={item.status} size="sm" codeOnly />
                                   {pendingAge.isOverdue && (
-                                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-violet-700 dark:text-violet-300">
                                       <Clock className="w-3 h-3" />
                                       معلق منذ {pendingAge.daysElapsed} يوم
                                     </span>
@@ -2320,8 +2440,8 @@ export const AdminReportsView: React.FC<Props> = ({
 
               {/* Admin Feedback Box */}
               {canAdminManage ? (
-                <div className="p-4 bg-blue-50/50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-900 rounded-2xl space-y-3">
-                  <label className="block text-xs font-bold text-blue-950 dark:text-blue-200">
+                <div className="p-4 bg-slate-50 dark:bg-[#1A1E26] border border-slate-200 dark:border-[#F5B301]/30 rounded-2xl space-y-3">
+                  <label className="block text-xs font-bold text-slate-900 dark:text-[#F1F5F9]">
                     إضافة ملاحظات وتوجيهات إدارة مراقبة الوثائق (DC Feedback)
                   </label>
                   <textarea
@@ -2330,7 +2450,7 @@ export const AdminReportsView: React.FC<Props> = ({
                     value={adminFeedbackInput}
                     onChange={(e) => setAdminFeedbackInput(e.target.value)}
                     placeholder="اكتب التوجيهات أو الملاحظات التي ستظهر لمهندس الموقع..."
-                    className="w-full p-2.5 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
+                    className="w-full p-2.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#F5B301]/60 focus:outline-none dark:text-white"
                   />
 
                   {feedbackErrorMsg && (
@@ -2358,7 +2478,7 @@ export const AdminReportsView: React.FC<Props> = ({
                     <button
                       disabled={isSavingFeedback}
                       onClick={() => handleSaveFeedback('needs_revision')}
-                      className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-60"
+                      className="px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-60"
                     >
                       <Clock className="w-4 h-4" />
                       <span>طلب تعديل من الموقع</span>
@@ -2367,8 +2487,8 @@ export const AdminReportsView: React.FC<Props> = ({
                 </div>
               ) : (
                 selectedReport.adminFeedback && (
-                  <div className="p-4 bg-blue-50/50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-900 rounded-2xl space-y-1.5">
-                    <span className="block text-xs font-bold text-blue-950 dark:text-blue-200">
+                  <div className="p-4 bg-slate-50 dark:bg-[#1A1E26] border border-slate-200 dark:border-[#F5B301]/30 rounded-2xl space-y-1.5">
+                    <span className="block text-xs font-bold text-slate-900 dark:text-[#F1F5F9]">
                       ملاحظات وتوجيهات إدارة مراقبة الوثائق (DC Feedback)
                     </span>
                     <p className="text-xs text-slate-700 dark:text-slate-300 whitespace-pre-line">
@@ -2382,19 +2502,21 @@ export const AdminReportsView: React.FC<Props> = ({
             {/* Modal Footer */}
             <div className="p-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={exportingSinglePdfId === selectedReport.id}
-                  onClick={() => handleExportSingleReportPdf(selectedReport, 'download')}
-                  className="px-4 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer transition-colors"
-                >
-                  {exportingSinglePdfId === selectedReport.id ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <FileDown className="w-4 h-4" />
-                  )}
-                  <span>تصدير إلى PDF</span>
-                </button>
+                {allowPdfExport && (
+                  <button
+                    type="button"
+                    disabled={exportingSinglePdfId === selectedReport.id}
+                    onClick={() => handleExportSingleReportPdf(selectedReport, 'download')}
+                    className="px-4 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer transition-colors"
+                  >
+                    {exportingSinglePdfId === selectedReport.id ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <FileDown className="w-4 h-4" />
+                    )}
+                    <span>تصدير إلى PDF</span>
+                  </button>
+                )}
                 {canEditReport(selectedReport) && (
                   <button
                     type="button"
@@ -2403,9 +2525,9 @@ export const AdminReportsView: React.FC<Props> = ({
                       setSelectedReport(null);
                       setEditingReport(target);
                     }}
-                    className="px-4 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:hover:bg-amber-900/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer transition-colors"
+                    className="px-3.5 py-2 bg-transparent hover:bg-slate-100 text-slate-700 hover:text-slate-900 dark:text-[#A3A6B0] dark:hover:bg-[#1E232E] dark:hover:text-[#F1F5F9] border border-transparent rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 cursor-pointer transition-colors"
                   >
-                    <Pencil className="w-4 h-4" />
+                    <Pencil className="w-4 h-4 text-slate-500 dark:text-[#9AA6B8]" />
                     <span>تعديل التقرير</span>
                   </button>
                 )}
@@ -2416,9 +2538,9 @@ export const AdminReportsView: React.FC<Props> = ({
                       setDeleteErrorMsg(null);
                       setDeletingReport(selectedReport);
                     }}
-                    className="px-4 py-2 bg-red-50 hover:bg-red-100 text-red-700 dark:bg-red-950/70 dark:hover:bg-red-900/60 dark:text-red-300 border border-red-200 dark:border-red-800 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer transition-colors"
+                    className="px-3.5 py-2 bg-transparent hover:bg-rose-500/10 text-slate-700 hover:text-rose-700 dark:text-[#A3A6B0] dark:hover:bg-rose-500/15 dark:hover:text-rose-300 border border-transparent rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 cursor-pointer transition-colors"
                   >
-                    <Trash2 className="w-4 h-4" />
+                    <Trash2 className="w-4 h-4 text-rose-600 dark:text-rose-400" />
                     <span>حذف التقرير</span>
                   </button>
                 )}
@@ -2611,7 +2733,7 @@ export const AdminReportsView: React.FC<Props> = ({
                       className={`p-2 rounded-xl border text-right cursor-pointer transition-colors ${
                         isActive
                           ? opt.id === 'submitted'
-                            ? 'bg-blue-600 text-white border-blue-600'
+                            ? 'bg-[#F5B301] text-[#0B0D11] border-[#F5B301]'
                             : opt.id === 'received'
                               ? 'bg-emerald-600 text-white border-emerald-600'
                               : 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-900 dark:border-white'
@@ -2790,7 +2912,7 @@ export const AdminReportsView: React.FC<Props> = ({
                 type="button"
                 disabled={isGeneratingPdf || pdfStatsPreview.reportsCount === 0}
                 onClick={() => handleRunBatchPdfExport('share')}
-                className="min-h-[44px] px-3.5 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                className="min-h-[44px] px-3.5 py-2.5 bg-slate-900 text-white border border-[#F5B301]/70 hover:bg-[#F5B301] hover:text-[#0B0D11] dark:bg-[#1A1E26] dark:text-[#F1F5F9] dark:border-[#F5B301]/55 dark:hover:bg-[#F5B301] dark:hover:text-[#0B0D11] disabled:opacity-50 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
               >
                 <Share2 className="w-4 h-4" />
                 <span>مشاركة</span>
@@ -2955,7 +3077,7 @@ export const AdminReportsView: React.FC<Props> = ({
               <button
                 type="submit"
                 disabled={isCreatingQuickTask}
-                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                className="px-4 py-2 rounded-xl bg-[#F5B301] hover:bg-[#E0A300] dark:bg-[#F5B301] dark:hover:bg-[#FFBF1A] text-[#0B0D11] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-60 transition-colors"
               >
                 {isCreatingQuickTask ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />

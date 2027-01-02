@@ -80,9 +80,9 @@ export const NotificationsDrawer: React.FC<Props> = ({
       case 'report_reviewed':
         return <FileCheck2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />;
       case 'work_logged':
-        return <Hammer className="w-5 h-5 text-amber-600 dark:text-amber-400" />;
+        return <Hammer className="w-5 h-5 text-violet-600 dark:text-violet-400" />;
       case 'missing_report':
-        return <Clock className="w-5 h-5 text-amber-500" />;
+        return <Clock className="w-5 h-5 text-violet-500" />;
       case 'task_assigned':
         return <CheckSquare className="w-5 h-5 text-emerald-500" />;
       case 'task_done':
@@ -175,7 +175,7 @@ export const NotificationsDrawer: React.FC<Props> = ({
               </div>
             )}
             {browserPermission === 'denied' && (
-              <div className="flex items-center gap-2 text-[11px] font-medium text-amber-700 dark:text-amber-400">
+              <div className="flex items-center gap-2 text-[11px] font-medium text-violet-700 dark:text-violet-400">
                 <ShieldAlert className="w-4 h-4 shrink-0" />
                 <span>إشعارات المتصفح محظورة — يمكنك تفعيلها من إعدادات الموقع في المتصفح</span>
               </div>

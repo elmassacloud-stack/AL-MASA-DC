@@ -22,6 +22,12 @@ export default defineConfig(() => {
               if (id.includes('recharts') || id.includes('d3-')) {
                 return 'recharts';
               }
+              if (id.includes('/xlsx/') || id.includes('\\xlsx\\')) {
+                return 'xlsx';
+              }
+              if (id.includes('lucide-react')) {
+                return 'icons';
+              }
               if (
                 id.includes('/react/') ||
                 id.includes('/react-dom/') ||

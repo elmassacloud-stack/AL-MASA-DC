@@ -21,9 +21,18 @@ import {
   Flame,
   Loader2,
   BellOff,
-  Palette
+  Palette,
+  Volume2,
+  VolumeX
 } from 'lucide-react';
 import { ADMIN_EMAIL_CONFIG, SHARED_APP_URL, getAppUrl } from '../../config';
+import {
+  NotificationSoundKind,
+  NotificationSoundSettings,
+  getNotificationSoundSettings,
+  saveNotificationSoundSettings,
+  playNotificationSound
+} from '../../utils/browserNotifications';
 import { dataService, formatFirestoreError } from '../../services/dataService';
 import { NotificationPreferences, UserProfile } from '../../types';
 import {
@@ -95,6 +104,11 @@ export const SettingsModal: React.FC<Props> = ({
   const [brandSavedMsg, setBrandSavedMsg] = useState<boolean>(false);
   const [brandErrorMsg, setBrandErrorMsg] = useState<string | null>(null);
 
+  const [soundSettings, setSoundSettings] = useState<NotificationSoundSettings>(() =>
+    getNotificationSoundSettings()
+  );
+  const [testingSoundKind, setTestingSoundKind] = useState<NotificationSoundKind | null>(null);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -102,6 +116,7 @@ export const SettingsModal: React.FC<Props> = ({
       setPrefsDraft(normalizeNotificationPreferences(currentUser.notificationPreferences));
       setPrefsSavedMsg(false);
       setPrefsErrorMsg(null);
+      setSoundSettings(getNotificationSoundSettings());
     }
   }, [isOpen, currentUser.notificationPreferences]);
 
@@ -156,6 +171,19 @@ export const SettingsModal: React.FC<Props> = ({
     setPrefsSavedMsg(false);
     setPrefsErrorMsg(null);
     setPrefsDraft({ ...presetPrefs });
+  };
+
+  const handleUpdateSoundSetting = (patch: Partial<NotificationSoundSettings>) => {
+    const updated = saveNotificationSoundSettings(patch);
+    setSoundSettings(updated);
+  };
+
+  const handleTestSound = (kind: NotificationSoundKind) => {
+    playNotificationSound(kind, { force: true, volumeOverride: soundSettings.volume });
+    setTestingSoundKind(kind);
+    window.setTimeout(() => {
+      setTestingSoundKind((prev) => (prev === kind ? null : prev));
+    }, 850);
   };
 
   const handleSavePrefs = async () => {
@@ -406,7 +434,7 @@ export const SettingsModal: React.FC<Props> = ({
                   </div>
                 </div>
                 {hasBrandChanges && (
-                  <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 shrink-0">
+                  <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-violet-100 dark:bg-violet-950/70 text-violet-800 dark:text-violet-300 border border-violet-200 dark:border-violet-800 shrink-0">
                     معاينة مباشرة
                   </span>
                 )}
@@ -530,7 +558,7 @@ export const SettingsModal: React.FC<Props> = ({
               </div>
 
               {brandTooLightWarning && (
-                <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-[11px] font-medium flex items-center gap-2">
+                <div className="p-2.5 rounded-xl bg-violet-50 dark:bg-violet-950/40 border border-violet-200 dark:border-violet-800 text-violet-800 dark:text-violet-300 text-[11px] font-medium flex items-center gap-2">
                   <AlertTriangle className="w-4 h-4 shrink-0" />
                   <span>اللون المختار فاتح نسبياً؛ يُنصح باختيار درجة أغمق قليلاً لضمان وضوح النص الأبيض فوق الأزرار.</span>
                 </div>
@@ -587,7 +615,7 @@ export const SettingsModal: React.FC<Props> = ({
                 </div>
               </div>
               {hasPrefChanges && (
-                <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 shrink-0">
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-violet-100 dark:bg-violet-950/70 text-violet-800 dark:text-violet-300 border border-violet-200 dark:border-violet-800 shrink-0">
                   تعديلات غير محفوظة
                 </span>
               )}
@@ -672,7 +700,7 @@ export const SettingsModal: React.FC<Props> = ({
 
                 {prefsDraft.tasks && (
                   <div className="pt-2 border-t border-slate-100 dark:border-slate-800 pr-6 flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold text-violet-700 dark:text-violet-300">
                       <Flame className="w-3.5 h-3.5 shrink-0" />
                       <span>استقبال المهام العاجلة فقط</span>
                     </div>
@@ -751,7 +779,7 @@ export const SettingsModal: React.FC<Props> = ({
               {showExecutedWorksPref && (
                 <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
                   <div className="flex items-start gap-2.5 min-w-0">
-                    <Hammer className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <Hammer className="w-4 h-4 text-violet-600 dark:text-violet-400 shrink-0 mt-0.5" />
                     <div className="min-w-0">
                       <div className="text-xs font-bold text-slate-900 dark:text-white">
                         الأعمال المنفذة بالموقع
@@ -790,8 +818,143 @@ export const SettingsModal: React.FC<Props> = ({
               </div>
             </div>
 
+            {/* Instant Audio Alerts Panel (Device-Local, Immediate Effect) */}
+            <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  {soundSettings.enabled ? (
+                    <Volume2 className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
+                  ) : (
+                    <VolumeX className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+                  )}
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-slate-900 dark:text-white">
+                      التنبيهات الصوتية الفورية
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                      نغمات مميزة وفورية عند ورود مشكلة حرجة أو عائق بالموقع أو تقرير جديد (تُحفظ تلقائياً على هذا الجهاز)
+                    </p>
+                  </div>
+                </div>
+                {renderSwitch(
+                  soundSettings.enabled,
+                  () => handleUpdateSoundSetting({ enabled: !soundSettings.enabled }),
+                  'تفعيل التنبيهات الصوتية الفورية'
+                )}
+              </div>
+
+              {soundSettings.enabled && (
+                <div className="space-y-2.5 pt-2.5 border-t border-slate-100 dark:border-slate-800">
+                  {/* Volume Control */}
+                  <div className="flex items-center gap-3 px-2 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800/80">
+                    <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300 shrink-0">
+                      مستوى الصوت
+                    </span>
+                    <input
+                      type="range"
+                      min={15}
+                      max={100}
+                      step={5}
+                      value={Math.round(soundSettings.volume * 100)}
+                      onChange={(e) =>
+                        handleUpdateSoundSetting({ volume: Number(e.target.value) / 100 })
+                      }
+                      aria-label="مستوى صوت التنبيهات"
+                      className="flex-1 h-1.5 accent-blue-600 cursor-pointer"
+                    />
+                    <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300 tabular-nums w-9 text-left">
+                      {Math.round(soundSettings.volume * 100)}%
+                    </span>
+                  </div>
+
+                  {/* Distinct Sound Rows with Preview */}
+                  <div className="space-y-2">
+                    {[
+                      {
+                        kind: 'urgent_issue' as NotificationSoundKind,
+                        key: 'urgentIssueSound' as const,
+                        title: 'مشكلة حرجة / عاجلة بالموقع',
+                        desc: 'نغمة تحذيرية ثلاثية عالية الوضوح',
+                        iconColor: 'text-red-600 dark:text-red-400',
+                        Icon: Flame
+                      },
+                      {
+                        kind: 'issue_reported' as NotificationSoundKind,
+                        key: 'issueSound' as const,
+                        title: 'عائق أو مشكلة جديدة بالموقع',
+                        desc: 'نغمة تنبيه مميزة للعوائق والمشكلات',
+                        iconColor: 'text-violet-600 dark:text-violet-400',
+                        Icon: AlertTriangle
+                      },
+                      {
+                        kind: 'report_submitted' as NotificationSoundKind,
+                        key: 'reportSound' as const,
+                        title: 'تقرير يومي مرسل أو محدّث',
+                        desc: 'نغمة ثلاثية واضحة عند وصول تقرير جديد',
+                        iconColor: 'text-emerald-600 dark:text-emerald-400',
+                        Icon: FileCheck2
+                      }
+                    ].map(({ kind, key, title, desc, iconColor, Icon }) => {
+                      const isActive = soundSettings[key];
+                      const isTesting = testingSoundKind === kind;
+                      return (
+                        <div
+                          key={kind}
+                          className="p-2.5 rounded-lg bg-slate-50/80 dark:bg-slate-950/40 border border-slate-200/70 dark:border-slate-800/80 flex items-center justify-between gap-2"
+                        >
+                          <div className="flex items-start gap-2 min-w-0">
+                            <Icon className={`w-4 h-4 shrink-0 mt-0.5 ${iconColor}`} />
+                            <div className="min-w-0">
+                              <div className="text-[11px] font-bold text-slate-800 dark:text-slate-100 leading-tight">
+                                {title}
+                              </div>
+                              <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug mt-0.5">
+                                {desc}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleTestSound(kind)}
+                              className={`px-2 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer ${
+                                isTesting
+                                  ? 'bg-blue-600 text-white border-blue-600'
+                                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-blue-400 dark:hover:border-blue-500'
+                              }`}
+                              title={`تجربة صوت: ${title}`}
+                            >
+                              <Volume2 className={`w-3.5 h-3.5 ${isTesting ? 'animate-pulse' : ''}`} />
+                              <span>تجربة</span>
+                            </button>
+                            {renderSwitch(
+                              isActive,
+                              () => handleUpdateSoundSetting({ [key]: !isActive }),
+                              `تفعيل صوت ${title}`
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    {/* Other Notifications Subtle Chime */}
+                    <div className="px-2.5 py-2 rounded-lg bg-slate-50/50 dark:bg-slate-950/30 border border-slate-200/60 dark:border-slate-800/60 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                        نغمة خفيفة لباقي الإشعارات (المهام والتعميمات)
+                      </span>
+                      {renderSwitch(
+                        soundSettings.otherSound,
+                        () => handleUpdateSoundSetting({ otherSound: !soundSettings.otherSound }),
+                        'تفعيل صوت باقي الإشعارات'
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
             {allMuted && (
-              <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-[11px] font-medium flex items-center gap-2">
+              <div className="p-2.5 rounded-xl bg-violet-50 dark:bg-violet-950/40 border border-violet-200 dark:border-violet-800 text-violet-800 dark:text-violet-300 text-[11px] font-medium flex items-center gap-2">
                 <BellOff className="w-4 h-4 shrink-0" />
                 <span>تم إيقاف كافة الإشعارات — لن تتلقى أي تنبيهات جديدة حتى تعيد تفعيل نوع واحد على الأقل.</span>
               </div>

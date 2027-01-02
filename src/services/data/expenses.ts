@@ -27,21 +27,33 @@ import {
 } from '../../utils/attachmentBlobCache';
 import { deleteR2Object, fetchR2FileBlob, uploadBlobToR2, R2UploadProgressMeta } from '../r2Storage';
 
+const EMPTY_PERSONAL_EXPENSES: PersonalExpense[] = [];
+let cachedExpensesVersion = -1;
+let cachedExpensesList: PersonalExpense[] = EMPTY_PERSONAL_EXPENSES;
+
 export function getPersonalExpenses(): PersonalExpense[] {
-  try {
-    const data = safeStorage.getItem(STORAGE_KEYS.PERSONAL_EXPENSES);
-    if (!data) return [];
-    const parsed = JSON.parse(data) as PersonalExpense[];
-    if (!Array.isArray(parsed)) return [];
-    const seen = new Set<string>();
-    return parsed.filter((item) => {
-      if (!item || !item.id || seen.has(item.id)) return false;
-      seen.add(item.id);
-      return true;
-    });
-  } catch {
-    return [];
+  const ver = safeStorage.getVersion(STORAGE_KEYS.PERSONAL_EXPENSES);
+  if (cachedExpensesVersion === ver) {
+    return cachedExpensesList;
   }
+  const parsed = safeStorage.getJson<PersonalExpense[]>(
+    STORAGE_KEYS.PERSONAL_EXPENSES,
+    EMPTY_PERSONAL_EXPENSES
+  );
+  if (!Array.isArray(parsed) || parsed.length === 0) {
+    cachedExpensesVersion = ver;
+    cachedExpensesList = EMPTY_PERSONAL_EXPENSES;
+    return EMPTY_PERSONAL_EXPENSES;
+  }
+  const seen = new Set<string>();
+  const deduped = parsed.filter((item) => {
+    if (!item || !item.id || seen.has(item.id)) return false;
+    seen.add(item.id);
+    return true;
+  });
+  cachedExpensesVersion = ver;
+  cachedExpensesList = deduped;
+  return deduped;
 }
 
 export async function uploadExpenseReceiptToR2(

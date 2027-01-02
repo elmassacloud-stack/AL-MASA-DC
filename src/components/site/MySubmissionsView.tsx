@@ -28,10 +28,13 @@ import {
 import {
   canAccessProject,
   getAccessibleProjects,
-  canUserEditReport
+  canUserEditReport,
+  canExportPdf
 } from '../../utils/accessControl';
 import { EditDailyReportModal } from './EditDailyReportModal';
 import { LoadOlderButton } from '../common/LoadOlderButton';
+import { SeenStatusBadge } from '../common/SeenStatusBadge';
+import { dataService } from '../../services/dataService';
 
 interface Props {
   currentUser: UserProfile;
@@ -50,6 +53,7 @@ export const MySubmissionsView: React.FC<Props> = ({
   selectedProjectId,
   projectSelectionTick
 }) => {
+  const allowPdfExport = canExportPdf(currentUser);
   const [activeTab, setActiveTab] = useState<'reports' | 'issues'>('reports');
   const [filterProjectId, setFilterProjectId] = useState<string>(selectedProjectId || 'all');
   const [selectedReport, setSelectedReport] = useState<DailyReport | null>(null);
@@ -252,8 +256,8 @@ export const MySubmissionsView: React.FC<Props> = ({
         );
       case 'needs_revision':
         return (
-          <span className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
-            <Clock className="w-3.5 h-3.5 text-amber-600" />
+          <span className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full font-bold bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-300 border border-violet-300 dark:border-violet-800">
+            <Clock className="w-3.5 h-3.5 text-violet-600" />
             <span>يتطلب تعديلات</span>
           </span>
         );
@@ -384,7 +388,7 @@ export const MySubmissionsView: React.FC<Props> = ({
           ========================================================================= */}
       {activeTab === 'reports' && (
         <div className="space-y-3">
-          {myReports.length > 0 && (
+          {allowPdfExport && myReports.length > 0 && (
             <div className="flex justify-end">
               <button
                 type="button"
@@ -490,48 +494,64 @@ export const MySubmissionsView: React.FC<Props> = ({
                   </div>
                 )}
 
-                {/* Card Actions */}
-                <div className="flex flex-wrap items-center justify-end gap-2 pt-1 border-t border-slate-100 dark:border-slate-800">
-                  {canEditReport(report) && (
-                    <button
-                      type="button"
-                      onClick={() => setEditingReport(report)}
-                      className="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:hover:bg-amber-900/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800 transition-colors flex items-center gap-1.5 cursor-pointer"
-                      title="تعديل بيانات التقرير اليومي"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                      <span>تعديل التقرير</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    disabled={exportingPdfId !== null}
-                    onClick={() => void handleExportSinglePdf(report)}
-                    className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-50 text-rose-700 dark:bg-rose-950/80 dark:text-rose-300 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 disabled:opacity-50 transition-colors flex items-center gap-1.5 cursor-pointer"
-                    title="تصدير التقرير بصيغة PDF"
-                  >
-                    {exportingPdfId === report.id ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <FileDown className="w-4 h-4" />
+                {/* Card Actions & Admin Seen Status */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <SeenStatusBadge
+                    seenBy={report.seenBy}
+                    filterRole="admin"
+                    forceSingleCheck={true}
+                    entityTitle={`${report.projectName} — ${report.reportDate}`}
+                  />
+
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    {canEditReport(report) && (
+                      <button
+                        type="button"
+                        onClick={() => setEditingReport(report)}
+                        className="px-3 py-1.5 rounded-lg text-xs font-bold bg-violet-50 hover:bg-violet-100 text-violet-800 dark:bg-violet-950/70 dark:hover:bg-violet-900/60 dark:text-violet-300 border border-violet-200 dark:border-violet-800 transition-colors flex items-center gap-1.5 cursor-pointer"
+                        title="تعديل بيانات التقرير اليومي"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        <span>تعديل التقرير</span>
+                      </button>
                     )}
-                    <span>تصدير PDF</span>
-                  </button>
-                  <button
-                    onClick={() => exportDailyReportToExcel(report)}
-                    className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 transition-colors flex items-center gap-1.5 cursor-pointer"
-                    title="تصدير نموذج إكسل مطابق"
-                  >
-                    <FileSpreadsheet className="w-4 h-4" />
-                    <span>تصدير Excel</span>
-                  </button>
-                  <button
-                    onClick={() => setSelectedReport(report)}
-                    className="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"
-                  >
-                    <Eye className="w-4 h-4" />
-                    <span>عرض التفاصيل الكاملة</span>
-                  </button>
+                    {allowPdfExport && (
+                      <button
+                        type="button"
+                        disabled={exportingPdfId !== null}
+                        onClick={() => void handleExportSinglePdf(report)}
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-50 text-rose-700 dark:bg-rose-950/80 dark:text-rose-300 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 disabled:opacity-50 transition-colors flex items-center gap-1.5 cursor-pointer"
+                        title="تصدير التقرير بصيغة PDF"
+                      >
+                        {exportingPdfId === report.id ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <FileDown className="w-4 h-4" />
+                        )}
+                        <span>تصدير PDF</span>
+                      </button>
+                    )}
+                    <button
+                      onClick={() => exportDailyReportToExcel(report)}
+                      className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 transition-colors flex items-center gap-1.5 cursor-pointer"
+                      title="تصدير نموذج إكسل مطابق"
+                    >
+                      <FileSpreadsheet className="w-4 h-4" />
+                      <span>تصدير Excel</span>
+                    </button>
+                    <button
+                      onClick={() => {
+                        setSelectedReport(report);
+                        if (currentUser.role === 'admin' && !report.seenBy?.[currentUser.id]) {
+                          void dataService.markReportAsSeen(report.id, currentUser);
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"
+                    >
+                      <Eye className="w-4 h-4" />
+                      <span>عرض التفاصيل الكاملة</span>
+                    </button>
+                  </div>
                 </div>
               </div>
               );
@@ -551,23 +571,25 @@ export const MySubmissionsView: React.FC<Props> = ({
               <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
                 إجمالي البلاغات المسجلة: {myIssues.length}
               </span>
-              <button
-                type="button"
-                disabled={exportingPdfId !== null}
-                onClick={() => void handleExportAllMyIssuesPdf()}
-                className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
-              >
-                {exportingPdfId === '__all_issues__' ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <FileDown className="w-4 h-4" />
-                )}
-                <span>
-                  {exportingPdfId === '__all_issues__'
-                    ? 'جاري التصدير...'
-                    : `تصدير جميع البلاغات PDF (${myIssues.length})`}
-                </span>
-              </button>
+              {allowPdfExport && (
+                <button
+                  type="button"
+                  disabled={exportingPdfId !== null}
+                  onClick={() => void handleExportAllMyIssuesPdf()}
+                  className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
+                >
+                  {exportingPdfId === '__all_issues__' ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <FileDown className="w-4 h-4" />
+                  )}
+                  <span>
+                    {exportingPdfId === '__all_issues__'
+                      ? 'جاري التصدير...'
+                      : `تصدير جميع البلاغات PDF (${myIssues.length})`}
+                  </span>
+                </button>
+              )}
             </div>
           )}
 
@@ -644,6 +666,16 @@ export const MySubmissionsView: React.FC<Props> = ({
                     </div>
                   </div>
                 )}
+
+                {/* Admin Seen Status Footer */}
+                <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                  <SeenStatusBadge
+                    seenBy={issue.seenBy}
+                    filterRole="admin"
+                    forceSingleCheck={true}
+                    entityTitle={`${issue.issueNumber} — ${issue.projectName}`}
+                  />
+                </div>
               </div>
             ))
           )}
@@ -666,6 +698,14 @@ export const MySubmissionsView: React.FC<Props> = ({
                 <p className="text-xs text-slate-700 dark:text-slate-300 font-medium">
                   {selectedReport.projectName} — {selectedReport.reportDate} (المرسل: {getDisplaySenderName(selectedReport)})
                 </p>
+                <div className="mt-1">
+                  <SeenStatusBadge
+                    seenBy={(reports.find((r) => r.id === selectedReport.id) || selectedReport).seenBy}
+                    filterRole="admin"
+                    forceSingleCheck={true}
+                    entityTitle={`${selectedReport.projectName} — ${selectedReport.reportDate}`}
+                  />
+                </div>
               </div>
               <button
                 onClick={() => setSelectedReport(null)}
@@ -703,7 +743,7 @@ export const MySubmissionsView: React.FC<Props> = ({
                             <span className="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 font-mono text-[10px] font-bold">
                               R{item.rev}
                             </span>
-                            <StatusBadge status={item.status} size="sm" />
+                            <StatusBadge status={item.status} size="sm" codeOnly />
                           </div>
                         </div>
                         <p className="font-medium text-slate-800 dark:text-slate-200 leading-relaxed">
@@ -744,7 +784,7 @@ export const MySubmissionsView: React.FC<Props> = ({
                             </td>
                             <td className="py-2 px-3 text-center font-mono">{item.rev}</td>
                             <td className="py-2 px-3 text-center">
-                              <StatusBadge status={item.status} size="sm" />
+                              <StatusBadge status={item.status} size="sm" codeOnly />
                             </td>
                           </tr>
                         ))
@@ -780,7 +820,7 @@ export const MySubmissionsView: React.FC<Props> = ({
                             <span className="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 font-mono text-[10px] font-bold">
                               R{item.rev}
                             </span>
-                            <StatusBadge status={item.status} size="sm" />
+                            <StatusBadge status={item.status} size="sm" codeOnly />
                           </div>
                         </div>
                         <p className="font-medium text-slate-800 dark:text-slate-200 leading-relaxed">
@@ -821,7 +861,7 @@ export const MySubmissionsView: React.FC<Props> = ({
                             </td>
                             <td className="py-2 px-3 text-center font-mono">{item.rev}</td>
                             <td className="py-2 px-3 text-center">
-                              <StatusBadge status={item.status} size="sm" />
+                              <StatusBadge status={item.status} size="sm" codeOnly />
                             </td>
                           </tr>
                         ))
@@ -852,19 +892,21 @@ export const MySubmissionsView: React.FC<Props> = ({
             {/* Modal Footer */}
             <div className="p-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={exportingPdfId !== null}
-                  onClick={() => void handleExportSinglePdf(selectedReport)}
-                  className="px-4 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer transition-colors"
-                >
-                  {exportingPdfId === selectedReport.id ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <FileDown className="w-4 h-4" />
-                  )}
-                  <span>تصدير PDF</span>
-                </button>
+                {allowPdfExport && (
+                  <button
+                    type="button"
+                    disabled={exportingPdfId !== null}
+                    onClick={() => void handleExportSinglePdf(selectedReport)}
+                    className="px-4 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer transition-colors"
+                  >
+                    {exportingPdfId === selectedReport.id ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <FileDown className="w-4 h-4" />
+                    )}
+                    <span>تصدير PDF</span>
+                  </button>
+                )}
                 <button
                   onClick={() => exportDailyReportToExcel(selectedReport)}
                   className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer transition-colors"
@@ -880,7 +922,7 @@ export const MySubmissionsView: React.FC<Props> = ({
                       setSelectedReport(null);
                       setEditingReport(target);
                     }}
-                    className="px-4 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:hover:bg-amber-900/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer transition-colors"
+                    className="px-4 py-2 bg-violet-50 hover:bg-violet-100 text-violet-800 dark:bg-violet-950/70 dark:hover:bg-violet-900/60 dark:text-violet-300 border border-violet-200 dark:border-violet-800 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer transition-colors"
                   >
                     <Pencil className="w-4 h-4" />
                     <span>تعديل التقرير</span>

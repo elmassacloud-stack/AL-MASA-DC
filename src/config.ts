@@ -54,50 +54,50 @@ export const SUBMITTAL_STATUS_CONFIG: Record<SubmittalStatusCode, SubmittalStatu
     code: 'W',
     labelAr: 'قيد المراجعة (Under Review)',
     labelEn: 'Under Review',
-    badgeClass: 'bg-amber-100 text-amber-900 border-amber-300 dark:bg-amber-950/80 dark:text-amber-300 dark:border-amber-700',
-    bgLight: 'bg-amber-500',
-    textColor: 'text-amber-700 dark:text-amber-400',
-    borderClass: 'border-amber-400',
+    badgeClass: 'bg-[#F59E0B]/12 text-[#F59E0B] border-[#F59E0B]/35 dark:bg-[#F59E0B]/15 dark:text-[#F59E0B] dark:border-[#F59E0B]/40',
+    bgLight: 'bg-[#F59E0B]',
+    textColor: 'text-[#F59E0B]',
+    borderClass: 'border-[#F59E0B]',
     description: 'قيد تدقيق ومراجعة الاستشاري أو إدارة المشروع'
   },
   A: {
     code: 'A',
     labelAr: 'معتمد (Approved)',
     labelEn: 'Approved',
-    badgeClass: 'bg-emerald-100 text-emerald-900 border-emerald-300 dark:bg-emerald-950/80 dark:text-emerald-300 dark:border-emerald-700',
-    bgLight: 'bg-emerald-500',
-    textColor: 'text-emerald-700 dark:text-emerald-400',
-    borderClass: 'border-emerald-400',
+    badgeClass: 'bg-[#10B981]/12 text-[#10B981] border-[#10B981]/35 dark:bg-[#10B981]/15 dark:text-[#10B981] dark:border-[#10B981]/40',
+    bgLight: 'bg-[#10B981]',
+    textColor: 'text-[#10B981]',
+    borderClass: 'border-[#10B981]',
     description: 'معتمد بالكامل وبدون أي ملاحظات'
   },
   B: {
     code: 'B',
     labelAr: 'معتمد بملاحظات (Approved w/ comments)',
     labelEn: 'Approved with Comments',
-    badgeClass: 'bg-teal-100 text-teal-900 border-teal-300 dark:bg-teal-950/80 dark:text-teal-300 dark:border-teal-700',
-    bgLight: 'bg-teal-500',
-    textColor: 'text-teal-700 dark:text-teal-400',
-    borderClass: 'border-teal-400',
+    badgeClass: 'bg-[#10B981]/12 text-[#10B981] border-[#10B981]/35 dark:bg-[#10B981]/15 dark:text-[#10B981] dark:border-[#10B981]/40',
+    bgLight: 'bg-[#10B981]',
+    textColor: 'text-[#10B981]',
+    borderClass: 'border-[#10B981]',
     description: 'معتمد مع مراعاة ملاحظات الاستشاري المدونة'
   },
   C: {
     code: 'C',
     labelAr: 'إعادة تقديم (Resubmit)',
     labelEn: 'Revise & Resubmit',
-    badgeClass: 'bg-rose-100 text-rose-900 border-rose-300 dark:bg-rose-950/80 dark:text-rose-300 dark:border-rose-700',
-    bgLight: 'bg-rose-500',
-    textColor: 'text-rose-700 dark:text-rose-400',
-    borderClass: 'border-rose-400',
+    badgeClass: 'bg-[#FF0000]/12 text-[#FF0000] border-[#FF0000]/35 dark:bg-[#FF0000]/15 dark:text-[#FF0000] dark:border-[#FF0000]/40',
+    bgLight: 'bg-[#FF0000]',
+    textColor: 'text-[#FF0000]',
+    borderClass: 'border-[#FF0000]',
     description: 'يجب تعديل التقديم وإعادة إرساله للمراجعة'
   },
   D: {
     code: 'D',
     labelAr: 'مرفوض (Rejected)',
     labelEn: 'Rejected',
-    badgeClass: 'bg-red-200 text-red-950 border-red-400 dark:bg-red-950/90 dark:text-red-300 dark:border-red-800 font-bold',
-    bgLight: 'bg-red-600',
-    textColor: 'text-red-700 dark:text-red-400',
-    borderClass: 'border-red-500',
+    badgeClass: 'bg-[#FF0000]/15 text-[#FF0000] border-[#FF0000]/45 dark:bg-[#FF0000]/18 dark:text-[#FF0000] dark:border-[#FF0000]/50 font-bold',
+    bgLight: 'bg-[#FF0000]',
+    textColor: 'text-[#FF0000]',
+    borderClass: 'border-[#FF0000]',
     description: 'مرفوض كلياً ويتطلب إعداد تقديم جديد'
   },
   H: {
@@ -145,7 +145,7 @@ export const ISSUE_PRIORITY_CONFIG: Record<IssuePriority, { labelAr: string; bad
 export const WORK_DISCIPLINE_CONFIG: Record<WorkDiscipline, { labelAr: string; badgeClass: string }> = {
   civil_structural: {
     labelAr: 'أعمال مدنية وإنشائية',
-    badgeClass: 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/70 dark:text-amber-300 dark:border-amber-800'
+    badgeClass: 'bg-indigo-100 text-indigo-800 border-indigo-300 dark:bg-indigo-950/70 dark:text-indigo-300 dark:border-indigo-800'
   },
   architectural: {
     labelAr: 'أعمال معمارية ومباني',
@@ -153,7 +153,7 @@ export const WORK_DISCIPLINE_CONFIG: Record<WorkDiscipline, { labelAr: string; b
   },
   electrical: {
     labelAr: 'أعمال كهرباء وتيار خفيف',
-    badgeClass: 'bg-yellow-100 text-yellow-800 border-yellow-300 dark:bg-yellow-950/70 dark:text-yellow-300 dark:border-yellow-800'
+    badgeClass: 'bg-slate-100 text-slate-800 border-slate-300 dark:bg-slate-800/80 dark:text-slate-200 dark:border-slate-700'
   },
   mechanical: {
     labelAr: 'ميكانيكا وسباكة وتكييف (MEP)',
@@ -220,7 +220,7 @@ export const DELIVERABLE_STATUS_CONFIG: Record<
 > = {
   pending_receipt: {
     labelAr: 'في انتظار استلام الإدارة',
-    badgeClass: 'bg-amber-100 text-amber-900 border-amber-300 dark:bg-amber-950/80 dark:text-amber-300 dark:border-amber-800'
+    badgeClass: 'bg-violet-100 text-violet-900 border-violet-300 dark:bg-violet-950/75 dark:text-violet-300 dark:border-violet-800'
   },
   received: {
     labelAr: 'تم الاستلام والأرشفة',

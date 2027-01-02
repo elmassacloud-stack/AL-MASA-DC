@@ -1,5 +1,5 @@
 import { DailyReport, IssueReport, ExecutedWork, BoqWorkItem, WorkDiscipline } from '../types';
-import { SUBMITTAL_STATUS_CONFIG, WORK_DISCIPLINE_CONFIG } from '../config';
+import { WORK_DISCIPLINE_CONFIG } from '../config';
 
 /**
  * Export a single Daily Report to an Excel (.xlsx) workbook matching the original Excel form
@@ -16,43 +16,39 @@ export async function exportDailyReportToExcel(report: DailyReport): Promise<voi
     ['مرسل التقرير:', report.senderName, '', 'حالة الاعتماد:', report.status === 'reviewed' ? 'تمت المراجعة' : 'قيد المتابعة'],
     [''],
     ['الأعمال المقدمة (Submitted Works)'],
-    ['م', 'البند (Item Description)', 'رقم التقديم (Submittal No.)', 'REV', 'الموقف (Status)', 'وصف الموقف'],
+    ['م', 'البند (Item Description)', 'رقم التقديم (Submittal No.)', 'REV', 'الموقف (Status)'],
   ];
 
   // Submitted works rows
   if (report.submittedWorks.length === 0) {
-    rows.push(['-', 'لا توجد تقديمات مسجلة لهذا اليوم', '-', '-', '-', '-']);
+    rows.push(['-', 'لا توجد تقديمات مسجلة لهذا اليوم', '-', '-', '-']);
   } else {
     report.submittedWorks.forEach((item, idx) => {
-      const statusMeta = SUBMITTAL_STATUS_CONFIG[item.status];
       rows.push([
         idx + 1,
         item.itemDescription,
         item.submittalNumber,
         item.rev,
-        item.status,
-        statusMeta ? statusMeta.labelAr : item.status
+        item.status
       ]);
     });
   }
 
   rows.push(['']);
   rows.push(['الأعمال المستلمة (Received Works)']);
-  rows.push(['م', 'البند (Item Description)', 'رقم التقديم (Submittal No.)', 'REV', 'الموقف (Status)', 'وصف الموقف']);
+  rows.push(['م', 'البند (Item Description)', 'رقم التقديم (Submittal No.)', 'REV', 'الموقف (Status)']);
 
   // Received works rows
   if (report.receivedWorks.length === 0) {
-    rows.push(['-', 'لا توجد أعمال مستلمة مسجلة لهذا اليوم', '-', '-', '-', '-']);
+    rows.push(['-', 'لا توجد أعمال مستلمة مسجلة لهذا اليوم', '-', '-', '-']);
   } else {
     report.receivedWorks.forEach((item, idx) => {
-      const statusMeta = SUBMITTAL_STATUS_CONFIG[item.status];
       rows.push([
         idx + 1,
         item.itemDescription,
         item.submittalNumber,
         item.rev,
-        item.status,
-        statusMeta ? statusMeta.labelAr : item.status
+        item.status
       ]);
     });
   }
@@ -75,8 +71,7 @@ export async function exportDailyReportToExcel(report: DailyReport): Promise<voi
     { wch: 45 },  // البند
     { wch: 28 },  // رقم التقديم
     { wch: 8 },   // REV
-    { wch: 10 },  // الموقف
-    { wch: 32 }   // وصف الموقف
+    { wch: 12 }   // الموقف
   ];
 
   // Append worksheet

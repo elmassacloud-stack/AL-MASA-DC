@@ -771,11 +771,11 @@ export const PersonalNotesView: React.FC<Props> = ({ currentUser, personalNotes 
 
       {/* Past Incomplete Notes Rollover / Delete Banner */}
       {pastIncompleteNotes.length > 0 && (
-        <div className="bg-amber-50/70 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-800/60 rounded-2xl p-4">
+        <div className="bg-violet-50/70 dark:bg-violet-950/25 border border-violet-200 dark:border-violet-800/60 rounded-2xl p-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="min-w-0">
-              <div className="flex items-center gap-2 text-sm font-bold text-amber-900 dark:text-amber-200">
-                <Clock3 className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+              <div className="flex items-center gap-2 text-sm font-bold text-violet-900 dark:text-violet-200">
+                <Clock3 className="w-4 h-4 text-violet-600 dark:text-violet-400 shrink-0" />
                 <span>
                   لديك{' '}
                   <span className="tabular-nums font-extrabold">{pastIncompleteNotes.length}</span>{' '}
@@ -783,7 +783,7 @@ export const PersonalNotesView: React.FC<Props> = ({ currentUser, personalNotes 
                   أيام سابقة
                 </span>
               </div>
-              <p className="text-xs text-amber-800/80 dark:text-amber-300/80 mt-0.5">
+              <p className="text-xs text-violet-800/80 dark:text-violet-300/80 mt-0.5">
                 يمكنك ترحيلها لقائمة اليوم لمتابعة تنفيذها أو مسحها نهائياً.
               </p>
             </div>
@@ -802,7 +802,7 @@ export const PersonalNotesView: React.FC<Props> = ({ currentUser, personalNotes 
                 <button
                   type="button"
                   onClick={() => setConfirmClearOverdue(true)}
-                  className="px-3 py-2 rounded-xl border border-amber-300 dark:border-amber-700/70 bg-white dark:bg-slate-900 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                  className="px-3 py-2 rounded-xl border border-violet-300 dark:border-violet-700/70 bg-white dark:bg-slate-900 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   <span>مسح غير المكتمل</span>
@@ -829,7 +829,7 @@ export const PersonalNotesView: React.FC<Props> = ({ currentUser, personalNotes 
               <button
                 type="button"
                 onClick={() => setShowOverdueDetails((prev) => !prev)}
-                className="px-2.5 py-2 rounded-xl text-xs font-medium text-amber-900 dark:text-amber-200 hover:bg-amber-100/70 dark:hover:bg-amber-900/30 flex items-center gap-1 cursor-pointer"
+                className="px-2.5 py-2 rounded-xl text-xs font-medium text-violet-900 dark:text-violet-200 hover:bg-violet-100/70 dark:hover:bg-violet-900/30 flex items-center gap-1 cursor-pointer"
               >
                 <span>{showOverdueDetails ? 'إخفاء' : 'عرض'}</span>
                 {showOverdueDetails ? (
@@ -842,7 +842,7 @@ export const PersonalNotesView: React.FC<Props> = ({ currentUser, personalNotes 
           </div>
 
           {showOverdueDetails && (
-            <div className="mt-3 pt-3 border-t border-amber-200/80 dark:border-amber-800/50 divide-y divide-amber-200/60 dark:divide-amber-800/40">
+            <div className="mt-3 pt-3 border-t border-violet-200/80 dark:border-violet-800/50 divide-y divide-violet-200/60 dark:divide-violet-800/40">
               {pastIncompleteNotes.map((item) => (
                 <div
                   key={item.id}
@@ -973,13 +973,13 @@ export const PersonalNotesView: React.FC<Props> = ({ currentUser, personalNotes 
                       onClick={() => setNewStarred((prev) => !prev)}
                       className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
                         newStarred
-                          ? 'text-amber-500 bg-amber-50 dark:bg-amber-950/40'
-                          : 'text-slate-400 hover:text-amber-500 hover:bg-slate-100 dark:hover:bg-slate-800'
+                          ? 'text-violet-500 bg-violet-50 dark:bg-violet-950/40'
+                          : 'text-slate-400 hover:text-violet-500 hover:bg-slate-100 dark:hover:bg-slate-800'
                       }`}
                       aria-label={newStarred ? 'إلغاء تمييز المهمة كهامة' : 'تمييز المهمة كهامة'}
                       title={newStarred ? 'مهمة ذات أولوية' : 'تمييز بنجمة'}
                     >
-                      <Star className={`w-4 h-4 ${newStarred ? 'fill-amber-500' : ''}`} />
+                      <Star className={`w-4 h-4 ${newStarred ? 'fill-violet-500' : ''}`} />
                     </button>
                   </div>
                 </div>
@@ -1174,7 +1174,7 @@ export const PersonalNotesView: React.FC<Props> = ({ currentUser, personalNotes 
                                       note.isCompleted
                                         ? 'text-slate-400 dark:text-slate-500'
                                         : noteReminderIsDue
-                                          ? 'text-amber-600 dark:text-amber-400 font-semibold'
+                                          ? 'text-violet-600 dark:text-violet-400 font-semibold'
                                           : 'text-blue-600 dark:text-blue-400 font-medium'
                                     }`}
                                   >
@@ -1194,7 +1194,7 @@ export const PersonalNotesView: React.FC<Props> = ({ currentUser, personalNotes 
                                     <span aria-hidden="true">·</span>
                                   )}
                                 {note.carriedOverFrom && (
-                                  <span className="text-amber-600 dark:text-amber-400">
+                                  <span className="text-violet-600 dark:text-violet-400">
                                     مرحّلة من {note.carriedOverFrom}
                                   </span>
                                 )}
@@ -1234,14 +1234,14 @@ export const PersonalNotesView: React.FC<Props> = ({ currentUser, personalNotes 
                             onClick={() => void handleToggleNoteStar(note.id)}
                             className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
                               note.isStarred
-                                ? 'text-amber-500'
-                                : 'text-slate-300 dark:text-slate-600 hover:text-amber-500'
+                                ? 'text-violet-500'
+                                : 'text-slate-300 dark:text-slate-600 hover:text-violet-500'
                             }`}
                             aria-label={note.isStarred ? 'إزالة النجمة' : 'تمييز بنجمة'}
                             title={note.isStarred ? 'مهمة مميزة' : 'تمييز بنجمة'}
                           >
                             <Star
-                              className={`w-4 h-4 ${note.isStarred ? 'fill-amber-500' : ''}`}
+                              className={`w-4 h-4 ${note.isStarred ? 'fill-violet-500' : ''}`}
                             />
                           </button>
 
@@ -1548,7 +1548,7 @@ export const PersonalNotesView: React.FC<Props> = ({ currentUser, personalNotes 
                         {hasReminders && (
                           <span
                             className={`w-1.5 h-1 rounded-full ${
-                              isSelected ? 'bg-amber-300' : 'bg-amber-500'
+                              isSelected ? 'bg-violet-300' : 'bg-violet-500'
                             }`}
                           />
                         )}
@@ -1566,7 +1566,7 @@ export const PersonalNotesView: React.FC<Props> = ({ currentUser, personalNotes 
                 <span>مهام</span>
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-2 h-1 rounded-full bg-amber-500" />
+                <span className="w-2 h-1 rounded-full bg-violet-500" />
                 <span>تذكير</span>
               </span>
               <span className="inline-flex items-center gap-1.5">
@@ -1610,7 +1610,7 @@ export const PersonalNotesView: React.FC<Props> = ({ currentUser, personalNotes 
                 <div className="text-[11px] text-slate-500 dark:text-slate-400">تم التنفيذ</div>
               </div>
               <div>
-                <div className="text-lg font-bold tabular-nums text-amber-600 dark:text-amber-400">
+                <div className="text-lg font-bold tabular-nums text-violet-600 dark:text-violet-400">
                   {dayPending}
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400">متبقي</div>
@@ -1622,7 +1622,7 @@ export const PersonalNotesView: React.FC<Props> = ({ currentUser, personalNotes 
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5">
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <Bell className="w-4 h-4 text-amber-500" />
+                <Bell className="w-4 h-4 text-violet-500" />
                 <span>التذكيرات المجدولة</span>
               </h3>
               <span className="text-[11px] text-slate-400 tabular-nums">
@@ -1658,7 +1658,7 @@ export const PersonalNotesView: React.FC<Props> = ({ currentUser, personalNotes 
                         <p
                           className={`text-[11px] mt-0.5 tabular-nums ${
                             due
-                              ? 'text-amber-600 dark:text-amber-400 font-semibold'
+                              ? 'text-violet-600 dark:text-violet-400 font-semibold'
                               : 'text-slate-500 dark:text-slate-400'
                           }`}
                         >

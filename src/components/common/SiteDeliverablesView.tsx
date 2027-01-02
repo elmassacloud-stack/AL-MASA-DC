@@ -39,7 +39,7 @@ import {
   DeliverableUploadProgress
 } from '../../services/dataService';
 import { isR2UploadAbortedError } from '../../services/r2Storage';
-import { getAccessibleProjects, canAccessProject, canUserEdit } from '../../utils/accessControl';
+import { getAccessibleProjects, canAccessProject, canUserEdit, canExportPdf } from '../../utils/accessControl';
 import { matchesSmartSearch, prepareSmartSearchQuery } from '../../utils/smartSearch';
 import { GlassKpiStage, GlassKpiCard } from './GlassKpiCards';
 import { UploadProgressCard } from './UploadProgressCard';
@@ -80,6 +80,7 @@ export const SiteDeliverablesView: React.FC<Props> = ({
 }) => {
   const isAdmin = currentUser.role === 'admin';
   const canEdit = canUserEdit(currentUser);
+  const allowPdfExport = canExportPdf(currentUser);
   const accessibleProjects = useMemo(
     () => getAccessibleProjects(currentUser, projects),
     [currentUser, projects]
@@ -606,19 +607,21 @@ export const SiteDeliverablesView: React.FC<Props> = ({
             )}
           </div>
 
-          <button
-            type="button"
-            disabled={filteredDeliverables.length === 0 || isExportingPdf}
-            onClick={() => void handleExportPdf()}
-            className="flex-1 sm:flex-initial min-h-[40px] px-3.5 py-2.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
-          >
-            {isExportingPdf ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <FileDown className="w-4 h-4" />
-            )}
-            <span>{isExportingPdf ? 'جاري التصدير...' : `تصدير PDF (${filteredDeliverables.length})`}</span>
-          </button>
+          {allowPdfExport && (
+            <button
+              type="button"
+              disabled={filteredDeliverables.length === 0 || isExportingPdf}
+              onClick={() => void handleExportPdf()}
+              className="flex-1 sm:flex-initial min-h-[40px] px-3.5 py-2.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
+            >
+              {isExportingPdf ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <FileDown className="w-4 h-4" />
+              )}
+              <span>{isExportingPdf ? 'جاري التصدير...' : `تصدير PDF (${filteredDeliverables.length})`}</span>
+            </button>
+          )}
 
           {canEdit && (
             <button
@@ -670,7 +673,7 @@ export const SiteDeliverablesView: React.FC<Props> = ({
           </div>
 
           {uploadProjects.length === 0 ? (
-            <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-xs sm:text-sm text-amber-800 dark:text-amber-300 font-semibold flex items-center gap-2">
+            <div className="p-4 rounded-xl bg-violet-50 dark:bg-violet-950/60 border border-violet-200 dark:border-violet-800 text-xs sm:text-sm text-violet-800 dark:text-violet-300 font-semibold flex items-center gap-2">
               <ShieldAlert className="w-4 h-4 shrink-0" />
               <span>لا توجد مشاريع مسجلة في النظام حالياً. يرجى التواصل مع مسؤول النظام لإضافة مشروع.</span>
             </div>
@@ -1379,7 +1382,7 @@ export const SiteDeliverablesView: React.FC<Props> = ({
                     return (
                       <div className="space-y-2">
                         {currentSheet.truncated && (
-                          <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-xs font-semibold text-amber-800 dark:text-amber-200">
+                          <div className="p-2.5 rounded-xl bg-violet-50 dark:bg-violet-950/50 border border-violet-200 dark:border-violet-800 text-xs font-semibold text-violet-800 dark:text-violet-200">
                             يتم عرض أول 250 صفاً فقط في المعاينة السريعة من أصل {currentSheet.totalRows} صف. لتحميل الملف كاملاً اضغط «تحميل Excel».
                           </div>
                         )}
@@ -1471,7 +1474,7 @@ export const SiteDeliverablesView: React.FC<Props> = ({
                 type="button"
                 disabled={isUpdatingReview}
                 onClick={() => handleUpdateReview('needs_revision')}
-                className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 <RotateCcw className="w-4 h-4" />
                 <span>طلب مراجعة / إعادة إرسال</span>

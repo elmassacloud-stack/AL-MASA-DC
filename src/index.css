@@ -10,6 +10,7 @@
   :root {
     --font-cairo: 'Inter', 'Alexandria', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     --font-mono: 'Inter', 'Alexandria', sans-serif;
+    color-scheme: light;
 
     /* Light Mode Chart Tokens */
     --chart-grid: rgba(148, 163, 184, 0.25);
@@ -19,47 +20,87 @@
     --chart-in-progress: #3b82f6;
     --chart-mid: #2563eb;
     --chart-pending: #f59e0b;
-    --chart-overdue: #f43f5e;
-    --chart-hold: #7c3aed;
+    --chart-overdue: #ff0000;
+    --chart-hold: #6366f1;
     --chart-track: #e2e8f0;
+    --chart-other: #64748b;
+    --chart-planned: #cbd5e1;
+    --chart-series-1: #2563eb;
+    --chart-series-2: #10b981;
+    --chart-series-3: #f59e0b;
+    --chart-series-4: #06b6d4;
+    --chart-series-5: #1d4ed8;
+    --chart-series-6: #ff0000;
+    --chart-series-7: #64748b;
+    --chart-series-8: #94a3b8;
+    --chart-code-a: #10b981;
+    --chart-code-b: #10b981;
+    --chart-code-w: #f59e0b;
+    --chart-code-c: #ff0000;
+    --chart-code-d: #ff0000;
+    --chart-code-h: #6366f1;
+    --chart-code-other: #94a3b8;
   }
 
   /* ==========================================================================
-     TRUE-DARK GRAPHITE & AMBER PALETTE (Dark Mode Only — Zero Blue Tint)
+     OBSIDIAN PRO DARK MODE — Layered Deep Obsidian + Full Semantic Clarity
      ========================================================================== */
   .dark {
-    --color-slate-950: #08090c;
-    --color-slate-900: #121212;
-    --color-slate-800: #1a1a1a;
-    --color-slate-700: #262626;
-    --color-slate-600: #52525b;
-    --color-slate-500: #71717a;
-    --color-slate-400: #a1a1aa;
-    --color-slate-300: #d4d4d8;
-    --color-slate-200: #e4e4e7;
-    --color-slate-100: #f4f4f5;
-    --color-slate-50: #fafafa;
+    color-scheme: dark;
 
-    --color-blue-950: #1f190c !important;
-    --color-blue-900: #2e240e !important;
-    --color-blue-800: #4a3812 !important;
-    --color-blue-700: #d97706 !important;
-    --color-blue-600: #f59e0b !important;
-    --color-blue-500: #f59e0b !important;
-    --color-blue-400: #f59e0b !important;
-    --color-blue-300: #fbbf24 !important;
+    /* Core 4-Tier Obsidian Neutral Scale (Canvas -> Surface -> Elevated -> Border) */
+    --color-slate-950: #0b0d11;
+    --color-slate-900: #13161c;
+    --color-slate-800: #1a1e26;
+    --color-slate-700: #272c37;
+    --color-slate-600: #4b5565;
+    --color-slate-500: #768396;
+    --color-slate-400: #9aa6b8;
+    --color-slate-300: #cbd5e1;
+    --color-slate-200: #e2e8f0;
+    --color-slate-100: #f1f5f9;
+    --color-slate-50: #f8fafc;
 
-    /* Dark Mode Chart Tokens */
-    --chart-grid: #1f1f1f;
-    --chart-tick: #a1a1aa;
-    --chart-cursor: rgba(245, 158, 11, 0.08);
-    --chart-completed: #34d399;
-    --chart-in-progress: #f59e0b;
-    --chart-mid: #f59e0b;
-    --chart-pending: #fbbf24;
-    --chart-overdue: #f87171;
-    --chart-hold: #a1a1aa;
-    --chart-track: #262626;
+    /* Dark Mode Chart Tokens — High-Contrast Semantic Palette */
+    --chart-grid: #232834;
+    --chart-tick: #9aa6b8;
+    --chart-cursor: rgba(56, 189, 248, 0.1);
+    --chart-completed: #10b981;
+    --chart-in-progress: #38bdf8;
+    --chart-mid: #3b82f6;
+    --chart-pending: #f59e0b;
+    --chart-overdue: #ff0000;
+    --chart-hold: #818cf8;
+    --chart-track: #1f2430;
+    --chart-other: #64748b;
+    --chart-planned: #313847;
+    --chart-series-1: #38bdf8;
+    --chart-series-2: #10b981;
+    --chart-series-3: #f59e0b;
+    --chart-series-4: #c084fc;
+    --chart-series-5: #3b82f6;
+    --chart-series-6: #ff0000;
+    --chart-series-7: #14b8a6;
+    --chart-series-8: #64748b;
+    --chart-code-a: #10b981;
+    --chart-code-b: #10b981;
+    --chart-code-w: #f59e0b;
+    --chart-code-c: #ff0000;
+    --chart-code-d: #ff0000;
+    --chart-code-h: #818cf8;
+    --chart-code-other: #64748b;
+
+    /* Named Signature Tokens for Dark Mode */
+    --dc-dark-bg: #0b0d11;
+    --dc-dark-surface: #13161c;
+    --dc-dark-elevated: #1a1e26;
+    --dc-dark-active: #222733;
+    --dc-dark-active-hover: #2b3140;
+    --dc-dark-border: #252a35;
+    --dc-dark-active-border: #3a4254;
+    --dc-gold-light: #ffd04d;
+    --dc-gold: #f5b301;
+    --dc-gold-deep: #d99e00;
   }
 
   html,
@@ -118,49 +159,143 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Dark Mode crisp #262626 borders and high-contrast solid amber buttons */
+/* ==========================================================================
+   DARK MODE — Obsidian Pro Elevation, Borders, Semantic CTAs, Tables & Inputs
+   ========================================================================== */
+.dark,
+.dark body {
+  background-color: #0b0d11;
+  color: #e2e8f0;
+}
+
+/* Crisp structural hairlines across cards, modals, and dividers */
 .dark .border-slate-800,
-.dark .dark\:border-slate-800 {
-  border-color: #262626;
+.dark .dark\:border-slate-800,
+.dark .dark\:border-\[\#2A2B30\] {
+  border-color: #252a35;
 }
 
 .dark .divide-slate-800 > :not(:last-child),
-.dark .dark\:divide-slate-800 > :not(:last-child) {
-  border-color: #262626;
+.dark .dark\:divide-slate-800 > :not(:last-child),
+.dark .dark\:divide-\[\#2A2B30\] > :not(:last-child) {
+  border-color: #222733;
 }
 
+/* Subtle top sheen & grounded elevation so primary cards pop cleanly off #0B0D11 */
+.dark .dc-main-fluid .rounded-2xl[class*="dark:bg-slate-900"],
+.dark .dc-main-fluid .rounded-3xl[class*="dark:bg-slate-900"],
+.dark .dc-main-fluid .rounded-xl[class*="dark:bg-slate-900"],
+.dark .dc-main-fluid .rounded-2xl[class*="dark:bg-[#131417]"],
+.dark .dc-main-fluid .rounded-3xl[class*="dark:bg-[#131417]"],
+.dark .dc-main-fluid .rounded-xl[class*="dark:bg-[#131417]"] {
+  background-color: #13161c;
+  border-color: #252a35;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.035),
+    0 8px 24px -14px rgba(0, 0, 0, 0.72);
+}
+
+/* Dense tables in Dark Mode: crisp headers, subtle zebra striping, brand-tinted hover */
+.dark .dc-main-fluid table thead tr,
+.dark .dc-main-fluid table thead th {
+  border-color: #28303e;
+}
+
+.dark .dc-main-fluid table tbody tr {
+  border-color: #202530;
+  transition: background-color 0.15s ease;
+}
+
+.dark .dc-main-fluid table tbody tr:nth-child(even) {
+  background-color: rgba(255, 255, 255, 0.018);
+}
+
+.dark .dc-main-fluid table tbody tr:hover {
+  background-color: color-mix(in srgb, var(--brand-primary, #3b82f6) 9%, #161a22);
+}
+
+/* Clearer form inputs, selects & textareas in Dark Mode */
+.dark .dc-main-fluid input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+.dark .dc-main-fluid select,
+.dark .dc-main-fluid textarea {
+  border-color: #2b3240;
+}
+
+.dark .dc-main-fluid input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):focus,
+.dark .dc-main-fluid select:focus,
+.dark .dc-main-fluid textarea:focus {
+  border-color: var(--brand-primary, #3b82f6);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand-primary, #3b82f6) 28%, transparent);
+}
+
+/* Dark Mode Primary & Semantic CTA Polish (Preserves Brand & Semantic Colors!) */
 .dark .bg-blue-600.text-white,
-.dark .bg-blue-700.text-white {
-  background-color: #f59e0b;
-  color: #0a0a0a;
+.dark .bg-blue-700.text-white,
+.dark .bg-emerald-600.text-white,
+.dark .bg-violet-600.text-white,
+.dark .bg-orange-600.text-white,
+.dark .bg-indigo-600.text-white,
+.dark .bg-teal-600.text-white {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 4px 14px -4px rgba(0, 0, 0, 0.55);
 }
 
-.dark .bg-blue-600.text-white:hover,
-.dark .bg-blue-700.text-white:hover {
-  background-color: #d97706;
-  color: #0a0a0a;
+.dark .bg-rose-600.text-white,
+.dark .bg-red-600.text-white {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 4px 14px -4px rgba(225, 29, 72, 0.35);
 }
 
-/* Dark Mode Top Hero Banner: matte graphite #141414 + 1px #2E2E2E + sharp 4px #F59E0B right accent bar */
+.dark .dc-gold-cta {
+  background-color: var(--brand-primary, #2563eb);
+  border: 1px solid color-mix(in srgb, var(--brand-primary, #3b82f6) 65%, #ffffff);
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 6px 18px -6px color-mix(in srgb, var(--brand-primary, #2563eb) 55%, transparent);
+}
+
+.dark .dc-gold-cta:hover {
+  background-color: var(--brand-primary-hover, #1d4ed8);
+  color: #ffffff;
+}
+
+/* Dark Mode Top Hero Banner: Obsidian #13161C + TieMAS Gold (#F5B301) Glow & Right Accent Rail */
 .dark .dc-dashboard-hero {
-  background-color: #141414 !important;
-  background-image: none !important;
-  border: 1px solid #2e2e2e !important;
-  border-right: 4px solid #f59e0b !important;
-  box-shadow: none !important;
+  background-color: #13161c !important;
+  background-image:
+    radial-gradient(
+      ellipse at top left,
+      rgba(245, 179, 1, 0.16),
+      transparent 58%
+    ),
+    radial-gradient(
+      ellipse at bottom right,
+      rgba(245, 179, 1, 0.09),
+      transparent 52%
+    ) !important;
+  border: 1px solid #262c38 !important;
+  border-right: 4px solid #f5b301 !important;
+  box-shadow:
+    inset 0 1px 0 rgba(245, 179, 1, 0.09),
+    0 12px 30px -16px rgba(0, 0, 0, 0.8) !important;
 }
 
 .dark .dc-dashboard-hero-pdf-btn {
-  background-color: #dc2626 !important;
-  border: 1px solid #dc2626 !important;
-  color: #ffffff !important;
-  box-shadow: none !important;
-  backdrop-filter: none !important;
+  background-color: rgba(255, 255, 255, 0.07) !important;
+  background-image: none !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  color: #f8fafc !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+  backdrop-filter: blur(8px) !important;
 }
 
 .dark .dc-dashboard-hero-pdf-btn:hover {
-  background-color: #b91c1c !important;
-  border-color: #b91c1c !important;
+  background-color: rgba(245, 179, 1, 0.2) !important;
+  border-color: rgba(245, 179, 1, 0.55) !important;
+  color: #ffffff !important;
 }
 
 .pb-safe {
@@ -196,14 +331,14 @@
 }
 
 .dark ::-webkit-scrollbar-thumb {
-  background: #2e2e2e;
+  background: #2b3240;
 }
 
 .dark ::-webkit-scrollbar-thumb:hover {
-  background: #52525b;
+  background: #4b5568;
 }
 
-/* Optional Industrial Orange executive style (Light Mode only; Dark Mode uses matte graphite) */
+/* Optional Industrial Orange executive style (Light Mode only; Dark Mode uses Obsidian + Brand Accent) */
 :root:not(.dark)[data-brand-style="industrial-orange"] .dc-dashboard-hero {
   background-color: #161618;
   background-image:
@@ -337,5 +472,3 @@
     max-width: calc(100vw - 1rem);
   }
 }
-
-

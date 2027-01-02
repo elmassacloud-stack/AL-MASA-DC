@@ -41,7 +41,6 @@ const ALLOWED_CATEGORIES = new Set([
   'reports',
   'executed-works',
   'expenses',
-  'project-reviews',
   'excel-logs'
 ]);
 
@@ -96,7 +95,7 @@ const ALLOWED_MIME_TYPES = new Set([
 
 const SAFE_ID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
 const STRICT_DC_KEY_REGEX =
-  /^dc\/(deliverables|tasks|reports|executed-works|expenses|project-reviews|excel-logs)\/[a-zA-Z0-9_-]{1,128}\/[a-zA-Z0-9_-]{1,128}\/[a-zA-Z0-9._-]{1,180}$/;
+  /^dc\/(deliverables|tasks|reports|executed-works|expenses|excel-logs)\/[a-zA-Z0-9_-]{1,128}\/[a-zA-Z0-9_-]{1,128}\/[a-zA-Z0-9._-]{1,180}$/;
 
 function cleanEnv(name: string): string {
   const raw = process.env[name];
@@ -230,8 +229,6 @@ interface AuthorizedUserProfile {
   accessMode: string;
   allProjects: boolean;
   assignedProjects: string[];
-  reviewAllProjects: boolean;
-  reviewAssignedProjects: string[];
   canAccessExecutedWorks: boolean;
   allowedTabs: string[] | null;
 }
@@ -302,8 +299,6 @@ function parseUserProfile(fields: FirestoreFields): AuthorizedUserProfile {
     accessMode: readFsString(fields, 'accessMode'),
     allProjects: readFsBool(fields, 'allProjects') === true,
     assignedProjects: readFsStringArray(fields, 'assignedProjects'),
-    reviewAllProjects: readFsBool(fields, 'reviewAllProjects') === true,
-    reviewAssignedProjects: readFsStringArray(fields, 'reviewAssignedProjects'),
     canAccessExecutedWorks: readFsBool(fields, 'canAccessExecutedWorks') !== false,
     allowedTabs: hasExplicitAllowedTabs ? readFsStringArray(fields, 'allowedTabs') : null
   };
@@ -398,8 +393,6 @@ async function authorizeR2ObjectDelete(
   }
   const [, category, scopeId, fileId] = parts;
   const hasProject = (pid: string) => Boolean(pid && (user.allProjects || user.assignedProjects.includes(pid)));
-  const hasReviewProject = (pid: string) =>
-    Boolean(pid && (user.reviewAllProjects || user.reviewAssignedProjects.includes(pid)));
 
   let allowed = false;
   switch (category) {
@@ -442,13 +435,6 @@ async function authorizeR2ObjectDelete(
             readFsString(docFields, 'authorId') === uid &&
             readFsString(docFields, 'reviewStatus') === 'pending';
         }
-      }
-      break;
-    }
-    case 'project-reviews': {
-      const docFields = await fetchFirestoreDocument('projectReviews', scopeId, idToken);
-      if (docFields) {
-        allowed = hasReviewProject(readFsString(docFields, 'projectId'));
       }
       break;
     }

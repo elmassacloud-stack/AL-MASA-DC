@@ -90,6 +90,7 @@
         "senderId": { "type": "string", "maxLength": 128 },
         "senderName": { "type": "string", "maxLength": 150 },
         "senderEmail": { "type": "string", "maxLength": 200 },
+        "senderRole": { "type": "string", "enum": ["admin", "site"] },
         "originalSenderName": { "type": "string", "maxLength": 150 },
         "originalSenderEmail": { "type": "string", "maxLength": 200 },
         "identitySyncedAt": { "type": "string", "maxLength": 64 },
@@ -99,6 +100,14 @@
         "attachments": { "type": "array" },
         "status": { "type": "string", "enum": ["submitted", "reviewed", "needs_revision"] },
         "adminFeedback": { "type": "string", "maxLength": 2000 },
+        "deliveredBy": {
+          "type": "object",
+          "description": "Map keyed by userId storing app-open delivery receipts ({ userId, userName, role, seenAt }) (max 50 entries)."
+        },
+        "seenBy": {
+          "type": "object",
+          "description": "Map keyed by userId storing read/seen receipts ({ userId, userName, role, seenAt }) (max 50 entries)."
+        },
         "createdAt": { "type": "string", "maxLength": 64 },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
@@ -122,6 +131,10 @@
         "status": { "type": "string", "enum": ["new", "in_progress", "resolved"] },
         "adminComment": { "type": "string", "maxLength": 2000 },
         "resolvedAt": { "type": "string", "maxLength": 64 },
+        "seenBy": {
+          "type": "object",
+          "description": "Map keyed by userId storing read/seen receipts ({ userId, userName, role, seenAt }) for admins who viewed the issue (max 50 entries)."
+        },
         "createdAt": { "type": "string", "maxLength": 64 },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
@@ -148,6 +161,14 @@
         "proofNote": { "type": "string", "maxLength": 2000 },
         "proofAttachment": { "type": "string", "maxLength": 1000 },
         "attachments": { "type": "array" },
+        "deliveredBy": {
+          "type": "object",
+          "description": "Map keyed by userId storing app-open delivery receipts ({ userId, userName, role, seenAt }) for site users (max 50 entries)."
+        },
+        "seenBy": {
+          "type": "object",
+          "description": "Map keyed by userId storing read/seen receipts ({ userId, userName, role, seenAt }) for site users who viewed the task (max 50 entries)."
+        },
         "createdAt": { "type": "string", "maxLength": 64 },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
@@ -166,6 +187,14 @@
         "createdBy": { "type": "string", "maxLength": 128 },
         "authorName": { "type": "string", "maxLength": 150 },
         "readBy": { "type": "array" },
+        "deliveredBy": {
+          "type": "object",
+          "description": "Map keyed by userId storing app-open delivery receipts ({ userId, userName, role, seenAt }) for site users (max 50 entries)."
+        },
+        "seenBy": {
+          "type": "object",
+          "description": "Map keyed by userId storing read/seen receipts ({ userId, userName, role, seenAt }) for site users who read the announcement (max 50 entries)."
+        },
         "createdAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "title", "content", "targetProjects", "isUrgent", "createdBy", "authorName", "readBy", "createdAt"]

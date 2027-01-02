@@ -10,7 +10,12 @@ const memoryStorageFallback = new Map<string, string>();
 const memoryJsonCache = new Map<string, unknown>();
 const lastPersistedSerialized = new Map<string, string>();
 const pendingStorageTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const keyVersions = new Map<string, number>();
 const STORAGE_DEBOUNCE_MS = 300;
+
+function bumpKeyVersion(key: string): void {
+  keyVersions.set(key, (keyVersions.get(key) ?? 0) + 1);
+}
 
 function isQuotaExceededError(err: unknown): boolean {
   if (typeof DOMException !== 'undefined' && err instanceof DOMException) {
@@ -90,6 +95,24 @@ if (typeof window !== 'undefined') {
 }
 
 export const safeStorage = {
+  getVersion(key: string): number {
+    return keyVersions.get(key) ?? 0;
+  },
+  getJson<T>(key: string, fallback: T): T {
+    if (memoryJsonCache.has(key)) {
+      const cached = memoryJsonCache.get(key);
+      return (cached === undefined ? fallback : cached) as T;
+    }
+    const raw = this.getItem(key);
+    if (!raw) return fallback;
+    try {
+      const parsed = JSON.parse(raw) as T;
+      memoryJsonCache.set(key, parsed);
+      return parsed;
+    } catch {
+      return fallback;
+    }
+  },
   getItem(key: string): string | null {
     if (memoryStorageFallback.has(key)) {
       return memoryStorageFallback.get(key) ?? null;
@@ -118,20 +141,32 @@ export const safeStorage = {
     }
   },
   setItem(key: string, value: string): void {
-    memoryJsonCache.delete(key);
     const prevMem = memoryStorageFallback.get(key);
-    if (prevMem === value && lastPersistedSerialized.get(key) === value) {
+    if (!memoryJsonCache.has(key) && prevMem === value && lastPersistedSerialized.get(key) === value) {
       return;
     }
+    memoryJsonCache.delete(key);
     memoryStorageFallback.set(key, value);
+    bumpKeyVersion(key);
     if (lastPersistedSerialized.get(key) === value) {
       return;
     }
     scheduleStorageFlush(key);
   },
   setJson(key: string, value: unknown): void {
-    memoryJsonCache.set(key, value);
+    const prev = memoryJsonCache.get(key);
+    let nextValue = value;
+    // Ensure a fresh top-level reference if a caller mutated the cached array/object in place
+    if (prev === value) {
+      if (Array.isArray(value)) {
+        nextValue = [...value];
+      } else if (value && typeof value === 'object') {
+        nextValue = { ...(value as Record<string, unknown>) };
+      }
+    }
+    memoryJsonCache.set(key, nextValue);
     memoryStorageFallback.delete(key);
+    bumpKeyVersion(key);
     scheduleStorageFlush(key);
   },
   removeItem(key: string): void {
@@ -143,6 +178,7 @@ export const safeStorage = {
     memoryJsonCache.delete(key);
     memoryStorageFallback.delete(key);
     lastPersistedSerialized.delete(key);
+    bumpKeyVersion(key);
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.removeItem(key);
@@ -166,8 +202,6 @@ export const STORAGE_KEYS = {
   NOTIFICATIONS: 'dc_notifications_v2',
   PERSONAL_NOTES: 'dc_personal_notes_v2',
   PERSONAL_EXPENSES: 'dc_personal_expenses_v1',
-  REVIEW_PROJECTS: 'dc_review_projects_v1',
-  PROJECT_REVIEWS: 'dc_project_reviews_v1',
   ACTIVITY_LOGS: 'dc_activity_logs_v2',
   EXCEL_LOGS: 'dc_shared_excel_logs_v2',
   CURRENT_USER: 'dc_active_user_v2',
@@ -234,8 +268,6 @@ export function normalizeUserProfile(
     canEditDailyReports: role === 'admin' ? true : raw.canEditDailyReports !== false,
     allowedTabs: normalizedTabs,
     assignedProjects: normalizeAssignedProjectsList(raw.assignedProjects),
-    reviewAllProjects: role === 'admin' ? true : raw.reviewAllProjects === true,
-    reviewAssignedProjects: normalizeAssignedProjectsList(raw.reviewAssignedProjects),
     status: raw.status === 'disabled' ? 'disabled' : 'active',
     phone: raw.phone ? String(raw.phone).trim().slice(0, 40) : undefined,
     photoUrl:
@@ -271,8 +303,6 @@ export interface CreateUserPayload {
   canEditDailyReports?: boolean;
   allowedTabs?: AppTabId[];
   assignedProjects: string[];
-  reviewAllProjects?: boolean;
-  reviewAssignedProjects?: string[];
   phone?: string;
 }
 

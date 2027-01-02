@@ -46,22 +46,21 @@ export interface DeliverablesDomainContext {
   notify: () => void;
 }
 
+const EMPTY_DELIVERABLES: SiteDeliverable[] = [];
+
 export function getSiteDeliverables(): SiteDeliverable[] {
-  try {
-    const data = safeStorage.getItem(STORAGE_KEYS.SITE_DELIVERABLES);
-    if (!data) return [];
-    return JSON.parse(data) as SiteDeliverable[];
-  } catch {
-    return [];
-  }
+  const parsed = safeStorage.getJson<SiteDeliverable[]>(
+    STORAGE_KEYS.SITE_DELIVERABLES,
+    EMPTY_DELIVERABLES
+  );
+  return Array.isArray(parsed) ? parsed : EMPTY_DELIVERABLES;
 }
 
 export function removeDeliverablesFromLocalState(deletedIds: string[], notify: () => void): void {
   if (deletedIds.length === 0) return;
   try {
-    const stored = safeStorage.getItem(STORAGE_KEYS.SITE_DELIVERABLES);
-    if (!stored) return;
-    const list: SiteDeliverable[] = JSON.parse(stored);
+    const list = getSiteDeliverables();
+    if (list.length === 0) return;
     const idSet = new Set(deletedIds);
     const filtered = list.filter((d) => !idSet.has(d.id));
     if (filtered.length !== list.length) {

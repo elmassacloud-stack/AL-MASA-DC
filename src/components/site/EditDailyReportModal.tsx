@@ -569,8 +569,8 @@ export const EditDailyReportModal: React.FC<Props> = ({
         {/* Scrollable Form Body */}
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
           {report.adminFeedback && (
-            <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
-              <MessageSquare className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div className="p-3.5 rounded-xl bg-violet-50 dark:bg-violet-950/40 border border-violet-200 dark:border-violet-800 text-xs text-violet-900 dark:text-violet-200 flex items-start gap-2.5">
+              <MessageSquare className="w-4 h-4 text-violet-600 shrink-0 mt-0.5" />
               <div>
                 <span className="font-bold block">ملاحظات الإدارة السابقة على هذا التقرير:</span>
                 <p className="mt-0.5 leading-relaxed">{report.adminFeedback}</p>
@@ -744,15 +744,16 @@ export const EditDailyReportModal: React.FC<Props> = ({
                           className="col-span-4 h-9 px-2 text-xs text-center bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg font-mono dark:text-white"
                         />
                         <select
+                          dir="ltr"
                           value={row.status}
                           onChange={(e) => updateSubmittedRow(index, 'status', e.target.value as SubmittalStatusCode)}
-                          className={`col-span-8 h-9 px-2 text-xs font-semibold rounded-lg border ${
+                          className={`col-span-8 h-9 px-2 text-xs font-mono font-bold text-center rounded-lg border ${
                             SUBMITTAL_STATUS_CONFIG[row.status]?.badgeClass || ''
                           }`}
                         >
                           {statusOptions.map((code) => (
-                            <option key={code} value={code} className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white">
-                              {code} - {SUBMITTAL_STATUS_CONFIG[code].labelAr}
+                            <option key={code} value={code} className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white font-mono font-bold">
+                              {code}
                             </option>
                           ))}
                         </select>
@@ -863,6 +864,7 @@ export const EditDailyReportModal: React.FC<Props> = ({
                       </td>
                       <td className="py-2 px-3 text-center">
                         <select
+                          dir="ltr"
                           value={row.status}
                           onChange={(e) =>
                             updateSubmittedRow(
@@ -871,7 +873,7 @@ export const EditDailyReportModal: React.FC<Props> = ({
                               e.target.value as SubmittalStatusCode
                             )
                           }
-                          className={`w-full py-1.5 px-2 text-xs font-semibold rounded-lg border focus:ring-2 focus:ring-blue-500 focus:outline-none ${
+                          className={`w-full py-1.5 px-2 text-xs font-mono font-bold text-center rounded-lg border focus:ring-2 focus:ring-blue-500 focus:outline-none ${
                             SUBMITTAL_STATUS_CONFIG[row.status]?.badgeClass || ''
                           }`}
                         >
@@ -879,9 +881,9 @@ export const EditDailyReportModal: React.FC<Props> = ({
                             <option
                               key={code}
                               value={code}
-                              className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white"
+                              className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white font-mono font-bold"
                             >
-                              {code} - {SUBMITTAL_STATUS_CONFIG[code].labelAr}
+                              {code}
                             </option>
                           ))}
                         </select>
@@ -1012,15 +1014,16 @@ export const EditDailyReportModal: React.FC<Props> = ({
                           className="col-span-4 h-9 px-2 text-xs text-center bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg font-mono dark:text-white"
                         />
                         <select
+                          dir="ltr"
                           value={row.status}
                           onChange={(e) => updateReceivedRow(index, 'status', e.target.value as SubmittalStatusCode)}
-                          className={`col-span-8 h-9 px-2 text-xs font-semibold rounded-lg border ${
+                          className={`col-span-8 h-9 px-2 text-xs font-mono font-bold text-center rounded-lg border ${
                             SUBMITTAL_STATUS_CONFIG[row.status]?.badgeClass || ''
                           }`}
                         >
                           {statusOptions.map((code) => (
-                            <option key={code} value={code} className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white">
-                              {code} - {SUBMITTAL_STATUS_CONFIG[code].labelAr}
+                            <option key={code} value={code} className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white font-mono font-bold">
+                              {code}
                             </option>
                           ))}
                         </select>
@@ -1131,6 +1134,7 @@ export const EditDailyReportModal: React.FC<Props> = ({
                       </td>
                       <td className="py-2 px-3 text-center">
                         <select
+                          dir="ltr"
                           value={row.status}
                           onChange={(e) =>
                             updateReceivedRow(
@@ -1139,7 +1143,7 @@ export const EditDailyReportModal: React.FC<Props> = ({
                               e.target.value as SubmittalStatusCode
                             )
                           }
-                          className={`w-full py-1.5 px-2 text-xs font-semibold rounded-lg border focus:ring-2 focus:ring-emerald-500 focus:outline-none ${
+                          className={`w-full py-1.5 px-2 text-xs font-mono font-bold text-center rounded-lg border focus:ring-2 focus:ring-emerald-500 focus:outline-none ${
                             SUBMITTAL_STATUS_CONFIG[row.status]?.badgeClass || ''
                           }`}
                         >
@@ -1147,9 +1151,9 @@ export const EditDailyReportModal: React.FC<Props> = ({
                             <option
                               key={code}
                               value={code}
-                              className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white"
+                              className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white font-mono font-bold"
                             >
-                              {code} - {SUBMITTAL_STATUS_CONFIG[code].labelAr}
+                              {code}
                             </option>
                           ))}
                         </select>
@@ -1451,7 +1455,7 @@ export const EditDailyReportModal: React.FC<Props> = ({
             </div>
 
             {pasteClipboardError && (
-              <div className="px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-xs font-semibold flex items-center gap-2">
+              <div className="px-3 py-2 rounded-xl bg-violet-50 dark:bg-violet-950/60 border border-violet-200 dark:border-violet-800 text-violet-800 dark:text-violet-300 text-xs font-semibold flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{pasteClipboardError}</span>
               </div>
@@ -1542,7 +1546,7 @@ export const EditDailyReportModal: React.FC<Props> = ({
                             dir="ltr"
                           >
                             {item.submittalNumber || (
-                              <span className="text-amber-600 dark:text-amber-400">—</span>
+                              <span className="text-violet-600 dark:text-violet-400">—</span>
                             )}
                           </td>
                           <td className="py-1.5 px-2.5 text-center font-mono text-slate-700 dark:text-slate-300">

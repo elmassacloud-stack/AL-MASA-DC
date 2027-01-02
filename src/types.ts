@@ -12,7 +12,6 @@ export type AppTabId =
   | 'excel-logs-dashboard'
   | 'excel-logs-upload-center'
   | 'project-archive'
-  | 'project-reviews'
   | 'dashboard'
   | 'issues'
   | 'report-issue'
@@ -65,6 +64,15 @@ export interface ReportAttachmentChunk {
   data: string;
 }
 
+export interface SeenReceipt {
+  userId: string;
+  userName: string;
+  role: UserRole;
+  seenAt: string; // ISO timestamp
+}
+
+export type SeenByMap = Record<string, SeenReceipt>;
+
 export interface DailyReport {
   id: string;
   projectId: string;
@@ -73,6 +81,7 @@ export interface DailyReport {
   senderId: string;
   senderName: string;
   senderEmail: string;
+  senderRole?: UserRole;
   originalSenderName?: string;
   originalSenderEmail?: string;
   identitySyncedAt?: string;
@@ -82,6 +91,8 @@ export interface DailyReport {
   attachments?: ReportAttachment[];
   status: 'submitted' | 'reviewed' | 'needs_revision';
   adminFeedback?: string;
+  deliveredBy?: SeenByMap;
+  seenBy?: SeenByMap;
   createdAt: string;
   updatedAt: string;
 }
@@ -104,6 +115,7 @@ export interface IssueReport {
   status: IssueStatus;
   adminComment?: string;
   resolvedAt?: string;
+  seenBy?: SeenByMap;
   createdAt: string;
   updatedAt: string;
 }
@@ -150,6 +162,8 @@ export interface ProjectTask {
   proofNote?: string;
   proofAttachment?: string;
   attachments?: TaskAttachment[];
+  deliveredBy?: SeenByMap;
+  seenBy?: SeenByMap;
   createdAt: string;
   updatedAt: string;
 }
@@ -178,6 +192,8 @@ export interface Announcement {
   createdBy: string;
   authorName: string;
   readBy: string[]; // user IDs who confirmed reading
+  deliveredBy?: SeenByMap;
+  seenBy?: SeenByMap;
   createdAt: string;
 }
 
@@ -205,8 +221,6 @@ export interface UserProfile {
   canEditDailyReports?: boolean;
   allowedTabs?: AppTabId[];
   assignedProjects: string[]; // array of project IDs
-  reviewAllProjects?: boolean; // independent full access to all projects inside Reviews & Reports tab
-  reviewAssignedProjects?: string[]; // independent list of project IDs (app + review-only) accessible in Reviews & Reports tab
   status: 'active' | 'disabled';
   phone?: string;
   photoUrl?: string;
@@ -506,49 +520,3 @@ export interface SharedExcelLogChunk {
   index: number;
   data: string;
 }
-
-export type ProjectReviewExecutionStatus =
-  | 'not_started'
-  | 'in_progress'
-  | 'under_review'
-  | 'completed';
-
-export interface ProjectReviewItem {
-  id: string;
-  projectId: string;
-  projectName: string;
-  category: string; // النوع (اللوج، الصبات، حصر كميات المخزن، موقف الحصر والكميات، أو مخصص)
-  itemName: string; // البند
-  defaultKey?: string; // معرف ثابت للبنود الـ 13 الأساسية
-  isCustom: boolean;
-  sortOrder: number;
-  executionStatus?: ProjectReviewExecutionStatus; // الحالة التنفيذية
-  currentStatus: string; // الموقف الحالي
-  actionRequired: string; // الإجراء
-  startDate: string; // تاريخ البداية (YYYY-MM-DD أو فارغ)
-  endDate: string; // تاريخ الانتهاء (YYYY-MM-DD أو فارغ)
-  reportAttachment?: ReportAttachment; // مرفق تقرير واحد (PDF أو Excel)
-  updatedBy: string;
-  updatedByName: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface ReviewOnlyProject {
-  id: string;
-  name: string;
-  code: string;
-  description?: string;
-  location?: string;
-  clientName?: string;
-  status: 'active' | 'completed';
-  isReviewOnly: true;
-  createdBy: string;
-  createdByName: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-
-
-

@@ -536,17 +536,17 @@ export const ExcelLogsUploadCenterView: React.FC<ExcelLogsUploadCenterViewProps>
       />
 
       {/* Executive Header Card */}
-      <section className="bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#262626] rounded-xl sm:rounded-2xl p-2.5 sm:p-5 shadow-xs dark:shadow-none">
+      <section className="bg-white dark:bg-[#131417] border border-[#E2E8F0] dark:border-[#2A2B30] rounded-xl sm:rounded-2xl p-2.5 sm:p-5 shadow-xs dark:shadow-none">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 sm:gap-4">
           <div className="flex items-start gap-2 sm:gap-3 min-w-0">
-            <div className="w-6 h-6 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-[#EFF6FF] dark:bg-[#F59E0B]/10 border border-[#BFDBFE] dark:border-[#F59E0B]/30 text-[#2563EB] dark:text-[#F59E0B] flex items-center justify-center shrink-0 mt-0.5 sm:mt-0">
+            <div className="w-6 h-6 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-[#EFF6FF] dark:bg-[#1E2027] border border-[#BFDBFE] dark:border-[#3F434F] text-[#2563EB] dark:text-[#D6D8DE] flex items-center justify-center shrink-0 mt-0.5 sm:mt-0">
               <UploadCloud className="w-3.5 h-3.5 sm:w-5 sm:h-5" />
             </div>
             <div className="min-w-0 flex-1">
-              <h1 className="text-[12.5px] sm:text-xl font-extrabold text-[#0F172A] dark:text-[#F4F4F5] leading-tight">
+              <h1 className="text-[12.5px] sm:text-xl font-extrabold text-[#0F172A] dark:text-[#F4F4F6] leading-tight">
                 مركز رفع اللوجات
               </h1>
-              <p className="text-[10px] sm:text-sm text-[#64748B] dark:text-[#A1A1AA] mt-0.5 truncate sm:whitespace-normal">
+              <p className="text-[10px] sm:text-sm text-[#64748B] dark:text-[#A3A6B0] mt-0.5 truncate sm:whitespace-normal">
                 إضافة مشاريع تحليل مستقلة (خارج التطبيق) أو تحديث شيتات مشاريع التطبيق ومزامنتها سحابياً مع لوحة تحليل اللوجات
               </p>
             </div>
@@ -557,7 +557,7 @@ export const ExcelLogsUploadCenterView: React.FC<ExcelLogsUploadCenterViewProps>
               type="button"
               onClick={() => void refreshFromCloud()}
               disabled={isLoadingCloud}
-              className="inline-flex items-center justify-center gap-1.5 h-9 px-3 sm:px-3.5 rounded-lg bg-white dark:bg-[#1A1A1A] hover:bg-[#F8FAFC] dark:hover:bg-[#262626] border border-[#E2E8F0] dark:border-[#262626] text-[11px] sm:text-xs font-bold text-[#334155] dark:text-[#F4F4F5] transition-colors cursor-pointer disabled:opacity-60"
+              className="inline-flex items-center justify-center gap-1.5 h-9 px-3 sm:px-3.5 rounded-lg bg-white dark:bg-[#1A1B1F] hover:bg-[#F8FAFC] dark:hover:bg-[#2A2B30] border border-[#E2E8F0] dark:border-[#2A2B30] text-[11px] sm:text-xs font-bold text-[#334155] dark:text-[#F4F4F6] transition-colors cursor-pointer disabled:opacity-60"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isLoadingCloud ? 'animate-spin' : ''}`} />
               <span>تحديث</span>
@@ -567,7 +567,7 @@ export const ExcelLogsUploadCenterView: React.FC<ExcelLogsUploadCenterViewProps>
               <button
                 type="button"
                 onClick={onOpenDashboard}
-                className="inline-flex items-center justify-center gap-1.5 h-9 px-3 sm:px-3.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] dark:bg-[#F59E0B] dark:hover:bg-[#D97706] text-white dark:text-[#0A0A0A] text-[11px] sm:text-xs font-extrabold transition-colors cursor-pointer shadow-xs dark:shadow-none whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-3 sm:px-3.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] dark:bg-[#24262D] dark:border dark:border-[#3F434F] dark:hover:bg-[#2C2F38] dark:hover:border-[#555A69] text-white dark:text-[#F8F9FA] text-[11px] sm:text-xs font-extrabold transition-colors cursor-pointer shadow-xs dark:shadow-none whitespace-nowrap"
               >
                 <BarChart3 className="w-3.5 h-3.5" />
                 <span>لوحة تحليل اللوجات</span>
@@ -585,9 +585,10 @@ export const ExcelLogsUploadCenterView: React.FC<ExcelLogsUploadCenterViewProps>
           icon={<Sparkles className="w-[18px] h-[18px]" />}
           value={stats.standaloneCount}
           largeNumber
+          darkValueColor="lavender"
           note="مضافة خارج مشاريع التطبيق"
           headerAction={
-            <span className="font-mono text-[10px] font-bold text-[#1D4ED8] dark:text-[#F59E0B] bg-[#EFF6FF] dark:bg-[#F59E0B]/10 border border-[#BFDBFE] dark:border-[#F59E0B]/25 px-1.5 py-0.5 rounded-md shrink-0">
+            <span className="font-mono text-[10px] font-bold text-[#1D4ED8] dark:text-[#D6D8DE] bg-[#EFF6FF] dark:bg-[#1E2027] border border-[#BFDBFE] dark:border-[#3F434F] px-1.5 py-0.5 rounded-md shrink-0">
               سحابي
             </span>
           }
@@ -600,6 +601,8 @@ export const ExcelLogsUploadCenterView: React.FC<ExcelLogsUploadCenterViewProps>
           unit={`/ ${stats.appTotalCount}`}
           isFraction
           largeNumber
+          darkValueColor="mint"
+          darkColorUnit
           calmGrayNote
           note="مشاريع مسجلة في المنظومة"
         />
@@ -609,6 +612,7 @@ export const ExcelLogsUploadCenterView: React.FC<ExcelLogsUploadCenterViewProps>
           icon={<Layers className="w-[18px] h-[18px]" />}
           value={stats.totalRows.toLocaleString('en-US')}
           largeNumber
+          darkValueColor="cyan"
           note="على آخر Revision فعلي"
         />
         <GlassKpiCard
@@ -617,6 +621,7 @@ export const ExcelLogsUploadCenterView: React.FC<ExcelLogsUploadCenterViewProps>
           icon={<FileSpreadsheet className="w-[18px] h-[18px]" />}
           value={stats.totalSheets.toLocaleString('en-US')}
           largeNumber
+          darkValueColor="red"
           calmGrayNote
           note="عبر كافة الملفات المرفوعة"
         />
@@ -675,16 +680,16 @@ export const ExcelLogsUploadCenterView: React.FC<ExcelLogsUploadCenterViewProps>
 
       {/* Add Standalone External Project & Upload Excel Sheet */}
       {canEdit && (
-        <section className="bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#262626] rounded-xl sm:rounded-2xl p-3.5 sm:p-5 shadow-xs dark:shadow-none">
+        <section className="bg-white dark:bg-[#131417] border border-[#E2E8F0] dark:border-[#2A2B30] rounded-xl sm:rounded-2xl p-3.5 sm:p-5 shadow-xs dark:shadow-none">
           <div className="flex items-center gap-2 mb-3 sm:mb-4">
-            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#EFF6FF] dark:bg-[#F59E0B]/10 border border-[#BFDBFE] dark:border-[#F59E0B]/30 text-[#2563EB] dark:text-[#F59E0B] flex items-center justify-center shrink-0">
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#EFF6FF] dark:bg-[#1E2027] border border-[#BFDBFE] dark:border-[#3F434F] text-[#2563EB] dark:text-[#D6D8DE] flex items-center justify-center shrink-0">
               <FolderPlus className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-xs sm:text-base font-extrabold text-[#0F172A] dark:text-[#F4F4F5]">
+              <h2 className="text-xs sm:text-base font-extrabold text-[#0F172A] dark:text-[#F4F4F6]">
                 إضافة مشروع تحليل مستقل ورفع شيت اللوج
               </h2>
-              <p className="text-[10.5px] sm:text-xs text-[#64748B] dark:text-[#A1A1AA]">
+              <p className="text-[10.5px] sm:text-xs text-[#64748B] dark:text-[#A3A6B0]">
                 يُحفظ المشروع سحابياً ويُقرأ تلقائياً داخل «لوحة تحليل اللوجات» دون إضافته إلى قائمة مشاريع التطبيق أو التقارير اليومية.
               </p>
             </div>
@@ -693,7 +698,7 @@ export const ExcelLogsUploadCenterView: React.FC<ExcelLogsUploadCenterViewProps>
           <form onSubmit={handleSubmitNewStandalone} className="space-y-3 sm:space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 sm:gap-3">
               <div className="md:col-span-7">
-                <label className="block text-[11px] sm:text-xs font-bold text-[#334155] dark:text-[#D4D4D8] mb-1">
+                <label className="block text-[11px] sm:text-xs font-bold text-[#334155] dark:text-[#D6D8DE] mb-1">
                   اسم المشروع <span className="text-rose-500">*</span>
                 </label>
                 <input
@@ -702,12 +707,12 @@ export const ExcelLogsUploadCenterView: React.FC<ExcelLogsUploadCenterViewProps>
                   onChange={(e) => setNewProjectName(e.target.value)}
                   maxLength={180}
                   placeholder="مثال: أبراج العلمين أو مستشفى دار الفؤاد"
-                  className="w-full h-9 sm:h-10 px-3 rounded-lg sm:rounded-xl bg-[#F8FAFC] dark:bg-[#1A1A1A] border border-[#CBD5E1] dark:border-[#333333] text-xs sm:text-sm text-[#0F172A] dark:text-[#F4F4F5] placeholder:text-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:focus:ring-[#F59E0B]/30 focus:border-blue-500 dark:focus:border-[#F59E0B]"
+                  className="w-full h-9 sm:h-10 px-3 rounded-lg sm:rounded-xl bg-[#F8FAFC] dark:bg-[#1A1B1F] border border-[#CBD5E1] dark:border-[#34353D] text-xs sm:text-sm text-[#0F172A] dark:text-[#F4F4F6] placeholder:text-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#F5B301]/60/30 dark:focus:ring-[#555A69]/40 focus:border-blue-500 dark:focus:border-[#555A69]"
                 />
               </div>
 
               <div className="md:col-span-5">
-                <label className="block text-[11px] sm:text-xs font-bold text-[#334155] dark:text-[#D4D4D8] mb-1">
+                <label className="block text-[11px] sm:text-xs font-bold text-[#334155] dark:text-[#D6D8DE] mb-1">
                   كود المشروع (اختياري)
                 </label>
                 <input
@@ -717,7 +722,7 @@ export const ExcelLogsUploadCenterView: React.FC<ExcelLogsUploadCenterViewProps>
                   onChange={(e) => setNewProjectCode(e.target.value)}
                   maxLength={60}
                   placeholder="EXT-01"
-                  className="w-full h-9 sm:h-10 px-3 rounded-lg sm:rounded-xl bg-[#F8FAFC] dark:bg-[#1A1A1A] border border-[#CBD5E1] dark:border-[#333333] text-xs sm:text-sm font-mono text-[#0F172A] dark:text-[#F4F4F5] placeholder:text-[#94A3B8] text-right focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:focus:ring-[#F59E0B]/30 focus:border-blue-500 dark:focus:border-[#F59E0B]"
+                  className="w-full h-9 sm:h-10 px-3 rounded-lg sm:rounded-xl bg-[#F8FAFC] dark:bg-[#1A1B1F] border border-[#CBD5E1] dark:border-[#34353D] text-xs sm:text-sm font-mono text-[#0F172A] dark:text-[#F4F4F6] placeholder:text-[#94A3B8] text-right focus:outline-none focus:ring-2 focus:ring-[#F5B301]/60/30 dark:focus:ring-[#555A69]/40 focus:border-blue-500 dark:focus:border-[#555A69]"
                 />
               </div>
             </div>
@@ -738,10 +743,10 @@ export const ExcelLogsUploadCenterView: React.FC<ExcelLogsUploadCenterViewProps>
               onClick={() => !isUploading && newFileInputRef.current?.click()}
               className={`rounded-xl border-2 border-dashed p-4 sm:p-5 text-center transition-all cursor-pointer ${
                 isDraggingNew
-                  ? 'border-[#2563EB] dark:border-[#F59E0B] bg-[#EFF6FF] dark:bg-[#F59E0B]/10'
+                  ? 'border-[#2563EB] dark:border-[#3F434F] bg-[#EFF6FF] dark:bg-[#1E2027]'
                   : selectedNewFile
                     ? 'border-emerald-400 dark:border-emerald-500/60 bg-emerald-50/50 dark:bg-emerald-950/20'
-                    : 'border-[#CBD5E1] dark:border-[#333333] bg-[#F8FAFC]/70 dark:bg-[#161616] hover:border-[#2563EB]/60 dark:hover:border-[#F59E0B]/50'
+                    : 'border-[#CBD5E1] dark:border-[#34353D] bg-[#F8FAFC]/70 dark:bg-[#15161A] hover:border-[#2563EB]/60 dark:hover:border-[#555A69]'
               }`}
             >
               <input
@@ -760,11 +765,11 @@ export const ExcelLogsUploadCenterView: React.FC<ExcelLogsUploadCenterViewProps>
                   <div className="text-center sm:text-right min-w-0">
                     <p
                       dir="ltr"
-                      className="text-xs sm:text-sm font-bold text-[#0F172A] dark:text-[#F4F4F5] truncate max-w-[260px] sm:max-w-md"
+                      className="text-xs sm:text-sm font-bold text-[#0F172A] dark:text-[#F4F4F6] truncate max-w-[260px] sm:max-w-md"
                     >
                       {selectedNewFile.name}
                     </p>
-                    <p className="text-[11px] text-[#64748B] dark:text-[#A1A1AA] font-mono tabular-nums">
+                    <p className="text-[11px] text-[#64748B] dark:text-[#A3A6B0] font-mono tabular-nums">
                       {formatFileSize(selectedNewFile.size)} · جاهز للتحليل والرفع السحابي
                     </p>
                   </div>
@@ -775,20 +780,20 @@ export const ExcelLogsUploadCenterView: React.FC<ExcelLogsUploadCenterViewProps>
                       setSelectedNewFile(null);
                       if (newFileInputRef.current) newFileInputRef.current.value = '';
                     }}
-                    className="px-2.5 py-1 rounded-lg bg-white dark:bg-[#1F1F1F] border border-[#E2E8F0] dark:border-[#333333] text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                    className="px-2.5 py-1 rounded-lg bg-white dark:bg-[#1E1F24] border border-[#E2E8F0] dark:border-[#34353D] text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
                   >
                     تغيير الملف
                   </button>
                 </div>
               ) : (
                 <div className="flex flex-col items-center gap-1.5">
-                  <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white dark:bg-[#1F1F1F] border border-[#E2E8F0] dark:border-[#333333] text-[#2563EB] dark:text-[#F59E0B] flex items-center justify-center shadow-2xs dark:shadow-none">
+                  <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white dark:bg-[#1E1F24] border border-[#E2E8F0] dark:border-[#34353D] text-[#2563EB] dark:text-[#D6D8DE] flex items-center justify-center shadow-2xs dark:shadow-none">
                     <Upload className="w-4 h-4 sm:w-5 sm:h-5" />
                   </div>
-                  <p className="text-xs sm:text-sm font-bold text-[#0F172A] dark:text-[#F4F4F5]">
+                  <p className="text-xs sm:text-sm font-bold text-[#0F172A] dark:text-[#F4F4F6]">
                     اسحب شيت اللوج هنا أو اضغط لاختيار ملف Excel
                   </p>
-                  <p dir="ltr" className="text-[10.5px] sm:text-xs font-mono text-[#64748B] dark:text-[#A1A1AA]">
+                  <p dir="ltr" className="text-[10.5px] sm:text-xs font-mono text-[#64748B] dark:text-[#A3A6B0]">
                     .xlsx · .xls · .xlsm · .csv (Max 50 MB)
                   </p>
                 </div>
@@ -799,7 +804,7 @@ export const ExcelLogsUploadCenterView: React.FC<ExcelLogsUploadCenterViewProps>
               <button
                 type="submit"
                 disabled={isUploading || !newProjectName.trim() || !selectedNewFile}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 h-10 px-4 sm:px-5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] dark:bg-[#F59E0B] dark:hover:bg-[#D97706] text-white dark:text-[#0A0A0A] text-xs sm:text-sm font-extrabold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shadow-xs dark:shadow-none"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 h-10 px-4 sm:px-5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] dark:bg-[#24262D] dark:border dark:border-[#3F434F] dark:hover:bg-[#2C2F38] dark:hover:border-[#555A69] text-white dark:text-[#F8F9FA] text-xs sm:text-sm font-extrabold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shadow-xs dark:shadow-none"
               >
                 {isUploading ? (
                   <>
@@ -819,8 +824,8 @@ export const ExcelLogsUploadCenterView: React.FC<ExcelLogsUploadCenterViewProps>
       )}
 
       {/* Managed Logs List (Standalone + App Projects) */}
-      <section className="space-y-2.5 dark:space-y-0 dark:bg-[#121212] dark:border dark:border-[#262626] dark:rounded-xl sm:dark:rounded-2xl dark:overflow-hidden">
-        <div className="p-3 sm:p-5 bg-white rounded-xl sm:rounded-2xl border border-[#D8E1EE] shadow-xs dark:bg-transparent dark:rounded-none dark:border-0 dark:border-b dark:border-[#262626] dark:shadow-none flex flex-col md:flex-row md:items-center md:justify-between gap-2.5 sm:gap-3">
+      <section className="space-y-2.5 dark:space-y-0 dark:bg-[#131417] dark:border dark:border-[#2A2B30] dark:rounded-xl sm:dark:rounded-2xl dark:overflow-hidden">
+        <div className="p-3 sm:p-5 bg-white rounded-xl sm:rounded-2xl border border-[#D8E1EE] shadow-xs dark:bg-transparent dark:rounded-none dark:border-0 dark:border-b dark:border-[#2A2B30] dark:shadow-none flex flex-col md:flex-row md:items-center md:justify-between gap-2.5 sm:gap-3">
           <div className="w-full md:w-auto grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-1.5">
             {(
               [
@@ -835,8 +840,8 @@ export const ExcelLogsUploadCenterView: React.FC<ExcelLogsUploadCenterViewProps>
                 onClick={() => setScopeFilter(tab.id)}
                 className={`min-h-[34px] sm:min-h-0 px-2 sm:px-3 py-1.5 rounded-lg text-[10.5px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap text-center ${
                   scopeFilter === tab.id
-                    ? 'bg-[#0F172A] dark:bg-[#F59E0B] text-white dark:text-[#0A0A0A]'
-                    : 'bg-[#F1F5F9] dark:bg-[#1A1A1A] text-[#475569] dark:text-[#A1A1AA] hover:bg-[#E2E8F0] dark:hover:bg-[#262626]'
+                    ? 'bg-[#0F172A] dark:bg-[#24262D] dark:border dark:border-[#3F434F] text-white dark:text-[#F8F9FA]'
+                    : 'bg-[#F1F5F9] dark:bg-[#1A1B1F] text-[#475569] dark:text-[#A3A6B0] hover:bg-[#E2E8F0] dark:hover:bg-[#2A2B30]'
                 }`}
               >
                 <span className="sm:hidden">{tab.label}</span>
@@ -852,27 +857,27 @@ export const ExcelLogsUploadCenterView: React.FC<ExcelLogsUploadCenterViewProps>
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="بحث باسم المشروع أو اسم الملف..."
-              className="w-full h-8 sm:h-9 pr-8 pl-3 rounded-lg bg-[#F8FAFC] dark:bg-[#1A1A1A] border border-[#E2E8F0] dark:border-[#262626] text-xs text-[#0F172A] dark:text-[#F4F4F5] placeholder:text-[#94A3B8] focus:outline-none focus:border-blue-500 dark:focus:border-[#F59E0B]"
+              className="w-full h-8 sm:h-9 pr-8 pl-3 rounded-lg bg-[#F8FAFC] dark:bg-[#1A1B1F] border border-[#E2E8F0] dark:border-[#2A2B30] text-xs text-[#0F172A] dark:text-[#F4F4F6] placeholder:text-[#94A3B8] focus:outline-none focus:border-blue-500 dark:focus:border-[#555A69]"
             />
           </div>
         </div>
 
         {filteredEntries.length === 0 ? (
           <div className="p-8 sm:p-12 text-center bg-white rounded-xl sm:rounded-2xl border border-[#D8E1EE] dark:bg-transparent dark:rounded-none dark:border-0">
-            <FileSpreadsheet className="w-9 h-9 mx-auto text-[#CBD5E1] dark:text-[#3F3F46] mb-2" />
-            <p className="text-xs sm:text-sm font-bold text-[#475569] dark:text-[#A1A1AA]">
+            <FileSpreadsheet className="w-9 h-9 mx-auto text-[#CBD5E1] dark:text-[#3E4049] mb-2" />
+            <p className="text-xs sm:text-sm font-bold text-[#475569] dark:text-[#A3A6B0]">
               {scopeFilter === 'standalone'
                 ? 'لا توجد مشاريع تحليل مستقلة مرفوعة بعد'
                 : 'لا توجد نتائج مطابقة للبحث الحالي'}
             </p>
             {scopeFilter === 'standalone' && canEdit && (
-              <p className="text-[11px] text-[#94A3B8] dark:text-[#71717A] mt-1">
+              <p className="text-[11px] text-[#94A3B8] dark:text-[#7A7D87] mt-1">
                 استخدم نموذج الإضافة أعلاه لرفع شيت لوج لأي مشروع خارجي وسيظهر فوراً في لوحة تحليل اللوجات.
               </p>
             )}
           </div>
         ) : (
-          <div className="space-y-2.5 dark:space-y-0 dark:divide-y dark:divide-[#202020]">
+          <div className="space-y-2.5 dark:space-y-0 dark:divide-y dark:divide-[#202127]">
             {filteredEntries.map((entry) => {
               const log = entry.latestLog;
               const summary = entry.summary;
@@ -889,7 +894,7 @@ export const ExcelLogsUploadCenterView: React.FC<ExcelLogsUploadCenterViewProps>
               return (
                 <div
                   key={entry.projectId}
-                  className="p-3.5 sm:p-4 bg-white rounded-xl sm:rounded-2xl border border-[#D4DFEC] hover:border-[#B6C7DC] dark:bg-transparent dark:rounded-none dark:border-0 dark:hover:bg-[#171717] transition-all"
+                  className="p-3.5 sm:p-4 bg-white rounded-xl sm:rounded-2xl border border-[#D4DFEC] hover:border-[#B6C7DC] dark:bg-transparent dark:rounded-none dark:border-0 dark:hover:bg-[#1A1B1F] transition-all"
                 >
                   <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
                     {/* Project Identity & Metadata */}
@@ -901,7 +906,7 @@ export const ExcelLogsUploadCenterView: React.FC<ExcelLogsUploadCenterViewProps>
                             value={editNameValue}
                             onChange={(e) => setEditNameValue(e.target.value)}
                             maxLength={180}
-                            className="h-8 px-2.5 rounded-lg bg-white dark:bg-[#1A1A1A] border border-blue-400 dark:border-[#F59E0B] text-xs font-bold text-[#0F172A] dark:text-[#F4F4F5] flex-1 min-w-[160px]"
+                            className="h-8 px-2.5 rounded-lg bg-white dark:bg-[#1A1B1F] border border-blue-400 dark:border-[#3F434F] text-xs font-bold text-[#0F172A] dark:text-[#F4F4F6] flex-1 min-w-[160px]"
                             placeholder="اسم المشروع"
                           />
                           <input
@@ -910,7 +915,7 @@ export const ExcelLogsUploadCenterView: React.FC<ExcelLogsUploadCenterViewProps>
                             value={editCodeValue}
                             onChange={(e) => setEditCodeValue(e.target.value)}
                             maxLength={60}
-                            className="h-8 px-2.5 rounded-lg bg-white dark:bg-[#1A1A1A] border border-[#CBD5E1] dark:border-[#333333] text-xs font-mono text-[#0F172A] dark:text-[#F4F4F5] w-28 text-right"
+                            className="h-8 px-2.5 rounded-lg bg-white dark:bg-[#1A1B1F] border border-[#CBD5E1] dark:border-[#34353D] text-xs font-mono text-[#0F172A] dark:text-[#F4F4F6] w-28 text-right"
                             placeholder="الكود"
                           />
                           <button
@@ -929,26 +934,26 @@ export const ExcelLogsUploadCenterView: React.FC<ExcelLogsUploadCenterViewProps>
                           <button
                             type="button"
                             onClick={() => setEditingLogId(null)}
-                            className="h-8 px-2 rounded-lg bg-slate-100 dark:bg-[#262626] text-slate-600 dark:text-[#A1A1AA] text-xs font-bold cursor-pointer"
+                            className="h-8 px-2 rounded-lg bg-slate-100 dark:bg-[#2A2B30] text-slate-600 dark:text-[#A3A6B0] text-xs font-bold cursor-pointer"
                           >
                             إلغاء
                           </button>
                         </div>
                       ) : (
                         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                          <h3 className="text-xs sm:text-sm font-extrabold text-[#0F172A] dark:text-[#F4F4F5]">
+                          <h3 className="text-xs sm:text-sm font-extrabold text-[#0F172A] dark:text-[#F4F4F6]">
                             {entry.projectName}
                           </h3>
                           {entry.projectCode && (
                             <span
                               dir="ltr"
-                              className="px-1.5 py-0.5 rounded bg-[#F1F5F9] dark:bg-[#1F1F1F] border border-[#E2E8F0] dark:border-[#2E2E2E] text-[10px] font-mono font-bold text-[#475569] dark:text-[#A1A1AA]"
+                              className="px-1.5 py-0.5 rounded bg-[#F1F5F9] dark:bg-[#1E1F24] border border-[#E2E8F0] dark:border-[#2F3037] text-[10px] font-mono font-bold text-[#475569] dark:text-[#A3A6B0]"
                             >
                               {entry.projectCode}
                             </span>
                           )}
                           {entry.isStandalone ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 dark:bg-[#F59E0B]/15 border border-amber-200 dark:border-[#F59E0B]/30 text-[10px] font-bold text-amber-700 dark:text-[#F59E0B]">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-violet-50 dark:bg-[#1E2027] border border-violet-200 dark:border-[#3F434F] text-[10px] font-bold text-violet-700 dark:text-[#D6D8DE]">
                               <Sparkles className="w-2.5 h-2.5" />
                               لوج مستقل
                             </span>
@@ -962,8 +967,8 @@ export const ExcelLogsUploadCenterView: React.FC<ExcelLogsUploadCenterViewProps>
                       )}
 
                       {log ? (
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] sm:text-xs text-[#64748B] dark:text-[#A1A1AA]">
-                          <span dir="ltr" className="font-mono font-semibold text-[#334155] dark:text-[#D4D4D8] truncate max-w-[230px] sm:max-w-xs">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] sm:text-xs text-[#64748B] dark:text-[#A3A6B0]">
+                          <span dir="ltr" className="font-mono font-semibold text-[#334155] dark:text-[#D6D8DE] truncate max-w-[230px] sm:max-w-xs">
                             {log.fileName}
                           </span>
                           <span className="font-mono tabular-nums">
@@ -975,7 +980,7 @@ export const ExcelLogsUploadCenterView: React.FC<ExcelLogsUploadCenterViewProps>
                           {log.uploaderName && <span>بواسطة: {log.uploaderName}</span>}
                         </div>
                       ) : (
-                        <p className="text-[11px] text-[#94A3B8] dark:text-[#71717A]">
+                        <p className="text-[11px] text-[#94A3B8] dark:text-[#7A7D87]">
                           لم يتم رفع شيت لوج لهذا المشروع بعد.
                         </p>
                       )}
@@ -983,20 +988,20 @@ export const ExcelLogsUploadCenterView: React.FC<ExcelLogsUploadCenterViewProps>
                       {/* Analyzed Metrics Strip */}
                       {summary && (
                         <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[10.5px] font-bold">
-                          <span className="px-2 py-0.5 rounded-md bg-[#F1F5F9] dark:bg-[#1B1B1B] text-[#334155] dark:text-[#E4E4E7] font-mono tabular-nums">
+                          <span className="px-2 py-0.5 rounded-md bg-[#F1F5F9] dark:bg-[#1A1B1F] text-[#334155] dark:text-[#E8E9ED] font-mono tabular-nums">
                             {summary.sheetsCount} شيت
                           </span>
-                          <span className="px-2 py-0.5 rounded-md bg-[#F1F5F9] dark:bg-[#1B1B1B] text-[#0F172A] dark:text-[#F4F4F5] font-mono tabular-nums">
+                          <span className="px-2 py-0.5 rounded-md bg-[#F1F5F9] dark:bg-[#1A1B1F] text-[#0F172A] dark:text-[#F4F4F6] font-mono tabular-nums">
                             {summary.totalRows.toLocaleString('en-US')} بند
                           </span>
-                          <span className="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-[#34D399] font-mono tabular-nums">
+                          <span className="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-[#E8E9ED] font-mono tabular-nums">
                             اعتماد {summary.approvalRate}% ({summary.approvedCount.toLocaleString('en-US')})
                           </span>
-                          <span className="px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-[#FBBF24] font-mono tabular-nums">
+                          <span className="px-2 py-0.5 rounded-md bg-violet-50 dark:bg-violet-500/15 text-violet-700 dark:text-[#E8E9ED] font-mono tabular-nums">
                             مراجعة {summary.pendingCount.toLocaleString('en-US')}
                           </span>
                           {summary.rejectedCount > 0 && (
-                            <span className="px-2 py-0.5 rounded-md bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-[#F87171] font-mono tabular-nums">
+                            <span className="px-2 py-0.5 rounded-md bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-[#A3A6B0] font-mono tabular-nums">
                               مرفوض {summary.rejectedCount.toLocaleString('en-US')}
                             </span>
                           )}
@@ -1011,7 +1016,7 @@ export const ExcelLogsUploadCenterView: React.FC<ExcelLogsUploadCenterViewProps>
                           type="button"
                           disabled={isUploading}
                           onClick={() => triggerReplaceUpload(entry)}
-                          className="inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-lg bg-[#EFF6FF] hover:bg-[#DBEAFE] dark:bg-[#F59E0B]/15 dark:hover:bg-[#F59E0B]/25 border border-[#BFDBFE] dark:border-[#F59E0B]/35 text-[#1D4ED8] dark:text-[#F59E0B] text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50"
+                          className="inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-lg bg-[#EFF6FF] hover:bg-[#DBEAFE] dark:bg-[#1E2027] dark:hover:bg-[#2C2F38] border border-[#BFDBFE] dark:border-[#3F434F] text-[#1D4ED8] dark:text-[#D6D8DE] text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50"
                         >
                           <Upload className="w-3.5 h-3.5" />
                           <span>{log ? 'تحديث الشيت' : 'رفع الشيت'}</span>
@@ -1022,7 +1027,7 @@ export const ExcelLogsUploadCenterView: React.FC<ExcelLogsUploadCenterViewProps>
                         <button
                           type="button"
                           onClick={() => startInlineEdit(entry)}
-                          className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-[#F8FAFC] hover:bg-[#F1F5F9] dark:bg-[#1A1A1A] dark:hover:bg-[#262626] border border-[#E2E8F0] dark:border-[#2E2E2E] text-[#475569] dark:text-[#D4D4D8] text-[11px] font-bold transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-[#F8FAFC] hover:bg-[#F1F5F9] dark:bg-[#1A1B1F] dark:hover:bg-[#2A2B30] border border-[#E2E8F0] dark:border-[#2F3037] text-[#475569] dark:text-[#D6D8DE] text-[11px] font-bold transition-colors cursor-pointer"
                           title="تعديل اسم أو كود المشروع"
                         >
                           <Edit3 className="w-3.5 h-3.5" />
@@ -1035,7 +1040,7 @@ export const ExcelLogsUploadCenterView: React.FC<ExcelLogsUploadCenterViewProps>
                           type="button"
                           disabled={isDownloadingThis}
                           onClick={() => void handleDownloadLog(log)}
-                          className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-[#F8FAFC] hover:bg-[#F1F5F9] dark:bg-[#1A1A1A] dark:hover:bg-[#262626] border border-[#E2E8F0] dark:border-[#2E2E2E] text-[#475569] dark:text-[#D4D4D8] text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-60"
+                          className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-[#F8FAFC] hover:bg-[#F1F5F9] dark:bg-[#1A1B1F] dark:hover:bg-[#2A2B30] border border-[#E2E8F0] dark:border-[#2F3037] text-[#475569] dark:text-[#D6D8DE] text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-60"
                           title="تنزيل ملف الإكسيل"
                         >
                           {isDownloadingThis ? (
@@ -1064,7 +1069,7 @@ export const ExcelLogsUploadCenterView: React.FC<ExcelLogsUploadCenterViewProps>
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteLogId(null)}
-                              className="px-1.5 py-0.5 rounded bg-white dark:bg-[#262626] text-[#475569] dark:text-[#A1A1AA] text-[10.5px] font-bold cursor-pointer"
+                              className="px-1.5 py-0.5 rounded bg-white dark:bg-[#2A2B30] text-[#475569] dark:text-[#A3A6B0] text-[10.5px] font-bold cursor-pointer"
                             >
                               لا
                             </button>

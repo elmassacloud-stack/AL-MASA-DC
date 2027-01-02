@@ -89,7 +89,7 @@ function getReportStatusLabel(status: DailyReport['status']): {
     return { label: 'معتمد ومراجع من DC', bg: '#ecfdf5', fg: '#065f46', border: '#6ee7b7' };
   }
   if (status === 'needs_revision') {
-    return { label: 'يتطلب تعديل من الموقع', bg: '#fffbeb', fg: '#92400e', border: '#fcd34d' };
+    return { label: 'يتطلب تعديل من الموقع', bg: '#f5f3ff', fg: '#5b21b6', border: '#c4b5fd' };
   }
   return { label: 'بانتظار مراجعة DC', bg: '#eff6ff', fg: '#1e40af', border: '#93c5fd' };
 }
@@ -106,7 +106,7 @@ function getSubmittalStatusColors(code: SubmittalStatusCode): {
     case 'B':
       return { bg: '#ccfbf1', fg: '#115e59', border: '#5eead4', shortAr: 'معتمد بملاحظات' };
     case 'W':
-      return { bg: '#fef3c7', fg: '#92400e', border: '#fcd34d', shortAr: 'قيد المراجعة' };
+      return { bg: '#ede9fe', fg: '#5b21b6', border: '#c4b5fd', shortAr: 'قيد المراجعة' };
     case 'C':
       return { bg: '#ffe4e6', fg: '#9f1239', border: '#fda4af', shortAr: 'إعادة تقديم' };
     case 'D':
@@ -242,7 +242,7 @@ export function buildReportsPrintableHtml(options: PdfReportExportOptions): stri
                 <td style="text-align:center; color:#1d4ed8; font-weight:700;">${p.submitted}</td>
                 <td style="text-align:center; color:#047857; font-weight:700;">${p.received}</td>
                 <td style="text-align:center; color:#166534; font-weight:700;">${p.approved}</td>
-                <td style="text-align:center; color:#b45309; font-weight:700;">${p.pending}</td>
+                <td style="text-align:center; color:#6d28d9; font-weight:700;">${p.pending}</td>
               </tr>
             `
               )
@@ -301,8 +301,8 @@ export function buildReportsPrintableHtml(options: PdfReportExportOptions): stri
                     </td>
                     <td style="text-align:center; font-family: Consolas, 'Courier New', monospace; font-weight:700; color:#334155;">${escapeHtml(item.rev)}</td>
                     <td style="text-align:center;">
-                      <span class="status-chip" style="background:${st.bg}; color:${st.fg}; border-color:${st.border};">
-                        <span class="ltr-code">${escapeHtml(item.status)}</span> - ${escapeHtml(st.shortAr)}
+                      <span class="status-chip" style="background:${st.bg}; color:${st.fg}; border-color:${st.border}; min-width:30px; justify-content:center;">
+                        <span class="ltr-code">${escapeHtml(item.status)}</span>
                       </span>
                     </td>
                   </tr>
@@ -820,7 +820,7 @@ export function buildReportsPrintableHtml(options: PdfReportExportOptions): stri
           <tr>
             <td class="status-chip-cell" style="background:#dcfce7;color:#166534;border-color:#86efac;">معتمد (<span class="ltr-code">A</span>): ${statusTotals.A}</td>
             <td class="status-chip-cell" style="background:#ccfbf1;color:#115e59;border-color:#5eead4;">بملاحظات (<span class="ltr-code">B</span>): ${statusTotals.B}</td>
-            <td class="status-chip-cell" style="background:#fef3c7;color:#92400e;border-color:#fcd34d;">قيد المراجعة (<span class="ltr-code">W</span>): ${statusTotals.W}</td>
+            <td class="status-chip-cell" style="background:#ede9fe;color:#5b21b6;border-color:#c4b5fd;">قيد المراجعة (<span class="ltr-code">W</span>): ${statusTotals.W}</td>
             <td class="status-chip-cell" style="background:#ffe4e6;color:#9f1239;border-color:#fda4af;">إعادة تقديم (<span class="ltr-code">C</span>): ${statusTotals.C}</td>
             <td class="status-chip-cell" style="background:#fee2e2;color:#991b1b;border-color:#fca5a5;">مرفوض (<span class="ltr-code">D</span>): ${statusTotals.D}</td>
             <td class="status-chip-cell" style="background:#f3e8ff;color:#6b21a8;border-color:#d8b4fe;">معلق (<span class="ltr-code">H</span>): ${statusTotals.H}</td>
@@ -1675,7 +1675,7 @@ function buildStackedBarChartCardHtml(options: {
           <div style="width:${barWidthPx}px; margin:0 auto;">
             ${hOth > 0 ? `<div style="height:${hOth}px; background:#64748b; border-radius:2px 2px 0 0;"></div>` : ''}
             ${hRej > 0 ? `<div style="height:${hRej}px; background:#dc2626;${hOth === 0 ? ' border-radius:2px 2px 0 0;' : ''}"></div>` : ''}
-            ${hPen > 0 ? `<div style="height:${hPen}px; background:#d97706;${hOth === 0 && hRej === 0 ? ' border-radius:2px 2px 0 0;' : ''}"></div>` : ''}
+            ${hPen > 0 ? `<div style="height:${hPen}px; background:#7c3aed;${hOth === 0 && hRej === 0 ? ' border-radius:2px 2px 0 0;' : ''}"></div>` : ''}
             ${hApp > 0 ? `<div style="height:${hApp}px; background:#16a34a;${hOth === 0 && hRej === 0 && hPen === 0 ? ' border-radius:2px 2px 0 0;' : ''}"></div>` : ''}
           </div>
         </td>
@@ -1733,7 +1733,7 @@ function buildStackedBarChartCardHtml(options: {
 
       <div class="bar-legend-row">
         <span class="bar-legend-item"><span class="legend-dot" style="background:#16a34a;"></span>معتمد (A/B)</span>
-        <span class="bar-legend-item"><span class="legend-dot" style="background:#d97706;"></span>تحت المراجعة (W)</span>
+        <span class="bar-legend-item"><span class="legend-dot" style="background:#7c3aed;"></span>تحت المراجعة (W)</span>
         <span class="bar-legend-item"><span class="legend-dot" style="background:#dc2626;"></span>تعديل/مرفوض (C/D)</span>
         <span class="bar-legend-item"><span class="legend-dot" style="background:#64748b;"></span>أخرى</span>
       </div>
@@ -1743,7 +1743,7 @@ function buildStackedBarChartCardHtml(options: {
 
 function getRateBadgeStyle(rate: number): string {
   if (rate >= 80) return 'background:#dcfce7;color:#166534;border-color:#86efac;';
-  if (rate >= 50) return 'background:#fef3c7;color:#92400e;border-color:#fcd34d;';
+  if (rate >= 50) return 'background:#ede9fe;color:#5b21b6;border-color:#c4b5fd;';
   return 'background:#fee2e2;color:#991b1b;border-color:#fca5a5;';
 }
 
@@ -1859,10 +1859,10 @@ export function buildExcelLogsAllProjectsPrintableHtml(
         <div class="kpi-value" style="color:#047857;">${options.totals.approvedCount} <span style="font-size:12px;">(${overallRate}%)</span></div>
         <div class="kpi-sub" style="color:#065f46;">نسبة الاعتماد الإجمالية</div>
       </td>
-      <td class="kpi-cell" style="background:#fffbeb; border-color:#fde68a;">
-        <div class="kpi-label" style="color:#b45309;">تحت المراجعة (W)</div>
-        <div class="kpi-value" style="color:#b45309;">${options.totals.pendingCount}</div>
-        <div class="kpi-sub" style="color:#92400e;">بانتظار رد الاستشاري</div>
+      <td class="kpi-cell" style="background:#f5f3ff; border-color:#ddd6fe;">
+        <div class="kpi-label" style="color:#6d28d9;">تحت المراجعة (W)</div>
+        <div class="kpi-value" style="color:#6d28d9;">${options.totals.pendingCount}</div>
+        <div class="kpi-sub" style="color:#5b21b6;">بانتظار رد الاستشاري</div>
       </td>
       <td class="kpi-cell" style="background:#fff1f2; border-color:#fecdd3;">
         <div class="kpi-label" style="color:#be123c;">تعديل / مرفوض (C / D)</div>
@@ -1881,7 +1881,7 @@ export function buildExcelLogsAllProjectsPrintableHtml(
           approvalRate: overallRate,
           segments: [
             { label: 'معتمد (A/B)', count: options.totals.approvedCount, color: '#16a34a' },
-            { label: 'مراجعة (W)', count: options.totals.pendingCount, color: '#d97706' },
+            { label: 'مراجعة (W)', count: options.totals.pendingCount, color: '#7c3aed' },
             { label: 'مرفوض (C/D)', count: options.totals.rejectedCount, color: '#dc2626' },
             {
               label: 'أخرى',
@@ -1943,7 +1943,7 @@ export function buildExcelLogsAllProjectsPrintableHtml(
             <td style="text-align:center; font-weight:700;">${item.sheetsCount}</td>
             <td style="text-align:center; font-weight:700; color:#0f172a;">${item.totalRows}</td>
             <td style="text-align:center; font-weight:700; color:#047857;">${item.approvedCount}</td>
-            <td style="text-align:center; font-weight:700; color:#b45309;">${item.pendingCount}</td>
+            <td style="text-align:center; font-weight:700; color:#6d28d9;">${item.pendingCount}</td>
             <td style="text-align:center; font-weight:700; color:#be123c;">${item.rejectedCount}</td>
             <td style="text-align:center;">
               <span class="rate-pill" style="${getRateBadgeStyle(item.approvalRate)}">${item.approvalRate}%</span>
@@ -2031,7 +2031,7 @@ export function buildExcelLogsWorkbookPrintableHtml(
                 <td style="font-weight:700; color:#0f172a;">${escapeHtml(b.label)}</td>
                 <td style="text-align:center; font-weight:700;">${b.total}</td>
                 <td style="text-align:center; font-weight:700; color:#047857;">${b.approved}</td>
-                <td style="text-align:center; font-weight:700; color:#b45309;">${b.pending}</td>
+                <td style="text-align:center; font-weight:700; color:#6d28d9;">${b.pending}</td>
                 <td style="text-align:center; font-weight:700; color:#be123c;">${b.rejected}</td>
                 <td style="text-align:center;"><span class="rate-pill" style="${getRateBadgeStyle(b.approvalRate)}">${b.approvalRate}%</span></td>
               </tr>
@@ -2102,10 +2102,10 @@ export function buildExcelLogsWorkbookPrintableHtml(
         <div class="kpi-value" style="color:#047857;">${totals.approvedCount} <span style="font-size:12px;">(${totals.approvalRate}%)</span></div>
         <div class="kpi-sub" style="color:#065f46;">A: ${totals.statusCounts.A} · B: ${totals.statusCounts.B}</div>
       </td>
-      <td class="kpi-cell" style="background:#fffbeb; border-color:#fde68a;">
-        <div class="kpi-label" style="color:#b45309;">تحت المراجعة (W)</div>
-        <div class="kpi-value" style="color:#b45309;">${totals.pendingCount}</div>
-        <div class="kpi-sub" style="color:#92400e;">بانتظار رد الاستشاري</div>
+      <td class="kpi-cell" style="background:#f5f3ff; border-color:#ddd6fe;">
+        <div class="kpi-label" style="color:#6d28d9;">تحت المراجعة (W)</div>
+        <div class="kpi-value" style="color:#6d28d9;">${totals.pendingCount}</div>
+        <div class="kpi-sub" style="color:#5b21b6;">بانتظار رد الاستشاري</div>
       </td>
       <td class="kpi-cell" style="background:#fff1f2; border-color:#fecdd3;">
         <div class="kpi-label" style="color:#be123c;">إعادة تقديم / مرفوض (C / D)</div>
@@ -2125,7 +2125,7 @@ export function buildExcelLogsWorkbookPrintableHtml(
           segments: [
             { label: 'معتمد (A)', count: totals.statusCounts.A, color: '#16a34a' },
             { label: 'بملاحظات (B)', count: totals.statusCounts.B, color: '#0d9488' },
-            { label: 'مراجعة (W)', count: totals.statusCounts.W, color: '#d97706' },
+            { label: 'مراجعة (W)', count: totals.statusCounts.W, color: '#7c3aed' },
             { label: 'إعادة تقديم (C)', count: totals.statusCounts.C, color: '#ea580c' },
             { label: 'مرفوض (D)', count: totals.statusCounts.D, color: '#dc2626' },
             { label: 'معلق (H)', count: totals.statusCounts.H, color: '#7c3aed' },
@@ -2181,7 +2181,7 @@ export function buildExcelLogsWorkbookPrintableHtml(
             <td style="text-align:center;"><span class="submittal-code ltr-inline" style="color:#0369a1;">${escapeHtml(s.nextSuggestedCode || '—')}</span></td>
             <td style="text-align:center; color:#166534; font-weight:700;">${s.statusCounts.A}</td>
             <td style="text-align:center; color:#115e59; font-weight:700;">${s.statusCounts.B}</td>
-            <td style="text-align:center; color:#92400e; font-weight:700;">${s.statusCounts.W}</td>
+            <td style="text-align:center; color:#5b21b6; font-weight:700;">${s.statusCounts.W}</td>
             <td style="text-align:center; color:#9f1239; font-weight:700;">${s.statusCounts.C}</td>
             <td style="text-align:center; color:#991b1b; font-weight:700;">${s.statusCounts.D}</td>
             <td style="text-align:center; color:#6b21a8; font-weight:700;">${s.statusCounts.H}</td>
@@ -2320,7 +2320,7 @@ export function buildExcelLogsSheetPrintableHtmlChunks(
                 <td style="font-weight:700; color:#0f172a;">${escapeHtml(d.name)}</td>
                 <td style="text-align:center; font-weight:700;">${d.count}</td>
                 <td style="text-align:center; font-weight:700; color:#047857;">${d.approved}</td>
-                <td style="text-align:center; font-weight:700; color:#b45309;">${d.pending}</td>
+                <td style="text-align:center; font-weight:700; color:#6d28d9;">${d.pending}</td>
                 <td style="text-align:center; font-weight:700; color:#be123c;">${d.rejected}</td>
               </tr>
             `
@@ -2409,7 +2409,7 @@ export function buildExcelLogsSheetPrintableHtmlChunks(
             segments: [
               { label: 'معتمد (A)', count: statusCounts.A, color: '#16a34a' },
               { label: 'بملاحظات (B)', count: statusCounts.B, color: '#0d9488' },
-              { label: 'مراجعة (W)', count: statusCounts.W, color: '#d97706' },
+              { label: 'مراجعة (W)', count: statusCounts.W, color: '#7c3aed' },
               { label: 'إعادة تقديم (C)', count: statusCounts.C, color: '#ea580c' },
               { label: 'مرفوض (D)', count: statusCounts.D, color: '#dc2626' },
               { label: 'معلق (H)', count: statusCounts.H, color: '#7c3aed' },
@@ -2601,7 +2601,7 @@ function getTabularToneStyles(tone: TabularPdfTone = 'neutral'): {
     case 'emerald':
       return { bg: '#f0fdf4', fg: '#047857', border: '#bbf7d0', sub: '#065f46' };
     case 'amber':
-      return { bg: '#fffbeb', fg: '#b45309', border: '#fde68a', sub: '#92400e' };
+      return { bg: '#f5f3ff', fg: '#6d28d9', border: '#ddd6fe', sub: '#5b21b6' };
     case 'rose':
       return { bg: '#fff1f2', fg: '#be123c', border: '#fecdd3', sub: '#9f1239' };
     case 'indigo':

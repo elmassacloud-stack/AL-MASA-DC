@@ -215,7 +215,7 @@ const STATUS_CODES: StatusCodeReference[] = [
     meaning: 'تم التسليم للاستشاري وفي انتظار صدور الرد الرسمي ضمن المدة التعاقدية.',
     actionRequired: 'متابعة الاستشاري دورياً ورصد أي تأخير يتجاوز المدة المقررة.',
     accentClass:
-      'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30'
+      'bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-500/15 dark:text-violet-300 dark:border-violet-500/30'
   },
   {
     code: 'C',
@@ -408,41 +408,41 @@ export const EducationHubView: React.FC<EducationHubViewProps> = ({
   return (
     <div className="space-y-5 max-w-6xl mx-auto pb-16">
       {/* Header & Learning Progress */}
-      <section className="bg-white dark:bg-[#121212] rounded-2xl p-4 sm:p-6 border border-[#D8E1EE] dark:border-[#262626] shadow-xs dark:shadow-none">
+      <section className="bg-white dark:bg-[#131417] rounded-2xl p-4 sm:p-6 border border-[#D8E1EE] dark:border-[#2A2B30] shadow-xs dark:shadow-none">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-start gap-3 min-w-0">
-            <div className="w-11 h-11 rounded-xl bg-blue-50 dark:bg-[#F59E0B]/15 border border-blue-200/80 dark:border-[#F59E0B]/30 text-blue-600 dark:text-[#F59E0B] flex items-center justify-center shrink-0">
+            <div className="w-11 h-11 rounded-xl bg-blue-50 dark:bg-[#1E2027] border border-blue-200/80 dark:border-[#3F434F] text-blue-600 dark:text-[#D6D8DE] flex items-center justify-center shrink-0">
               <GraduationCap className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-[#F4F4F5]">
+              <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-[#F4F4F6]">
                 المركز التعليمي — إدارة مراقبة الوثائق (DC)
               </h1>
-              <p className="hidden md:block text-xs sm:text-sm text-slate-600 dark:text-[#A1A1AA] mt-0.5">
+              <p className="hidden md:block text-xs sm:text-sm text-slate-600 dark:text-[#A3A6B0] mt-0.5">
                 دليل عملي تفاعلي لشرح شاشات منظومة TieMAS، أكواد الاعتماد والمستندات الهندسية، وإجراءات العمل القياسية.
               </p>
             </div>
           </div>
 
           {/* Progress Indicator */}
-          <div className="flex items-center gap-3 bg-slate-50 dark:bg-[#181818] border border-slate-200 dark:border-[#262626] rounded-xl px-3.5 py-2.5 shrink-0">
+          <div className="flex items-center gap-3 bg-slate-50 dark:bg-[#1A1B1F] border border-slate-200 dark:border-[#2A2B30] rounded-xl px-3.5 py-2.5 shrink-0">
             <div className="min-w-[110px]">
               <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
-                <span className="text-slate-600 dark:text-[#A1A1AA]">تقدمك التعليمي</span>
-                <span dir="ltr" className="font-mono tabular-nums text-blue-600 dark:text-[#F59E0B]">
+                <span className="text-slate-600 dark:text-[#A3A6B0]">تقدمك التعليمي</span>
+                <span dir="ltr" className="font-mono tabular-nums text-blue-600 dark:text-[#D6D8DE]">
                   {completedCount}/{totalLessons}
                 </span>
               </div>
-              <div className="mt-1.5 w-full h-1.5 rounded-full bg-slate-200 dark:bg-[#262626] overflow-hidden">
+              <div className="mt-1.5 w-full h-1.5 rounded-full bg-slate-200 dark:bg-[#2A2B30] overflow-hidden">
                 <div
                   style={{ width: `${completionPct}%` }}
-                  className="h-full bg-blue-600 dark:bg-[#F59E0B] transition-all duration-200"
+                  className="h-full bg-blue-600 dark:bg-[#B8BCC7] transition-all duration-200"
                 />
               </div>
             </div>
             <span
               dir="ltr"
-              className="font-mono tabular-nums text-sm font-extrabold text-slate-900 dark:text-[#F4F4F5]"
+              className="font-mono tabular-nums text-sm font-extrabold text-slate-900 dark:text-[#F4F4F6]"
             >
               {completionPct}%
             </span>
@@ -450,9 +450,9 @@ export const EducationHubView: React.FC<EducationHubViewProps> = ({
         </div>
 
         {/* Filter Tabs + Smart Search */}
-        <div className="mt-4 pt-4 border-t border-slate-200/80 dark:border-[#262626] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="mt-4 pt-4 border-t border-slate-200/80 dark:border-[#2A2B30] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div
-            className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#1A1A1A] border border-slate-200/80 dark:border-[#262626]"
+            className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#1A1B1F] border border-slate-200/80 dark:border-[#2A2B30]"
             role="tablist"
             aria-label="أقسام المركز التعليمي"
           >
@@ -474,8 +474,8 @@ export const EducationHubView: React.FC<EducationHubViewProps> = ({
                   onClick={() => setActiveSection(tab.id)}
                   className={`min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     isActive
-                      ? 'bg-blue-600 text-white shadow-2xs dark:bg-[#F59E0B] dark:text-[#0A0A0A] dark:shadow-none'
-                      : 'text-slate-600 dark:text-[#A1A1AA] hover:text-slate-900 dark:hover:text-[#F4F4F5]'
+                      ? 'bg-blue-600 text-white shadow-2xs dark:bg-[#24262D] dark:border dark:border-[#3F434F] dark:text-[#F8F9FA] dark:shadow-none'
+                      : 'text-slate-600 dark:text-[#A3A6B0] hover:text-slate-900 dark:hover:text-[#F4F4F6]'
                   }`}
                 >
                   {tab.label}
@@ -485,13 +485,13 @@ export const EducationHubView: React.FC<EducationHubViewProps> = ({
           </div>
 
           <div className="relative w-full lg:w-80">
-            <Search className="w-4 h-4 text-slate-400 dark:text-[#71717A] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-slate-400 dark:text-[#7A7D87] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="ابحث عن شرح، كود (IR / MIR / REV)..."
-              className="w-full h-10 pr-9 pl-3 rounded-xl bg-slate-50 dark:bg-[#181818] border border-slate-200 dark:border-[#262626] text-xs sm:text-sm text-slate-900 dark:text-[#F4F4F5] placeholder:text-slate-400 dark:placeholder:text-[#71717A] focus:outline-none focus:ring-2 focus:ring-blue-500/35 dark:focus:ring-[#F59E0B]/35 focus:border-blue-500 dark:focus:border-[#F59E0B]"
+              className="w-full h-10 pr-9 pl-3 rounded-xl bg-slate-50 dark:bg-[#1A1B1F] border border-slate-200 dark:border-[#2A2B30] text-xs sm:text-sm text-slate-900 dark:text-[#F4F4F6] placeholder:text-slate-400 dark:placeholder:text-[#7A7D87] focus:outline-none focus:ring-2 focus:ring-blue-500/35 dark:focus:ring-[#555A69]/40 focus:border-blue-500 dark:focus:border-[#555A69]"
             />
           </div>
         </div>
@@ -499,7 +499,7 @@ export const EducationHubView: React.FC<EducationHubViewProps> = ({
 
       {/* Empty Search Result State */}
       {!hasAnyVisibleResult && (
-        <div className="bg-white dark:bg-[#121212] rounded-2xl p-8 text-center border border-[#D8E1EE] dark:border-[#262626] text-sm text-slate-500 dark:text-[#A1A1AA]">
+        <div className="bg-white dark:bg-[#131417] rounded-2xl p-8 text-center border border-[#D8E1EE] dark:border-[#2A2B30] text-sm text-slate-500 dark:text-[#A3A6B0]">
           لا توجد دروس أو أكواد مطابقة لعبارة البحث «{searchQuery}».
         </div>
       )}
@@ -508,8 +508,8 @@ export const EducationHubView: React.FC<EducationHubViewProps> = ({
       {filteredLessons.length > 0 && (
         <section className="space-y-3">
           <div className="flex items-center justify-between px-1">
-            <h2 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-[#F4F4F5] flex items-center gap-2">
-              <BookOpen className="w-4 h-4 text-blue-600 dark:text-[#F59E0B] shrink-0" />
+            <h2 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-[#F4F4F6] flex items-center gap-2">
+              <BookOpen className="w-4 h-4 text-blue-600 dark:text-[#D6D8DE] shrink-0" />
               <span>
                 {activeSection === 'sop'
                   ? 'إجراءات العمل القياسية (SOP)'
@@ -518,7 +518,7 @@ export const EducationHubView: React.FC<EducationHubViewProps> = ({
                     : 'الدروس التفاعلية وإجراءات العمل'}
               </span>
             </h2>
-            <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-[#A1A1AA]">
+            <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-[#A3A6B0]">
               {filteredLessons.length} درس
             </span>
           </div>
@@ -534,7 +534,7 @@ export const EducationHubView: React.FC<EducationHubViewProps> = ({
               return (
                 <article
                   key={lesson.id}
-                  className="bg-white dark:bg-[#121212] rounded-2xl border border-[#D8E1EE] dark:border-[#262626] shadow-xs dark:shadow-none overflow-hidden transition-colors"
+                  className="bg-white dark:bg-[#131417] rounded-2xl border border-[#D8E1EE] dark:border-[#2A2B30] shadow-xs dark:shadow-none overflow-hidden transition-colors"
                 >
                   <div className="p-4 sm:p-5 flex items-start justify-between gap-3">
                     <button
@@ -548,13 +548,13 @@ export const EducationHubView: React.FC<EducationHubViewProps> = ({
                         className={`w-8 h-8 rounded-lg font-mono tabular-nums text-xs font-extrabold flex items-center justify-center shrink-0 mt-0.5 ${
                           isDone
                             ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30'
-                            : 'bg-slate-100 text-slate-700 border border-slate-200 dark:bg-[#1A1A1A] dark:text-[#F59E0B] dark:border-[#2A2A2A]'
+                            : 'bg-slate-100 text-slate-700 border border-slate-200 dark:bg-[#1A1B1F] dark:text-[#D6D8DE] dark:border-[#2A2B30]'
                         }`}
                       >
                         {lesson.order}
                       </span>
                       <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-[#A1A1AA] mb-0.5">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-[#A3A6B0] mb-0.5">
                           <span>
                             {lesson.category === 'app-guide' ? 'دليل التطبيق' : 'إجراء قياسي'}
                           </span>
@@ -569,10 +569,10 @@ export const EducationHubView: React.FC<EducationHubViewProps> = ({
                             </>
                           )}
                         </div>
-                        <h3 className="text-sm sm:text-[15px] font-extrabold text-slate-900 dark:text-[#F4F4F5] leading-snug">
+                        <h3 className="text-sm sm:text-[15px] font-extrabold text-slate-900 dark:text-[#F4F4F6] leading-snug">
                           {lesson.title}
                         </h3>
-                        <p className="text-xs text-slate-600 dark:text-[#A1A1AA] mt-1 leading-relaxed">
+                        <p className="text-xs text-slate-600 dark:text-[#A3A6B0] mt-1 leading-relaxed">
                           {lesson.summary}
                         </p>
                       </div>
@@ -587,7 +587,7 @@ export const EducationHubView: React.FC<EducationHubViewProps> = ({
                         className={`p-2 rounded-lg transition-colors cursor-pointer ${
                           isDone
                             ? 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10'
-                            : 'text-slate-400 hover:text-blue-600 dark:hover:text-[#F59E0B] hover:bg-slate-100 dark:hover:bg-[#1E1E1E]'
+                            : 'text-slate-400 hover:text-blue-600 dark:hover:text-[#F8F9FA] hover:bg-slate-100 dark:hover:bg-[#1E1F24]'
                         }`}
                       >
                         {isDone ? (
@@ -601,7 +601,7 @@ export const EducationHubView: React.FC<EducationHubViewProps> = ({
                         type="button"
                         onClick={() => toggleLessonExpand(lesson.id)}
                         aria-label={isExpanded ? 'إخفاء الخطوات' : 'عرض الخطوات'}
-                        className="p-2 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1E1E1E] transition-colors cursor-pointer"
+                        className="p-2 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1E1F24] transition-colors cursor-pointer"
                       >
                         {isExpanded ? (
                           <ChevronUp className="w-4 h-4" />
@@ -613,7 +613,7 @@ export const EducationHubView: React.FC<EducationHubViewProps> = ({
                   </div>
 
                   {isExpanded && (
-                    <div className="px-4 sm:px-5 pb-5 pt-3 border-t border-slate-200/80 dark:border-[#262626] bg-slate-50/60 dark:bg-[#161616] space-y-4">
+                    <div className="px-4 sm:px-5 pb-5 pt-3 border-t border-slate-200/80 dark:border-[#2A2B30] bg-slate-50/60 dark:bg-[#15161A] space-y-4">
                       <ol className="space-y-2.5">
                         {lesson.steps.map((step, idx) => (
                           <li
@@ -622,7 +622,7 @@ export const EducationHubView: React.FC<EducationHubViewProps> = ({
                           >
                             <span
                               dir="ltr"
-                              className="w-5 h-5 rounded-md bg-white dark:bg-[#222222] border border-slate-200 dark:border-[#333333] text-blue-600 dark:text-[#F59E0B] font-mono tabular-nums text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5"
+                              className="w-5 h-5 rounded-md bg-white dark:bg-[#222329] border border-slate-200 dark:border-[#34353D] text-blue-600 dark:text-[#D6D8DE] font-mono tabular-nums text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5"
                             >
                               {idx + 1}
                             </span>
@@ -631,9 +631,9 @@ export const EducationHubView: React.FC<EducationHubViewProps> = ({
                         ))}
                       </ol>
 
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-200/70 dark:border-[#262626]">
-                        <div className="flex items-start gap-2 text-xs text-slate-600 dark:text-[#A1A1AA]">
-                          <Lightbulb className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-200/70 dark:border-[#2A2B30]">
+                        <div className="flex items-start gap-2 text-xs text-slate-600 dark:text-[#A3A6B0]">
+                          <Lightbulb className="w-4 h-4 text-violet-500 shrink-0 mt-0.5" />
                           <span>{lesson.tip}</span>
                         </div>
 
@@ -642,7 +642,7 @@ export const EducationHubView: React.FC<EducationHubViewProps> = ({
                             <button
                               type="button"
                               onClick={() => onNavigateTab?.(lesson.targetTab!)}
-                              className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 dark:bg-[#F59E0B] dark:hover:bg-[#D97706] text-white dark:text-[#0A0A0A] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+                              className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 dark:bg-[#24262D] dark:border dark:border-[#3F434F] dark:hover:bg-[#2C2F38] dark:hover:border-[#555A69] text-white dark:text-[#F8F9FA] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
                             >
                               <span>{lesson.targetLabel || 'جرّبها الآن'}</span>
                               <ArrowUpLeft className="w-3.5 h-3.5" />
@@ -663,8 +663,8 @@ export const EducationHubView: React.FC<EducationHubViewProps> = ({
       {filteredStatusCodes.length > 0 && (
         <section className="space-y-2.5">
           <div className="flex items-center justify-between px-1">
-            <h2 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-[#F4F4F5] flex items-center gap-2">
-              <FileCode2 className="w-4 h-4 text-blue-600 dark:text-[#F59E0B] shrink-0" />
+            <h2 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-[#F4F4F6] flex items-center gap-2">
+              <FileCode2 className="w-4 h-4 text-blue-600 dark:text-[#D6D8DE] shrink-0" />
               <span>دليل أكواد موقف الاستشاري (A / B / C / D / W / H)</span>
             </h2>
           </div>
@@ -673,7 +673,7 @@ export const EducationHubView: React.FC<EducationHubViewProps> = ({
             {filteredStatusCodes.map((item) => (
               <div
                 key={item.code}
-                className="bg-white dark:bg-[#121212] rounded-xl p-2.5 sm:p-3 border border-[#D8E1EE] dark:border-[#262626] shadow-xs dark:shadow-none space-y-1.5"
+                className="bg-white dark:bg-[#131417] rounded-xl p-2.5 sm:p-3 border border-[#D8E1EE] dark:border-[#2A2B30] shadow-xs dark:shadow-none space-y-1.5"
               >
                 <div className="flex items-center gap-2">
                   <span
@@ -684,12 +684,12 @@ export const EducationHubView: React.FC<EducationHubViewProps> = ({
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-baseline justify-between gap-1.5">
-                      <h3 className="text-xs font-extrabold text-slate-900 dark:text-[#F4F4F5] truncate">
+                      <h3 className="text-xs font-extrabold text-slate-900 dark:text-[#F4F4F6] truncate">
                         {item.titleAr}
                       </h3>
                       <span
                         dir="ltr"
-                        className="text-[10px] font-mono text-slate-500 dark:text-[#A1A1AA] truncate shrink-0"
+                        className="text-[10px] font-mono text-slate-500 dark:text-[#A3A6B0] truncate shrink-0"
                       >
                         {item.titleEn}
                       </span>
@@ -699,7 +699,7 @@ export const EducationHubView: React.FC<EducationHubViewProps> = ({
                 <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-snug">
                   {item.meaning}
                 </p>
-                <div className="pt-1.5 border-t border-slate-100 dark:border-[#262626] text-[10.5px] leading-snug text-slate-500 dark:text-[#A1A1AA]">
+                <div className="pt-1.5 border-t border-slate-100 dark:border-[#2A2B30] text-[10.5px] leading-snug text-slate-500 dark:text-[#A3A6B0]">
                   <span className="font-bold text-slate-700 dark:text-slate-200">الإجراء: </span>
                   {item.actionRequired}
                 </div>
@@ -713,19 +713,19 @@ export const EducationHubView: React.FC<EducationHubViewProps> = ({
       {(activeSection === 'all' || activeSection === 'dc-codes') && (
         <section className="space-y-3.5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-1">
-            <h2 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-[#F4F4F5] flex items-center gap-2">
-              <ClipboardList className="w-4 h-4 text-blue-600 dark:text-[#F59E0B] shrink-0" />
+            <h2 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-[#F4F4F6] flex items-center gap-2">
+              <ClipboardList className="w-4 h-4 text-blue-600 dark:text-[#D6D8DE] shrink-0" />
               <span>موسوعة مستندات المشروع ومراقبة الوثائق (5 تصنيفات · {TOTAL_DC_DOC_ITEMS_COUNT} مستند)</span>
             </h2>
             <div className="flex items-center gap-3 self-start sm:self-auto">
-              <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-[#A1A1AA]">
+              <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-[#A3A6B0]">
                 {filteredDocItemsTotal} / {TOTAL_DC_DOC_ITEMS_COUNT} مستند
               </span>
               {selectedDocPhase === 'all' && !preparedQuery.norm && filteredDocCategories.length > 1 && (
                 <button
                   type="button"
                   onClick={handleToggleAllDocPhases}
-                  className="text-xs font-bold text-blue-600 dark:text-[#F59E0B] hover:underline cursor-pointer whitespace-nowrap"
+                  className="text-xs font-bold text-blue-600 dark:text-[#D6D8DE] hover:underline cursor-pointer whitespace-nowrap"
                 >
                   {areAllVisiblePhasesExpanded ? 'طيّ الكل' : 'فتح الكل'}
                 </button>
@@ -744,8 +744,8 @@ export const EducationHubView: React.FC<EducationHubViewProps> = ({
               onClick={() => setSelectedDocPhase('all')}
               className={`min-h-[34px] px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 selectedDocPhase === 'all'
-                  ? 'bg-blue-600 text-white border-blue-600 dark:bg-[#F59E0B] dark:text-[#0A0A0A] dark:border-[#F59E0B]'
-                  : 'bg-white dark:bg-[#121212] text-slate-700 dark:text-[#A1A1AA] border-[#D8E1EE] dark:border-[#262626] hover:border-blue-300 dark:hover:border-[#3A3A3A]'
+                  ? 'bg-blue-600 text-white border-blue-600 dark:bg-[#24262D] dark:text-[#F8F9FA] dark:border-[#3F434F]'
+                  : 'bg-white dark:bg-[#131417] text-slate-700 dark:text-[#A3A6B0] border-[#D8E1EE] dark:border-[#2A2B30] hover:border-blue-300 dark:hover:border-[#3A3B44]'
               }`}
             >
               كل التصنيفات ({TOTAL_DC_DOC_ITEMS_COUNT})
@@ -766,8 +766,8 @@ export const EducationHubView: React.FC<EducationHubViewProps> = ({
                   }}
                   className={`min-h-[34px] px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
                     isSelected
-                      ? 'bg-blue-600 text-white border-blue-600 dark:bg-[#F59E0B] dark:text-[#0A0A0A] dark:border-[#F59E0B]'
-                      : 'bg-white dark:bg-[#121212] text-slate-700 dark:text-[#A1A1AA] border-[#D8E1EE] dark:border-[#262626] hover:border-blue-300 dark:hover:border-[#3A3A3A]'
+                      ? 'bg-blue-600 text-white border-blue-600 dark:bg-[#24262D] dark:text-[#F8F9FA] dark:border-[#3F434F]'
+                      : 'bg-white dark:bg-[#131417] text-slate-700 dark:text-[#A3A6B0] border-[#D8E1EE] dark:border-[#2A2B30] hover:border-blue-300 dark:hover:border-[#3A3B44]'
                   }`}
                 >
                   <span dir="ltr" className="font-mono text-[11px] opacity-75">
@@ -794,28 +794,28 @@ export const EducationHubView: React.FC<EducationHubViewProps> = ({
                 return (
                   <div
                     key={category.id}
-                    className="bg-white dark:bg-[#121212] rounded-2xl border border-[#D8E1EE] dark:border-[#262626] shadow-xs dark:shadow-none overflow-hidden"
+                    className="bg-white dark:bg-[#131417] rounded-2xl border border-[#D8E1EE] dark:border-[#2A2B30] shadow-xs dark:shadow-none overflow-hidden"
                   >
                     <button
                       type="button"
                       onClick={() => toggleDocPhaseCollapse(category.id)}
                       aria-expanded={!isCollapsed}
-                      className="w-full p-4 sm:px-5 border-b border-slate-200 dark:border-[#262626] bg-slate-50/70 dark:bg-[#161616] flex items-center justify-between gap-3 text-right cursor-pointer hover:bg-slate-100/70 dark:hover:bg-[#1B1B1B] transition-colors"
+                      className="w-full p-4 sm:px-5 border-b border-slate-200 dark:border-[#2A2B30] bg-slate-50/70 dark:bg-[#15161A] flex items-center justify-between gap-3 text-right cursor-pointer hover:bg-slate-100/70 dark:hover:bg-[#1A1B1F] transition-colors"
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <span
                           dir="ltr"
-                          className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-[#F59E0B]/15 border border-blue-200/80 dark:border-[#F59E0B]/30 text-blue-700 dark:text-[#F59E0B] font-mono tabular-nums text-xs font-extrabold flex items-center justify-center shrink-0"
+                          className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-[#1E2027] border border-blue-200/80 dark:border-[#3F434F] text-blue-700 dark:text-[#D6D8DE] font-mono tabular-nums text-xs font-extrabold flex items-center justify-center shrink-0"
                         >
                           {category.order}
                         </span>
                         <div className="min-w-0">
-                          <h3 className="text-sm sm:text-[15px] font-extrabold text-slate-900 dark:text-[#F4F4F5] truncate">
+                          <h3 className="text-sm sm:text-[15px] font-extrabold text-slate-900 dark:text-[#F4F4F6] truncate">
                             {category.titleAr}
                           </h3>
                           <div
                             dir="ltr"
-                            className="text-[11px] font-mono font-semibold text-slate-500 dark:text-[#A1A1AA] text-right truncate"
+                            className="text-[11px] font-mono font-semibold text-slate-500 dark:text-[#A3A6B0] text-right truncate"
                           >
                             {category.titleEn}
                           </div>
@@ -823,7 +823,7 @@ export const EducationHubView: React.FC<EducationHubViewProps> = ({
                       </div>
 
                       <div className="flex items-center gap-2.5 shrink-0">
-                        <span className="text-xs font-mono tabular-nums font-bold text-slate-500 dark:text-[#A1A1AA] whitespace-nowrap">
+                        <span className="text-xs font-mono tabular-nums font-bold text-slate-500 dark:text-[#A3A6B0] whitespace-nowrap">
                           {category.items.length} مستند
                         </span>
                         {isCollapsed ? (
@@ -835,27 +835,27 @@ export const EducationHubView: React.FC<EducationHubViewProps> = ({
                     </button>
 
                     {!isCollapsed && (
-                      <div className="divide-y divide-slate-200 dark:divide-[#262626]">
+                      <div className="divide-y divide-slate-200 dark:divide-[#2A2B30]">
                         {category.items.map((doc) => (
                           <div
                             key={doc.id}
-                            className="p-3.5 sm:px-5 flex items-start gap-3 hover:bg-slate-50/70 dark:hover:bg-[#171717] transition-colors"
+                            className="p-3.5 sm:px-5 flex items-start gap-3 hover:bg-slate-50/70 dark:hover:bg-[#1A1B1F] transition-colors"
                           >
                             <span
                               dir="ltr"
-                              className="w-7 text-[11px] font-mono tabular-nums font-bold text-slate-400 dark:text-[#71717A] pt-1.5 text-center shrink-0"
+                              className="w-7 text-[11px] font-mono tabular-nums font-bold text-slate-400 dark:text-[#7A7D87] pt-1.5 text-center shrink-0"
                             >
                               {doc.num}
                             </span>
                             <span
                               dir="ltr"
-                              className="min-w-[92px] sm:min-w-[112px] px-2.5 py-1.5 rounded-lg bg-blue-50 dark:bg-[#F59E0B]/15 border border-blue-200/80 dark:border-[#F59E0B]/30 text-blue-700 dark:text-[#F59E0B] font-mono text-[11px] sm:text-xs font-extrabold text-center shrink-0 mt-0.5"
+                              className="min-w-[92px] sm:min-w-[112px] px-2.5 py-1.5 rounded-lg bg-blue-50 dark:bg-[#1E2027] border border-blue-200/80 dark:border-[#3F434F] text-blue-700 dark:text-[#D6D8DE] font-mono text-[11px] sm:text-xs font-extrabold text-center shrink-0 mt-0.5"
                             >
                               {doc.code}
                             </span>
                             <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                                <span className="text-sm font-extrabold text-slate-900 dark:text-[#F4F4F5]">
+                                <span className="text-sm font-extrabold text-slate-900 dark:text-[#F4F4F6]">
                                   {doc.nameAr}
                                 </span>
                                 <span
@@ -866,7 +866,7 @@ export const EducationHubView: React.FC<EducationHubViewProps> = ({
                                 </span>
                                 <span
                                   dir="ltr"
-                                  className="text-xs font-mono font-medium text-slate-500 dark:text-[#A1A1AA]"
+                                  className="text-xs font-mono font-medium text-slate-500 dark:text-[#A3A6B0]"
                                 >
                                   {doc.nameEn}
                                 </span>

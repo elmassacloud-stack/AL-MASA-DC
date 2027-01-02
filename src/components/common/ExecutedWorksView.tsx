@@ -48,7 +48,7 @@ import { isR2UploadAbortedError } from '../../services/r2Storage';
 import { UploadProgressCard } from './UploadProgressCard';
 import { MobileFilterDrawer } from './MobileFilterDrawer';
 import { getTodayDateStr } from '../../seedData';
-import { getAccessibleProjects, canAccessProject, canUserEdit } from '../../utils/accessControl';
+import { getAccessibleProjects, canAccessProject, canUserEdit, canExportPdf } from '../../utils/accessControl';
 import { exportExecutedWorksToExcel } from '../../utils/exportUtils';
 import {
   generateTabularSectionPdfBlob,
@@ -91,6 +91,7 @@ export const ExecutedWorksView: React.FC<Props> = ({
 }) => {
   const isAdmin = currentUser.role === 'admin';
   const canEdit = canUserEdit(currentUser);
+  const allowPdfExport = canExportPdf(currentUser);
   const accessibleProjects = useMemo(
     () => getAccessibleProjects(currentUser, projects),
     [currentUser, projects]
@@ -768,7 +769,7 @@ export const ExecutedWorksView: React.FC<Props> = ({
       {/* Header Banner */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-xl bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+          <div className="w-11 h-11 rounded-xl bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300 flex items-center justify-center shrink-0">
             <Hammer className="w-6 h-6" />
           </div>
           <div>
@@ -786,19 +787,21 @@ export const ExecutedWorksView: React.FC<Props> = ({
         <div className="flex items-center gap-2 shrink-0 flex-wrap">
           {activeSection === 'daily' && (
             <>
-              <button
-                type="button"
-                disabled={filteredWorks.length === 0 || isExportingPdf}
-                onClick={() => void handleExportPdf()}
-                className="px-3.5 py-2.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
-              >
-                {isExportingPdf ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <FileDown className="w-4 h-4" />
-                )}
-                <span>{isExportingPdf ? 'جاري التصدير...' : 'تصدير PDF'}</span>
-              </button>
+              {allowPdfExport && (
+                <button
+                  type="button"
+                  disabled={filteredWorks.length === 0 || isExportingPdf}
+                  onClick={() => void handleExportPdf()}
+                  className="px-3.5 py-2.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
+                >
+                  {isExportingPdf ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <FileDown className="w-4 h-4" />
+                  )}
+                  <span>{isExportingPdf ? 'جاري التصدير...' : 'تصدير PDF'}</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -819,7 +822,7 @@ export const ExecutedWorksView: React.FC<Props> = ({
                   type="button"
                   disabled={accessibleProjects.length === 0}
                   onClick={() => openCreateModal(true)}
-                  className="px-3.5 py-2.5 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 disabled:opacity-50 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                  className="px-3.5 py-2.5 bg-violet-50 hover:bg-violet-100 dark:bg-violet-950/60 dark:hover:bg-violet-900/60 text-violet-800 dark:text-violet-300 border border-violet-200 dark:border-violet-800 disabled:opacity-50 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <Upload className="w-4 h-4" />
                   <span>رفع تقرير يومي</span>
@@ -897,7 +900,7 @@ export const ExecutedWorksView: React.FC<Props> = ({
 
       {/* No assigned projects warning */}
       {accessibleProjects.length === 0 && (
-        <div className="p-4 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-2xl text-amber-800 dark:text-amber-200 text-xs font-bold flex items-center gap-2">
+        <div className="p-4 bg-violet-50 dark:bg-violet-950/50 border border-violet-200 dark:border-violet-800 rounded-2xl text-violet-800 dark:text-violet-200 text-xs font-bold flex items-center gap-2">
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>لا توجد مشاريع مسندة إلى حسابك حالياً لتسجيل أعمال منفذة. تواصل مع مدير النظام.</span>
         </div>
@@ -1042,7 +1045,7 @@ export const ExecutedWorksView: React.FC<Props> = ({
                     ? 'bg-emerald-500'
                     : avgPercent >= 50
                     ? 'bg-blue-600'
-                    : 'bg-amber-500';
+                    : 'bg-violet-500';
 
                 const percentTextClass =
                   worksCount === 0
@@ -1051,7 +1054,7 @@ export const ExecutedWorksView: React.FC<Props> = ({
                     ? 'text-emerald-600 dark:text-emerald-400'
                     : avgPercent >= 50
                     ? 'text-blue-600 dark:text-blue-400'
-                    : 'text-amber-600 dark:text-amber-400';
+                    : 'text-violet-600 dark:text-violet-400';
 
                 return (
                   <div
@@ -1264,7 +1267,7 @@ export const ExecutedWorksView: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => openCreateModal(true)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 rounded-xl text-xs font-bold cursor-pointer transition-colors"
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-violet-50 hover:bg-violet-100 dark:bg-violet-950/60 dark:hover:bg-violet-900/60 text-violet-800 dark:text-violet-300 border border-violet-200 dark:border-violet-800 rounded-xl text-xs font-bold cursor-pointer transition-colors"
               >
                 <Upload className="w-4 h-4" />
                 <span>رفع تقرير يومي (صورة / PDF / Excel)</span>
@@ -1307,7 +1310,7 @@ export const ExecutedWorksView: React.FC<Props> = ({
                         className={`inline-flex items-center gap-1 text-[11px] px-2.5 py-0.5 rounded-full font-bold border ${
                           isApproved
                             ? 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-800'
-                            : 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/70 dark:text-amber-300 dark:border-amber-800'
+                            : 'bg-violet-100 text-violet-800 border-violet-300 dark:bg-violet-950/70 dark:text-violet-300 dark:border-violet-800'
                         }`}
                       >
                         {isApproved ? (
@@ -1341,7 +1344,7 @@ export const ExecutedWorksView: React.FC<Props> = ({
                         onClick={() => handleToggleApproval(work)}
                         className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors ${
                           isApproved
-                            ? 'bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/50 dark:text-amber-300 border border-amber-200 dark:border-amber-800'
+                            ? 'bg-violet-50 text-violet-700 hover:bg-violet-100 dark:bg-violet-950/50 dark:text-violet-300 border border-violet-200 dark:border-violet-800'
                             : 'bg-emerald-600 text-white hover:bg-emerald-700'
                         }`}
                       >
@@ -1416,7 +1419,7 @@ export const ExecutedWorksView: React.FC<Props> = ({
                             ? 'bg-emerald-500'
                             : work.completionPercent >= 50
                             ? 'bg-blue-600'
-                            : 'bg-amber-500'
+                            : 'bg-violet-500'
                         }`}
                         style={{ width: `${work.completionPercent}%` }}
                       />
@@ -1601,7 +1604,7 @@ export const ExecutedWorksView: React.FC<Props> = ({
           <div className="bg-white dark:bg-slate-900 w-full max-w-xl max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-4 sm:p-6 pb-safe shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800 sm:my-auto">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3 mb-4">
               <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-lg bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 flex items-center justify-center">
+                <div className="w-8 h-8 rounded-lg bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300 flex items-center justify-center">
                   <Hammer className="w-4 h-4" />
                 </div>
                 <h3 className="font-bold text-slate-900 dark:text-white text-base">
@@ -2234,7 +2237,7 @@ export const ExecutedWorksView: React.FC<Props> = ({
                         return (
                           <div className="space-y-2">
                             {activeSheet.truncated && (
-                              <div className="text-[11px] font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-xl px-3 py-2">
+                              <div className="text-[11px] font-bold text-violet-700 dark:text-violet-300 bg-violet-50 dark:bg-violet-950/50 border border-violet-200 dark:border-violet-800 rounded-xl px-3 py-2">
                                 يتم عرض أول {activeSheet.rows.length} صف من إجمالي{' '}
                                 {activeSheet.totalRows} صف. يمكنك تحميل الملف لعرض الجدول بالكامل.
                               </div>

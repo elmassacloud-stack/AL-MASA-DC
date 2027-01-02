@@ -10,24 +10,7 @@ export const SEED_PROJECTS: Project[] = [
     createdAt: '2026-01-10T08:00:00Z',
     updatedAt: '2026-01-10T08:00:00Z'
   },
-  {
-    id: 'proj-tahliya-towers',
-    name: 'أبراج التحلية السكنية',
-    code: 'TAH_TW_01',
-    description: 'أبراج سكنية وإدارية 32 طابقاً مع مواقف سفلية ومول تجاري',
-    status: 'active',
-    createdAt: '2026-02-01T08:00:00Z',
-    updatedAt: '2026-02-01T08:00:00Z'
-  },
-  {
-    id: 'proj-metro-station',
-    name: 'محطة المترو المركزية',
-    code: 'MTR_CENT_04',
-    description: 'أعمال التشطيبات المعمارية والكهرو-ميكانيكية للمحطة المركزية',
-    status: 'active',
-    createdAt: '2026-02-15T08:00:00Z',
-    updatedAt: '2026-02-15T08:00:00Z'
-  }
+  
 ];
 
 export const SEED_USERS: UserProfile[] = [
@@ -57,19 +40,7 @@ export const SEED_USERS: UserProfile[] = [
     createdAt: '2026-01-15T08:00:00Z',
     updatedAt: '2026-01-15T08:00:00Z'
   },
-  {
-    id: 'user-site-tahliya',
-    email: 'site.tahliya@dc-manager.com',
-    displayName: 'م/ ليلى الهاشمي',
-    jobTitle: 'مراقب وثائق موقع (DC)',
-    role: 'site',
-    allProjects: false,
-    assignedProjects: ['proj-tahliya-towers'],
-    status: 'active',
-    phone: '+966 54 332 1100',
-    createdAt: '2026-02-01T08:00:00Z',
-    updatedAt: '2026-02-01T08:00:00Z'
-  }
+ 
 ];
 
 // Today's date in YYYY-MM-DD format

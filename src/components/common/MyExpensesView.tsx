@@ -23,7 +23,6 @@ import {
   User as UserIcon,
   Receipt
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
 import {
   PersonalExpense,
   PersonalExpenseStatus,
@@ -494,8 +493,9 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
     }
   };
 
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
     if (filteredExpenses.length === 0) return;
+    const XLSX = await import('xlsx');
 
     const rows = filteredExpenses.map((exp, idx) => {
       const status = getExpenseStatus(exp);
@@ -563,7 +563,7 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
       );
     }
     return (
-      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-violet-50 dark:bg-violet-950/50 text-violet-800 dark:text-violet-300 border border-violet-200 dark:border-violet-800">
         <Clock className="w-3.5 h-3.5" />
         <span>قيد المراجعة</span>
       </span>
@@ -983,7 +983,7 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
                 <span className="font-mono font-extrabold">{formatCurrency(summary.approvedAmount)}</span>
                 <span>ج.م</span>
               </span>
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/80">
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-violet-50 dark:bg-violet-950/60 text-violet-800 dark:text-violet-300 border border-violet-200/80 dark:border-violet-800/80">
                 <span>قيد المراجعة:</span>
                 <span className="font-mono font-extrabold">{formatCurrency(summary.pendingAmount)}</span>
                 <span>ج.م</span>
@@ -1126,7 +1126,7 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
                                     disabled={isBusy}
                                     onClick={() => handleReviewStatus(exp, 'pending')}
                                     title="إعادة إلى قيد المراجعة"
-                                    className="p-1 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition-colors cursor-pointer disabled:opacity-50"
+                                    className="p-1 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-violet-600 hover:bg-violet-50 dark:hover:bg-violet-950/40 transition-colors cursor-pointer disabled:opacity-50"
                                   >
                                     <RotateCcw className="w-3.5 h-3.5" />
                                   </button>
@@ -1208,7 +1208,7 @@ export const MyExpensesView: React.FC<MyExpensesViewProps> = ({
                           موافق عليه: <span className="font-mono">{formatCurrency(summary.approvedAmount)}</span> ج.م
                         </span>
                         <span className="text-slate-300 dark:text-slate-700">|</span>
-                        <span className="text-amber-700 dark:text-amber-400">
+                        <span className="text-violet-700 dark:text-violet-400">
                           قيد المراجعة: <span className="font-mono">{formatCurrency(summary.pendingAmount)}</span> ج.م
                         </span>
                         {summary.rejectedCount > 0 && (

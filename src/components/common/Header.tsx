@@ -76,7 +76,7 @@ export const Header: React.FC<Props> = ({
   }, [mobileMenuOpen]);
 
   return (
-    <header className="sticky top-0 z-40 bg-white dark:bg-[#0F0F0F] border-b border-[#D8E1EE] dark:border-[#262626] shadow-[0_2px_10px_-4px_rgba(15,23,42,0.08)] dark:shadow-none transition-colors">
+    <header className="sticky top-0 z-40 bg-white dark:bg-[#101319]/92 dark:backdrop-blur-md border-b border-[#D8E1EE] dark:border-[#252A35] shadow-[0_2px_10px_-4px_rgba(15,23,42,0.08)] dark:shadow-[0_4px_18px_-10px_rgba(0,0,0,0.75)] transition-colors">
       <div className="w-full px-2.5 sm:px-5 lg:px-6 h-13 sm:h-16 flex items-center justify-between gap-1.5 sm:gap-3">
         {/* Mobile Sidebar Toggle + Logo and Department Brand */}
         <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1 md:flex-none md:shrink-0 overflow-hidden">
@@ -86,7 +86,7 @@ export const Header: React.FC<Props> = ({
               onClick={onOpenMobileMenu}
               aria-label="فتح القائمة الجانبية"
               title="القائمة"
-              className="lg:hidden w-9 h-9 flex items-center justify-center rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#1A1A1A] dark:hover:bg-[#262626] border border-slate-200/80 dark:border-[#262626] text-slate-700 dark:text-[#F4F4F5] transition-colors touch-manipulation shrink-0 cursor-pointer"
+              className="lg:hidden w-9 h-9 flex items-center justify-center rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#1A1B1F] dark:hover:bg-[#2A2B30] border border-slate-200/80 dark:border-[#2A2B30] text-slate-700 dark:text-[#F4F4F6] transition-colors touch-manipulation shrink-0 cursor-pointer"
             >
               <Menu className="w-[18px] h-[18px]" />
             </button>
@@ -102,14 +102,20 @@ export const Header: React.FC<Props> = ({
                 />
                 <span
                   dir="ltr"
-                  className="hidden 2xl:inline-flex font-mono text-xs px-2 py-0.5 rounded-full font-semibold bg-[#F59E0B]/10 text-[#F59E0B] border border-[#F59E0B]/30 shrink-0 whitespace-nowrap"
+                  className={`hidden 2xl:inline-flex font-mono text-xs px-2 py-0.5 rounded-full font-semibold shrink-0 whitespace-nowrap ${
+                    isAdmin
+                      ? 'bg-[#F5B301]/15 text-[#F1F5F9] border border-[#F5B301]/45'
+                      : 'bg-blue-950/60 text-blue-300 border border-blue-800/70'
+                  }`}
                 >
                   DC DEPARTMENT
                 </span>
               </div>
               <span
                 dir="ltr"
-                className="2xl:hidden block font-mono text-[8.5px] sm:text-[10px] font-bold tracking-wide text-[#F59E0B] leading-tight truncate text-right -mt-0.5"
+                className={`2xl:hidden block font-mono text-[8.5px] sm:text-[10px] font-bold tracking-wide leading-tight truncate text-right -mt-0.5 ${
+                  isAdmin ? 'text-[#E2E8F0]' : 'text-blue-300'
+                }`}
               >
                 DC DEPARTMENT
               </span>
@@ -130,14 +136,20 @@ export const Header: React.FC<Props> = ({
                 />
                 <span
                   dir="ltr"
-                  className="hidden 2xl:inline-flex font-mono text-xs px-2 py-0.5 rounded-full font-semibold bg-blue-50 text-blue-700 border border-blue-200 shrink-0 whitespace-nowrap"
+                  className={`hidden 2xl:inline-flex font-mono text-xs px-2 py-0.5 rounded-full font-semibold shrink-0 whitespace-nowrap ${
+                    isAdmin
+                      ? 'bg-[#F5B301]/14 text-slate-900 border border-[#F5B301]/40'
+                      : 'bg-blue-50 text-blue-700 border border-blue-200'
+                  }`}
                 >
                   DC DEPARTMENT
                 </span>
               </div>
               <span
                 dir="ltr"
-                className="2xl:hidden block font-mono text-[8.5px] sm:text-[10px] font-bold tracking-wide text-blue-700 leading-tight truncate text-right -mt-0.5"
+                className={`2xl:hidden block font-mono text-[8.5px] sm:text-[10px] font-bold tracking-wide leading-tight truncate text-right -mt-0.5 ${
+                  isAdmin ? 'text-slate-800' : 'text-blue-700'
+                }`}
               >
                 DC DEPARTMENT
               </span>
@@ -210,7 +222,7 @@ export const Header: React.FC<Props> = ({
             aria-label={darkMode ? 'الوضع النهاري' : 'الوضع الليلي'}
             title={darkMode ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
           >
-            {darkMode ? <Sun className="w-[18px] h-[18px] sm:w-5 sm:h-5 text-amber-400" /> : <Moon className="w-[18px] h-[18px] sm:w-5 sm:h-5" />}
+            {darkMode ? <Sun className="w-[18px] h-[18px] sm:w-5 sm:h-5 text-slate-200" /> : <Moon className="w-[18px] h-[18px] sm:w-5 sm:h-5" />}
           </button>
 
           {/* Desktop/Tablet Settings Trigger */}
@@ -237,7 +249,7 @@ export const Header: React.FC<Props> = ({
             </button>
           )}
 
-          <div className="h-6 w-px bg-slate-200 dark:bg-[#262626] mx-0.5 hidden md:block" />
+          <div className="h-6 w-px bg-slate-200 dark:bg-[#2A2B30] mx-0.5 hidden md:block" />
 
           {/* Current User Profile Button (Desktop/Tablet) */}
           <button
@@ -245,12 +257,20 @@ export const Header: React.FC<Props> = ({
             onClick={() => onNavigateTab('profile')}
             className={`hidden md:flex items-center gap-2 py-1 px-2 rounded-xl border transition-all shrink-0 cursor-pointer touch-manipulation ${
               activeTab === 'profile'
-                ? 'bg-blue-50 dark:bg-[#F59E0B]/10 border-blue-400 dark:border-[#F59E0B] ring-1 ring-blue-500/30 dark:ring-[#F59E0B]/30'
-                : 'bg-slate-50 dark:bg-[#121212] border-slate-200 dark:border-[#262626] hover:bg-slate-100 dark:hover:bg-[#1A1A1A]'
+                ? isAdmin
+                  ? 'bg-[#F5B301]/14 dark:bg-[#F5B301]/15 border-[#F5B301]/50 dark:border-[#F5B301]/45 ring-1 ring-[#F5B301]/30'
+                  : 'bg-blue-50 dark:bg-blue-950/50 border-blue-400 dark:border-blue-800/80 ring-1 ring-blue-500/30 dark:ring-blue-500/30'
+                : 'bg-slate-50 dark:bg-[#13161C] border-slate-200 dark:border-[#252A35] hover:bg-slate-100 dark:hover:bg-[#1A1E26]'
             }`}
             title="فتح ملفي الشخصي وتعديل البيانات وكلمة المرور"
           >
-            <div className="w-8 h-8 rounded-full bg-blue-100 dark:bg-[#F59E0B]/15 text-blue-700 dark:text-[#F59E0B] flex items-center justify-center shrink-0 overflow-hidden border border-blue-200/70 dark:border-[#F59E0B]/30">
+            <div
+              className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 overflow-hidden border ${
+                isAdmin
+                  ? 'bg-[#F5B301]/15 dark:bg-[#F5B301]/18 text-slate-900 dark:text-[#F1F5F9] border-[#F5B301]/40 dark:border-[#F5B301]/40'
+                  : 'bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200/70 dark:border-blue-800/60'
+              }`}
+            >
               {currentUser.photoUrl ? (
                 <img
                   src={currentUser.photoUrl}
@@ -262,17 +282,17 @@ export const Header: React.FC<Props> = ({
               )}
             </div>
             <div className="hidden xl:block text-right leading-tight">
-              <div className="text-xs font-bold text-slate-800 dark:text-[#F4F4F5] truncate max-w-[130px] 2xl:max-w-[180px]">
+              <div className="text-xs font-bold text-slate-800 dark:text-[#F4F4F6] truncate max-w-[130px] 2xl:max-w-[180px]">
                 {formattedDisplayName}
               </div>
-              <div className="text-[11px] text-slate-600 dark:text-[#A1A1AA] font-medium truncate max-w-[140px] 2xl:max-w-[200px] flex items-center gap-1.5">
+              <div className="text-[11px] text-slate-600 dark:text-[#A3A6B0] font-medium truncate max-w-[140px] 2xl:max-w-[200px] flex items-center gap-1.5">
                 <span className="truncate">
                   {currentUser.jobTitle || (isAdmin ? 'مسؤول النظام (Admin)' : 'مهندس موقع')}
                 </span>
                 {isViewOnly && (
                   <span
                     dir="ltr"
-                    className="px-1.5 py-0.2 rounded bg-amber-100 dark:bg-[#F59E0B]/15 text-amber-800 dark:text-[#F59E0B] border border-amber-300/70 dark:border-[#F59E0B]/30 font-mono text-[9px] font-extrabold shrink-0"
+                    className="px-1.5 py-0.2 rounded bg-slate-100 dark:bg-[#1E2027] text-slate-800 dark:text-[#D6D8DE] border border-slate-300 dark:border-[#363944] font-mono text-[9px] font-extrabold shrink-0"
                   >
                     VIEW
                   </span>
@@ -299,7 +319,7 @@ export const Header: React.FC<Props> = ({
               onClick={() => setMobileMenuOpen((prev) => !prev)}
               className={`w-9 h-9 flex items-center justify-center rounded-xl transition-colors touch-manipulation cursor-pointer ${
                 mobileMenuOpen || activeTab === 'profile'
-                  ? 'bg-blue-50 dark:bg-[#F59E0B]/15 text-blue-600 dark:text-[#F59E0B]'
+                  ? 'bg-blue-50 dark:bg-[#24262D] text-blue-600 dark:text-[#F8F9FA] dark:border dark:border-[#3F434F]'
                   : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:bg-slate-200 dark:active:bg-slate-700'
               }`}
               aria-label="قائمة الحساب والإعدادات"
@@ -309,7 +329,7 @@ export const Header: React.FC<Props> = ({
             </button>
 
             {mobileMenuOpen && (
-              <div className="absolute left-0 mt-2 w-64 rounded-2xl bg-white dark:bg-[#121212] border border-slate-200 dark:border-[#262626] shadow-2xl dark:shadow-none overflow-hidden z-50">
+              <div className="absolute left-0 mt-2 w-64 rounded-2xl bg-white dark:bg-[#131417] border border-slate-200 dark:border-[#2A2B30] shadow-2xl dark:shadow-none overflow-hidden z-50">
                 {/* User Account Card (tappable to open profile) */}
                 <button
                   type="button"
@@ -317,7 +337,7 @@ export const Header: React.FC<Props> = ({
                     setMobileMenuOpen(false);
                     onNavigateTab('profile');
                   }}
-                  className="w-full px-3.5 py-3 bg-slate-50 dark:bg-[#161616] hover:bg-slate-100 dark:hover:bg-[#1A1A1A] border-b border-slate-100 dark:border-[#262626] flex items-center gap-2.5 text-right transition-colors cursor-pointer"
+                  className="w-full px-3.5 py-3 bg-slate-50 dark:bg-[#15161A] hover:bg-slate-100 dark:hover:bg-[#1A1B1F] border-b border-slate-100 dark:border-[#2A2B30] flex items-center gap-2.5 text-right transition-colors cursor-pointer"
                 >
                   <div className="w-9 h-9 rounded-full bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-300 flex items-center justify-center shrink-0 overflow-hidden border border-blue-200/70 dark:border-blue-800/70">
                     {currentUser.photoUrl ? (
@@ -341,7 +361,7 @@ export const Header: React.FC<Props> = ({
                       {isViewOnly && (
                         <span
                           dir="ltr"
-                          className="px-1.5 py-0.2 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 font-mono text-[9px] font-extrabold shrink-0"
+                          className="px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-mono text-[9px] font-extrabold shrink-0"
                         >
                           VIEW
                         </span>

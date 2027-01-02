@@ -8,6 +8,7 @@ export interface BrandColorPreset {
 }
 
 export const BRAND_COLOR_PRESETS: BrandColorPreset[] = [
+  { id: 'tiemas-gold', nameAr: 'الذهبي الماسي (TieMAS)', hex: '#f5b301' },
   { id: 'royal-blue', nameAr: 'الأزرق الملكي (الافتراضي)', hex: '#2563eb' },
   { id: 'industrial-orange', nameAr: 'البرتقالي الهندسي (ستايل إضافي)', hex: '#ea580c' },
   { id: 'vivid-violet', nameAr: 'البنفسجي العصري', hex: '#6366f1' },
@@ -22,10 +23,10 @@ export const BRAND_COLOR_PRESETS: BrandColorPreset[] = [
 ];
 
 export const QUICK_HEADER_BRAND_SWATCHES: BrandColorPreset[] = [
-  { id: 'royal-blue', nameAr: 'الأزرق الملكي (الحالي)', hex: '#2563eb' },
-  { id: 'industrial-orange', nameAr: 'البرتقالي الهندسي (ستايل إضافي)', hex: '#ea580c' },
+  { id: 'tiemas-gold', nameAr: 'الذهبي الماسي (TieMAS)', hex: '#f5b301' },
+  { id: 'royal-blue', nameAr: 'الأزرق الملكي', hex: '#2563eb' },
+  { id: 'industrial-orange', nameAr: 'البرتقالي الهندسي', hex: '#ea580c' },
   { id: 'vivid-violet', nameAr: 'البنفسجي العصري', hex: '#6366f1' },
-  { id: 'warm-copper', nameAr: 'النحاسي الدافئ', hex: '#c27849' },
   { id: 'teal', nameAr: 'التركوازي العميق', hex: '#0d9488' }
 ];
 
@@ -196,9 +197,10 @@ export function applyBrandColorToDocument(hex: string): void {
     }
   }
 
-  // Keep mobile browser address bar theme-color synchronized
+  // Keep mobile browser address bar theme-color synchronized with active theme
   const metaTheme = document.querySelector('meta[name="theme-color"]');
   if (metaTheme) {
-    metaTheme.setAttribute('content', palette['600']);
+    const isDark = root.classList.contains('dark');
+    metaTheme.setAttribute('content', isDark ? '#0b0d11' : palette['600']);
   }
 }

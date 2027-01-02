@@ -180,7 +180,7 @@ export const MobileGlassDock: React.FC<MobileGlassDockProps> = ({
     >
       <nav
         aria-label="التنقل السريع"
-        className="pointer-events-auto mx-auto w-full max-w-[360px] h-[60px] rounded-full p-1.5 bg-white/82 dark:bg-[#0D0F12]/78 backdrop-blur-2xl backdrop-saturate-150 border border-slate-900/[0.10] dark:border-white/[0.15] shadow-[0_12px_34px_rgba(15,23,42,0.16),inset_0_1px_0_rgba(255,255,255,0.92)] dark:shadow-[0_16px_42px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.16)]"
+        className="pointer-events-auto mx-auto w-full max-w-[360px] h-[60px] rounded-full p-1.5 bg-white/82 dark:bg-[#101319]/90 backdrop-blur-2xl backdrop-saturate-150 border border-slate-900/[0.10] dark:border-[#282E3A] shadow-[0_12px_34px_rgba(15,23,42,0.16),inset_0_1px_0_rgba(255,255,255,0.92)] dark:shadow-[0_16px_42px_rgba(0,0,0,0.82),inset_0_1px_0_rgba(255,255,255,0.08)]"
       >
         <div className="relative grid grid-cols-4 h-full items-center">
           {/* Sliding Liquid Glass Active Bubble (RTL: index 0 starts from right) */}
@@ -188,12 +188,17 @@ export const MobileGlassDock: React.FC<MobileGlassDockProps> = ({
             <div
               aria-hidden="true"
               style={{ transform: `translateX(${-activeIndex * 100}%)` }}
-              className="absolute top-0 bottom-0 right-0 w-1/4 rounded-full bg-slate-900/[0.08] dark:bg-white/[0.14] border border-slate-900/[0.06] dark:border-white/[0.12] shadow-[inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none pointer-events-none"
+              className={`absolute top-0 bottom-0 right-0 w-1/4 rounded-full border shadow-[inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none pointer-events-none ${
+                currentUser.role === 'admin'
+                  ? 'bg-[#F5B301]/14 border-[#F5B301]/30 dark:bg-[#F5B301]/18 dark:border-[#F5B301]/40'
+                  : 'bg-slate-900/[0.08] border-slate-900/[0.06] dark:bg-blue-500/15 dark:border-blue-400/25'
+              }`}
             />
           )}
 
           {dockItems.map((item) => {
             const Icon = item.icon;
+            const isAdminDock = currentUser.role === 'admin';
             return (
               <button
                 key={item.id}
@@ -202,10 +207,14 @@ export const MobileGlassDock: React.FC<MobileGlassDockProps> = ({
                 aria-label={item.ariaLabel}
                 aria-current={item.isActive ? 'page' : undefined}
                 title={item.ariaLabel}
-                className={`relative z-10 h-full min-h-[46px] w-full rounded-full flex flex-col items-center justify-center gap-0.5 px-1 touch-manipulation cursor-pointer select-none transition-[transform,color] duration-150 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] ${
+                className={`relative z-10 h-full min-h-[46px] w-full rounded-full flex flex-col items-center justify-center gap-0.5 px-1 touch-manipulation cursor-pointer select-none transition-[transform,color] duration-150 active:scale-95 focus-visible:outline-none focus-visible:ring-2 ${
+                  isAdminDock ? 'focus-visible:ring-[#F5B301]/65' : 'focus-visible:ring-blue-500/60'
+                } ${
                   item.isActive
-                    ? 'text-blue-600 dark:text-white'
-                    : 'text-slate-600 dark:text-white/75 hover:text-slate-900 dark:hover:text-white'
+                    ? isAdminDock
+                      ? 'text-slate-900 dark:text-white'
+                      : 'text-blue-600 dark:text-blue-400'
+                    : 'text-slate-600 dark:text-[#9AA6B8] hover:text-slate-900 dark:hover:text-[#F1F5F9]'
                 }`}
               >
                 <span className="relative flex items-center justify-center">
@@ -218,8 +227,8 @@ export const MobileGlassDock: React.FC<MobileGlassDockProps> = ({
                   {item.dotTone && (
                     <span
                       aria-hidden="true"
-                      className={`absolute -top-0.5 -right-1 w-2.5 h-2.5 rounded-full ring-2 ring-white/95 dark:ring-[#121417] ${
-                        item.dotTone === 'rose' ? 'bg-rose-500' : 'bg-[#F59E0B]'
+                      className={`absolute -top-0.5 -right-1 w-2.5 h-2.5 rounded-full ring-2 ring-white/95 dark:ring-[#101319] ${
+                        item.dotTone === 'rose' ? 'bg-rose-500 dark:bg-rose-400' : 'bg-[#8B5CF6] dark:bg-violet-400'
                       }`}
                     />
                   )}

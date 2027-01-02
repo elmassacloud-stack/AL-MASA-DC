@@ -50,6 +50,7 @@ interface Props {
   stalledDaysThreshold?: number;
   onUpdateStalledDays?: (days: number) => void;
   canEdit?: boolean;
+  canExportPdf?: boolean;
   onOpenReport?: (reportId: string, projectId: string, submittalNumber?: string) => void;
   selectedProjectId?: string;
   projectSelectionTick?: number;
@@ -69,6 +70,7 @@ export const SubmittalTrackerView: React.FC<Props> = ({
   stalledDaysThreshold = DEFAULT_STALLED_DAYS_THRESHOLD,
   onUpdateStalledDays,
   canEdit: canEditProp,
+  canExportPdf = false,
   onOpenReport,
   selectedProjectId,
   projectSelectionTick
@@ -779,7 +781,7 @@ export const SubmittalTrackerView: React.FC<Props> = ({
             type="button"
             disabled={isSyncingReports}
             onClick={() => void handleSyncAllReports(true, false)}
-            className="flex-1 sm:flex-none min-h-[40px] px-3 sm:px-3.5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
+            className="flex-1 sm:flex-none min-h-[40px] px-3 sm:px-3.5 py-2 bg-[#F5B301] hover:bg-[#E0A300] dark:hover:bg-[#FFBF1A] disabled:opacity-60 text-[#0B0D11] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
           >
             <RefreshCw className={`w-4 h-4 ${isSyncingReports ? 'animate-spin' : ''}`} />
             <span>{isSyncingReports ? 'جاري التحديث...' : 'تحديث ومطابقة كل التقارير'}</span>
@@ -788,7 +790,7 @@ export const SubmittalTrackerView: React.FC<Props> = ({
           {/* Stalled days configuration input */}
           <div className="flex items-center justify-between sm:justify-start gap-2 px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs w-full sm:w-auto">
             <div className="flex items-center gap-1.5">
-              <Clock className="w-4 h-4 text-amber-500 shrink-0" />
+              <Clock className="w-4 h-4 text-violet-500 shrink-0" />
               <span className="font-bold text-slate-700 dark:text-slate-300">حد تعثر المراجعة:</span>
             </div>
             <div className="flex items-center gap-1.5">
@@ -804,19 +806,21 @@ export const SubmittalTrackerView: React.FC<Props> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            disabled={filteredSubmittals.length === 0 || isExportingPdf}
-            onClick={() => void handleExportPdf()}
-            className="flex-1 sm:flex-none min-h-[40px] px-3 sm:px-3.5 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
-          >
-            {isExportingPdf ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <FileDown className="w-4 h-4" />
-            )}
-            <span>{isExportingPdf ? 'جاري التصدير...' : `تصدير PDF (${filteredSubmittals.length})`}</span>
-          </button>
+          {canExportPdf && (
+            <button
+              type="button"
+              disabled={filteredSubmittals.length === 0 || isExportingPdf}
+              onClick={() => void handleExportPdf()}
+              className="flex-1 sm:flex-none min-h-[40px] px-3 sm:px-3.5 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
+            >
+              {isExportingPdf ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <FileDown className="w-4 h-4" />
+              )}
+              <span>{isExportingPdf ? 'جاري التصدير...' : `تصدير PDF (${filteredSubmittals.length})`}</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -850,16 +854,16 @@ export const SubmittalTrackerView: React.FC<Props> = ({
       <div className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 sm:p-4 border border-slate-200 dark:border-slate-800 shadow-xs space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5 text-xs">
-            <div className="px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 font-bold flex items-center gap-1.5">
+            <div className="px-3 py-1.5 rounded-xl bg-[#F59E0B]/10 dark:bg-[#F59E0B]/15 border border-[#F59E0B]/35 text-[#F59E0B] font-bold flex items-center gap-1.5">
               <Clock className="w-3.5 h-3.5" />
               <span>قيد المراجعة (W):</span>
-              <span className="font-mono font-extrabold tabular-nums">{openWaitingCount}</span>
+              <span className="font-mono font-extrabold tabular-nums text-[#F59E0B]">{openWaitingCount}</span>
             </div>
 
-            <div className="px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200 font-bold flex items-center gap-1.5">
+            <div className="px-3 py-1.5 rounded-xl bg-[#10B981]/10 dark:bg-[#10B981]/15 border border-[#10B981]/35 text-[#10B981] font-bold flex items-center gap-1.5">
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>{hideResponded ? 'تم الرد عليه ومستبعد:' : 'تم الرد عليه (A/B/C/D/H):'}</span>
-              <span className="font-mono font-extrabold tabular-nums">{respondedCount}</span>
+              <span className="font-mono font-extrabold tabular-nums text-[#10B981]">{respondedCount}</span>
             </div>
 
             {openWaitingCount > 0 && (
@@ -914,18 +918,18 @@ export const SubmittalTrackerView: React.FC<Props> = ({
                   label: `متجاوز المدة (${thresholdDays}–${thresholdDays * 2 - 1} يوم)`,
                   count: projectSlaBreakdown.overdue,
                   activeClass:
-                    'bg-amber-600 text-white border-amber-600 dark:bg-amber-600 dark:border-amber-500',
+                    'bg-violet-600 text-white border-violet-600 dark:bg-violet-600 dark:border-violet-500',
                   idleClass:
-                    'bg-amber-50/70 dark:bg-amber-950/35 border-amber-200 dark:border-amber-900/70 text-amber-900 dark:text-amber-200 hover:border-amber-400'
+                    'bg-violet-50/70 dark:bg-violet-950/35 border-violet-200 dark:border-violet-900/70 text-violet-900 dark:text-violet-200 hover:border-violet-400'
                 },
                 {
                   id: 'approaching' as const,
                   label: 'يقترب من التأخير (تنبيه مبكر)',
                   count: projectSlaBreakdown.approaching,
                   activeClass:
-                    'bg-yellow-500 text-slate-950 border-yellow-500',
+                    'bg-[#F5B301] text-[#0B0D11] border-[#F5B301] dark:bg-[#F5B301] dark:text-[#0B0D11] dark:border-[#F5B301]',
                   idleClass:
-                    'bg-yellow-50/70 dark:bg-yellow-950/30 border-yellow-200 dark:border-yellow-900/60 text-yellow-900 dark:text-yellow-200 hover:border-yellow-400'
+                    'bg-slate-50 dark:bg-slate-900/60 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:border-[#F5B301]'
                 },
                 {
                   id: 'on_track' as const,
@@ -998,7 +1002,7 @@ export const SubmittalTrackerView: React.FC<Props> = ({
               onClick={() => setFilterProject('all')}
               className={`px-3 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap shrink-0 ${
                 filterProject === 'all'
-                  ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                  ? 'bg-[#F5B301] text-[#0B0D11] border-[#F5B301] shadow-xs'
                   : 'bg-slate-50 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-blue-400'
               }`}
             >
@@ -1023,7 +1027,7 @@ export const SubmittalTrackerView: React.FC<Props> = ({
                   onClick={() => setFilterProject(proj.id)}
                   className={`px-3 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap shrink-0 ${
                     isSelected
-                      ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                      ? 'bg-[#F5B301] text-[#0B0D11] border-[#F5B301] shadow-xs'
                       : 'bg-slate-50 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-blue-400'
                   }`}
                 >
@@ -1050,8 +1054,8 @@ export const SubmittalTrackerView: React.FC<Props> = ({
                     <span
                       className={`px-1.5 py-0.5 rounded-md font-mono text-[10px] font-extrabold ${
                         isSelected
-                          ? 'bg-amber-300 text-amber-950'
-                          : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                          ? 'bg-violet-300 text-violet-950'
+                          : 'bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-300'
                       }`}
                       title={`${proj.stalledCount} تقديم متعثر`}
                     >
@@ -1069,14 +1073,14 @@ export const SubmittalTrackerView: React.FC<Props> = ({
           HIGHLIGHTED STALLED SUBMITTALS (W > N days)
           ========================================================================= */}
       {stalledSubmittals.length > 0 && (
-        <div className="bg-amber-50/70 dark:bg-amber-950/40 rounded-2xl p-4 sm:p-5 border-2 border-amber-300 dark:border-amber-700 shadow-xs space-y-3">
+        <div className="bg-violet-50/70 dark:bg-violet-950/40 rounded-2xl p-4 sm:p-5 border-2 border-violet-300 dark:border-violet-700 shadow-xs space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-lg bg-amber-500 text-white flex items-center justify-center font-bold shrink-0">
+              <div className="w-8 h-8 rounded-lg bg-violet-500 text-white flex items-center justify-center font-bold shrink-0">
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="font-bold text-sm sm:text-base text-amber-900 dark:text-amber-200">
+                <h3 className="font-bold text-sm sm:text-base text-violet-900 dark:text-violet-200">
                   تقديمات متعثرة قيد المراجعة (W) لأكثر من {thresholdDays} أيام
                   {projectSlaBreakdown.critical > 0 && (
                     <span className="mr-2 px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-rose-600 text-white font-mono">
@@ -1084,7 +1088,7 @@ export const SubmittalTrackerView: React.FC<Props> = ({
                     </span>
                   )}
                 </h3>
-                <p className="text-xs text-amber-800 dark:text-amber-300">
+                <p className="text-xs text-violet-800 dark:text-violet-300">
                   يوجد {stalledSubmittals.length} تقديم لم يصدر عليه رد من الاستشاري المشرف، يلزم المتابعة العاجلة
                 </p>
               </div>
@@ -1096,7 +1100,7 @@ export const SubmittalTrackerView: React.FC<Props> = ({
               className={`px-3 py-2 rounded-xl text-xs font-bold border transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
                 copiedOverdueSummary
                   ? 'bg-emerald-600 text-white border-emerald-600'
-                  : 'bg-white dark:bg-slate-900 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-700 hover:bg-amber-100 dark:hover:bg-amber-900/50'
+                  : 'bg-white dark:bg-slate-900 text-violet-900 dark:text-violet-200 border-violet-300 dark:border-violet-700 hover:bg-violet-100 dark:hover:bg-violet-900/50'
               }`}
             >
               {copiedOverdueSummary ? (
@@ -1118,7 +1122,7 @@ export const SubmittalTrackerView: React.FC<Props> = ({
                   className={`bg-white dark:bg-slate-900 p-3.5 rounded-xl border flex flex-col justify-between ${
                     isCritical
                       ? 'border-rose-300 dark:border-rose-800'
-                      : 'border-amber-200 dark:border-amber-800'
+                      : 'border-violet-200 dark:border-violet-800'
                   }`}
                 >
                   <div>
@@ -1130,7 +1134,7 @@ export const SubmittalTrackerView: React.FC<Props> = ({
                         className={`text-[11px] font-bold px-2 py-0.5 rounded-md border ${
                           isCritical
                             ? 'bg-rose-100 text-rose-900 dark:bg-rose-950 dark:text-rose-200 border-rose-300 dark:border-rose-800'
-                            : 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300 border-amber-300 dark:border-amber-800'
+                            : 'bg-violet-100 text-violet-900 dark:bg-violet-950 dark:text-violet-300 border-violet-300 dark:border-violet-800'
                         }`}
                       >
                         {isCritical ? `حرج · ${sub.stalledDays} يوم` : `متعثر منذ ${sub.stalledDays} يوم`}
@@ -1207,7 +1211,7 @@ export const SubmittalTrackerView: React.FC<Props> = ({
               aria-label="تصفية التقديمات حسب المشروع"
               value={filterProject}
               onChange={(e) => setFilterProject(e.target.value)}
-              className="h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white text-xs sm:text-sm font-bold md:w-60 cursor-pointer"
+              className="h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#F5B301]/60 focus:outline-none dark:text-white text-xs sm:text-sm font-bold md:w-60 cursor-pointer"
             >
               <option value="all">كافة المشاريع ({activeScopePool.length})</option>
               {projectOptions.map((p) => (
@@ -1222,7 +1226,7 @@ export const SubmittalTrackerView: React.FC<Props> = ({
             aria-label="تصفية حسب موقف الاعتماد"
             value={filterStatus}
             onChange={(e) => handleStatusFilterChange(e.target.value)}
-            className="h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white text-xs sm:text-sm font-bold md:w-52 cursor-pointer"
+            className="h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#F5B301]/60 focus:outline-none dark:text-white text-xs sm:text-sm font-bold md:w-52 cursor-pointer"
           >
             <option value="all">{hideResponded ? 'كل المفتوح قيد المراجعة (W)' : 'كافة المواقف'}</option>
             <option value="W">قيد المراجعة (W)</option>
@@ -1240,7 +1244,7 @@ export const SubmittalTrackerView: React.FC<Props> = ({
               placeholder="ابحث برقم التقديم، كود المخطط، أو وصف البند..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full h-11 pr-10 pl-4 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white text-xs sm:text-sm font-submittal"
+              className="w-full h-11 pr-10 pl-4 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#F5B301]/60 focus:outline-none dark:text-white text-xs sm:text-sm font-submittal"
             />
             <Search className="w-5 h-5 text-slate-400 absolute right-3.5 top-3 pointer-events-none" />
           </div>
@@ -1266,7 +1270,7 @@ export const SubmittalTrackerView: React.FC<Props> = ({
               onClick={() => setFilterDocType('all')}
               className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
                 filterDocType === 'all'
-                  ? 'bg-blue-600 text-white border-blue-600'
+                  ? 'bg-[#F5B301] text-[#0B0D11] border-[#F5B301]'
                   : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-blue-400'
               }`}
             >
@@ -1279,7 +1283,7 @@ export const SubmittalTrackerView: React.FC<Props> = ({
                 onClick={() => setFilterDocType((prev) => (prev === opt.code ? 'all' : opt.code))}
                 className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer inline-flex items-center gap-1 ${
                   filterDocType === opt.code
-                    ? 'bg-blue-600 text-white border-blue-600'
+                    ? 'bg-[#F5B301] text-[#0B0D11] border-[#F5B301]'
                     : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-blue-400'
                 }`}
               >
@@ -1399,7 +1403,7 @@ export const SubmittalTrackerView: React.FC<Props> = ({
                 key={sub.key}
                 className={`bg-white dark:bg-slate-900 rounded-2xl border transition-all shadow-xs ${
                   sub.isStalled
-                    ? 'border-amber-300 dark:border-amber-800'
+                    ? 'border-violet-300 dark:border-violet-800'
                     : 'border-slate-200 dark:border-slate-800'
                 }`}
               >
@@ -1426,12 +1430,12 @@ export const SubmittalTrackerView: React.FC<Props> = ({
                           </span>
                         )}
                         {sub.slaSeverity === 'overdue' && (
-                          <span className="text-xs px-2 py-0.5 rounded-md font-bold bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
+                          <span className="text-xs px-2 py-0.5 rounded-md font-bold bg-violet-100 text-violet-900 dark:bg-violet-950 dark:text-violet-300 border border-violet-300 dark:border-violet-800">
                             متعثر ({sub.stalledDays} يوم)
                           </span>
                         )}
                         {sub.slaSeverity === 'approaching' && (
-                          <span className="text-xs px-2 py-0.5 rounded-md font-bold bg-yellow-100 text-yellow-900 dark:bg-yellow-950/60 dark:text-yellow-200 border border-yellow-300 dark:border-yellow-800">
+                          <span className="text-xs px-2 py-0.5 rounded-md font-bold bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-slate-100 border border-slate-300 dark:border-slate-700">
                             يقترب من التأخير ({sub.stalledDays} يوم)
                           </span>
                         )}
@@ -1492,7 +1496,7 @@ export const SubmittalTrackerView: React.FC<Props> = ({
                       {sub.history.map((entry, idx) => (
                         <div key={idx} className="relative">
                           {/* Dot on timeline */}
-                          <div className="absolute -right-[21px] top-1.5 w-2.5 h-2.5 rounded-full bg-blue-600 ring-4 ring-white dark:ring-slate-900" />
+                          <div className="absolute -right-[21px] top-1.5 w-2.5 h-2.5 rounded-full bg-[#F5B301] ring-4 ring-white dark:ring-slate-900" />
 
                           <div className="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-1">
                             <div className="flex flex-wrap items-center justify-between gap-2">

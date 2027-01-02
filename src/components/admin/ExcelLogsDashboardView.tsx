@@ -8,17 +8,29 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  ClipboardCheck,
+  ClipboardList,
   Clock,
   FileDown,
+  FileImage,
+  FileQuestion,
   FileSpreadsheet,
+  FileText,
   Filter,
+  FlaskConical,
   FolderOpen,
   Layers,
+  LayoutGrid,
+  LayoutTemplate,
   Loader2,
+  Mail,
+  PackageCheck,
   RefreshCw,
   Search,
+  ShieldAlert,
   SlidersHorizontal,
   UploadCloud,
+  Wrench,
   X,
   XCircle,
   Calendar,
@@ -37,7 +49,8 @@ import { dataService } from '../../services/dataService';
 import {
   canAccessTab,
   getAccessibleProjects,
-  isArchivePilotProject
+  isArchivePilotProject,
+  canExportPdf
 } from '../../utils/accessControl';
 import {
   ALL_LOG_ITEM_FILTER_CHILD_IDS,
@@ -74,6 +87,60 @@ type ProjectTableFilter = 'all' | 'analyzed' | 'needs_attention' | 'missing';
 type ProjectSourceScope = 'all' | 'app' | 'standalone';
 type ProjectSortKey = 'totalRows' | 'approvalRate' | 'pendingCount' | 'rejectedCount' | 'updatedAt' | 'name';
 type BottleneckMode = 'rejected' | 'pending';
+type CategoryFilterMode = 'all' | 'high' | 'pending' | 'rejected';
+
+interface CategoryVisualMeta {
+  color: string;
+  badgeTextColor: string;
+  Icon: React.ComponentType<{ className?: string; style?: React.CSSProperties }>;
+}
+
+const CATEGORY_VISUAL_META: Record<string, CategoryVisualMeta> = {
+  IR: { color: '#0EA5E9', badgeTextColor: '#FFFFFF', Icon: ClipboardCheck },
+  LETTER: { color: '#6366F1', badgeTextColor: '#FFFFFF', Icon: Mail },
+  TS: { color: '#14B8A6', badgeTextColor: '#FFFFFF', Icon: FlaskConical },
+  OTHER: { color: '#8B5CF6', badgeTextColor: '#FFFFFF', Icon: LayoutGrid },
+  SD: { color: '#3B82F6', badgeTextColor: '#FFFFFF', Icon: FileImage },
+  CPR: { color: '#F97316', badgeTextColor: '#FFFFFF', Icon: ClipboardList },
+  MS: { color: '#10B981', badgeTextColor: '#FFFFFF', Icon: PackageCheck },
+  MIR: { color: '#10B981', badgeTextColor: '#FFFFFF', Icon: PackageCheck },
+  QS: { color: '#6366F1', badgeTextColor: '#FFFFFF', Icon: FileSpreadsheet },
+  BOQ: { color: '#8B5CF6', badgeTextColor: '#FFFFFF', Icon: FileSpreadsheet },
+  RFI: { color: '#F43F5E', badgeTextColor: '#FFFFFF', Icon: FileQuestion },
+  SWI: { color: '#EC4899', badgeTextColor: '#FFFFFF', Icon: Wrench },
+  NCR: { color: '#EF4444', badgeTextColor: '#FFFFFF', Icon: ShieldAlert },
+  DS: { color: '#4F46E5', badgeTextColor: '#FFFFFF', Icon: LayoutTemplate },
+  MOS: { color: '#0EA5E9', badgeTextColor: '#FFFFFF', Icon: FileText },
+  RFP: { color: '#F97316', badgeTextColor: '#FFFFFF', Icon: FileText },
+  AS: { color: '#3B82F6', badgeTextColor: '#FFFFFF', Icon: FileImage },
+  MOM: { color: '#6366F1', badgeTextColor: '#FFFFFF', Icon: FileText }
+};
+
+function getCategoryVisualMeta(code: string): CategoryVisualMeta {
+  return (
+    CATEGORY_VISUAL_META[code.toUpperCase()] ?? {
+      color: '#8B5CF6',
+      badgeTextColor: '#FFFFFF',
+      Icon: FileText
+    }
+  );
+}
+
+function formatArabicCount(count: number, singular: string, dual: string, plural: string): string {
+  if (count === 1) return singular;
+  if (count === 2) return dual;
+  if (count >= 3 && count <= 10) return plural;
+  return singular;
+}
+
+const HIDDEN_CATEGORY_CARD_CODES = new Set([
+  'LETTER',
+  'TS',
+  'OTHER',
+  'RFI',
+  'BOQ',
+  'RFP'
+]);
 type LogFreshnessFilter = 'all' | '7d' | '30d' | 'stale';
 
 const DEFAULT_STALE_DAYS_THRESHOLD = 7;
@@ -126,6 +193,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
   onOpenProjectExcelLog,
   onOpenUploadCenter
 }) => {
+  const allowPdfExport = canExportPdf(currentUser);
   const accessibleProjects = useMemo(
     () =>
       getAccessibleProjects(currentUser, projects).sort((a, b) => {
@@ -173,7 +241,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [projectFilter, setProjectFilter] = useState<ProjectTableFilter>('all');
   const [freshnessFilter, setFreshnessFilter] = useState<LogFreshnessFilter>('all');
-  const [staleDaysThreshold, setStaleDaysThreshold] = useState<number>(() => {
+  const [staleDaysThreshold] = useState<number>(() => {
     try {
       const saved = Number(localStorage.getItem('dc_excel_logs_stale_days'));
       if (Number.isFinite(saved) && saved >= 1 && saved <= 60) return saved;
@@ -186,19 +254,10 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
   const [sortKey, setSortKey] = useState<ProjectSortKey>('totalRows');
   const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc');
 
-  // Interactive category drilldown & bottleneck switch
+  // Interactive category drilldown, filter & bottleneck switch
   const [expandedCategoryCode, setExpandedCategoryCode] = useState<string | null>(null);
+  const [categoryFilterMode, setCategoryFilterMode] = useState<CategoryFilterMode>('all');
   const [bottleneckMode, setBottleneckMode] = useState<BottleneckMode>('rejected');
-
-  const handleUpdateStaleDays = (nextVal: number) => {
-    const safe = Math.min(60, Math.max(1, Number.isFinite(nextVal) ? Math.round(nextVal) : DEFAULT_STALE_DAYS_THRESHOLD));
-    setStaleDaysThreshold(safe);
-    try {
-      localStorage.setItem('dc_excel_logs_stale_days', String(safe));
-    } catch {
-      // ignore storage errors
-    }
-  };
 
   const toggleCompareProject = useCallback((projectId: string) => {
     setCompareProjectIds((prev) => {
@@ -395,27 +454,6 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
   const { kpis, includedProjectRows, allProjectRows, categories, topRejectedSheets, topPendingSheets, staleOrMissingProjects } =
     model;
 
-  // Automatic attention radar: stale logs OR high pending (W >= 20%) OR high rejection (C+D >= 15%)
-  const highRiskLogAlerts = useMemo(() => {
-    return includedProjectRows
-      .filter((row) => {
-        if (!row.hasLog || !row.hasSummary) return false;
-        const pendingRatio = row.totalRows > 0 ? (row.pendingCount / row.totalRows) * 100 : 0;
-        const rejectedRatio = row.totalRows > 0 ? (row.rejectedCount / row.totalRows) * 100 : 0;
-        return row.isStale || pendingRatio >= 20 || rejectedRatio >= 15;
-      })
-      .map((row) => {
-        const pendingRatio = row.totalRows > 0 ? Math.round((row.pendingCount / row.totalRows) * 100) : 0;
-        const rejectedRatio = row.totalRows > 0 ? Math.round((row.rejectedCount / row.totalRows) * 100) : 0;
-        return { row, pendingRatio, rejectedRatio };
-      })
-      .sort(
-        (a, b) =>
-          Number(b.row.isStale) - Number(a.row.isStale) ||
-          b.pendingRatio + b.rejectedRatio - (a.pendingRatio + a.rejectedRatio)
-      );
-  }, [includedProjectRows]);
-
   const comparedRows = useMemo(() => {
     if (compareProjectIds.length === 0) return [];
     const byId = new Map(includedProjectRows.map((r) => [r.project.id, r]));
@@ -535,72 +573,6 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
         }),
     [includedProjectRows]
   );
-
-  // Status distribution segments
-  const statusSegments = useMemo(() => {
-    const total = Math.max(1, kpis.totalRows);
-    const items = [
-      {
-        code: 'A',
-        label: 'معتمد (A)',
-        count: kpis.statusCounts.A,
-        pct: Math.round((kpis.statusCounts.A / total) * 100),
-        barClass: 'bg-[#10B981]',
-        swatchClass: 'bg-[#10B981]'
-      },
-      {
-        code: 'B',
-        label: 'معتمد بملاحظات (B)',
-        count: kpis.statusCounts.B,
-        pct: Math.round((kpis.statusCounts.B / total) * 100),
-        barClass: 'bg-[#34D399]',
-        swatchClass: 'bg-[#34D399]'
-      },
-      {
-        code: 'W',
-        label: 'قيد المراجعة (W)',
-        count: kpis.statusCounts.W,
-        pct: Math.round((kpis.statusCounts.W / total) * 100),
-        barClass: 'bg-[#F59E0B]',
-        swatchClass: 'bg-[#F59E0B]'
-      },
-      {
-        code: 'C',
-        label: 'إعادة تقديم (C)',
-        count: kpis.statusCounts.C,
-        pct: Math.round((kpis.statusCounts.C / total) * 100),
-        barClass: 'bg-[#F97316]',
-        swatchClass: 'bg-[#F97316]'
-      },
-      {
-        code: 'D',
-        label: 'مرفوض (D)',
-        count: kpis.statusCounts.D,
-        pct: Math.round((kpis.statusCounts.D / total) * 100),
-        barClass: 'bg-[#EF4444]',
-        swatchClass: 'bg-[#EF4444]'
-      },
-      {
-        code: 'H',
-        label: 'معلّق (H)',
-        count: kpis.statusCounts.H,
-        pct: Math.round((kpis.statusCounts.H / total) * 100),
-        barClass: 'bg-[#FB923C]',
-        swatchClass: 'bg-[#FB923C]'
-      }
-    ];
-    if (kpis.statusCounts.OTHER > 0) {
-      items.push({
-        code: 'OTHER',
-        label: 'حالات أخرى',
-        count: kpis.statusCounts.OTHER,
-        pct: Math.round((kpis.statusCounts.OTHER / total) * 100),
-        barClass: 'bg-[#94A3B8]',
-        swatchClass: 'bg-[#94A3B8]'
-      });
-    }
-    return items;
-  }, [kpis]);
 
   const handleExportPdf = async () => {
     if (isExportingPdf) return;
@@ -811,32 +783,32 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
   const isInitialSkeleton = isLoadingCloud && !hasLoadedOnce && scopedLogs.length === 0;
 
   return (
-    <div className="w-full space-y-2.5 sm:space-y-5 bg-[#F8FAFC] dark:bg-transparent p-1 sm:p-5 dark:p-0 rounded-2xl text-[#0F172A] dark:text-[#F4F4F5]">
+    <div className="w-full space-y-2.5 sm:space-y-5 bg-[#F8FAFC] dark:bg-transparent p-1 sm:p-5 dark:p-0 rounded-2xl text-[#0F172A] dark:text-[#F4F4F6]">
       {/* Top Executive Toolbar */}
-      <div className="bg-white dark:bg-[#141414] border border-[#E2E8F0] dark:border-[#2E2E2E] dark:border-r-4 dark:border-r-[#F59E0B] shadow-sm dark:shadow-none rounded-xl sm:rounded-2xl p-2.5 sm:p-5">
+      <div className="bg-white dark:bg-[#131417] border border-[#E2E8F0] dark:border-[#2F3037] dark:border-r-4 dark:border-r-[#4A4E5C] shadow-sm dark:shadow-none rounded-xl sm:rounded-2xl p-2.5 sm:p-5">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2 sm:gap-4">
           <div className="flex items-center sm:items-start gap-2 sm:gap-3 min-w-0">
-            <div className="w-6 h-6 sm:w-10 sm:h-10 rounded-md sm:rounded-lg bg-[#EFF6FF] dark:bg-[#F59E0B]/10 border border-[#BFDBFE] dark:border-[#F59E0B]/25 text-[#1D4ED8] dark:text-[#F59E0B] flex items-center justify-center shrink-0 sm:mt-0.5">
+            <div className="w-6 h-6 sm:w-10 sm:h-10 rounded-md sm:rounded-lg bg-[#EFF6FF] dark:bg-[#1E2027] border border-[#BFDBFE] dark:border-[#3F434F] text-[#1D4ED8] dark:text-[#D6D8DE] flex items-center justify-center shrink-0 sm:mt-0.5">
               <BarChart3 className="w-3.5 h-3.5 sm:w-5 sm:h-5" />
             </div>
             <div className="min-w-0">
-              <h1 className="text-[12.5px] sm:text-xl font-extrabold text-[#0F172A] dark:text-[#F4F4F5] tracking-tight leading-tight">
+              <h1 className="text-[12.5px] sm:text-xl font-extrabold text-[#0F172A] dark:text-[#F4F4F6] tracking-tight leading-tight">
                 لوحة تحليل اللوجات
               </h1>
-              <p className="text-[10px] sm:text-sm text-[#64748B] dark:text-[#A1A1AA] mt-0.5 leading-tight sm:leading-snug truncate sm:whitespace-normal">
+              <p className="text-[10px] sm:text-sm text-[#64748B] dark:text-[#A3A6B0] mt-0.5 leading-tight sm:leading-snug truncate sm:whitespace-normal">
                 <span className="hidden sm:inline">رؤية تنفيذية موحّدة لشيتات اللوج المرفوعة عبر </span>
-                <span className="font-mono font-bold text-[#0F172A] dark:text-[#F4F4F5] tabular-nums">
+                <span className="font-mono font-bold text-[#0F172A] dark:text-[#F4F4F6] tabular-nums">
                   {kpis.totalProjects}
                 </span>{' '}
                 <span>مشروع</span>
                 {standaloneProjects.length > 0 && sourceScope === 'all' && (
-                  <span className="text-[#1D4ED8] dark:text-[#F59E0B] font-semibold">
+                  <span className="text-[#1D4ED8] dark:text-[#D6D8DE] font-semibold">
                     {' '}
                     (<span className="font-mono tabular-nums">{standaloneProjects.length}</span> مستقل)
                   </span>
                 )}
                 {kpis.excludedProjectsCount > 0 && (
-                  <span className="text-[#1D4ED8] dark:text-[#F59E0B] font-semibold">
+                  <span className="text-[#1D4ED8] dark:text-[#D6D8DE] font-semibold">
                     {' '}
                     (<span className="hidden sm:inline">تم </span>استبعاد{' '}
                     <span className="font-mono tabular-nums">{kpis.excludedProjectsCount}</span>
@@ -844,7 +816,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                   </span>
                 )}
                 {kpis.latestUpdateIso && (
-                  <span className="text-[#64748B] dark:text-[#A1A1AA]">
+                  <span className="text-[#64748B] dark:text-[#A3A6B0]">
                     {' '}
                     · <span className="hidden sm:inline">آخر تحديث سحابي: </span>
                     <span className="font-mono tabular-nums">
@@ -864,8 +836,8 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                 onClick={() => setIsExcludeMenuOpen((prev) => !prev)}
                 className={`inline-flex items-center justify-center gap-1.5 sm:gap-2 h-8.5 sm:h-9 px-2.5 sm:px-3 rounded-lg border text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                   kpis.excludedProjectsCount > 0
-                    ? 'bg-[#EFF6FF] dark:bg-[#F59E0B]/10 border-[#BFDBFE] dark:border-[#F59E0B]/35 text-[#1D4ED8] dark:text-[#F59E0B]'
-                    : 'bg-white dark:bg-[#1A1A1A] border-[#E2E8F0] dark:border-[#262626] text-[#475569] dark:text-[#F4F4F5] hover:bg-[#EFF6FF] dark:hover:bg-[#222222] hover:border-[#BFDBFE] dark:hover:border-[#333333] hover:text-[#1D4ED8] dark:hover:text-[#F5B301]'
+                    ? 'bg-[#EFF6FF] dark:bg-[#1E2027] border-[#BFDBFE] dark:border-[#3F434F] text-[#1D4ED8] dark:text-[#D6D8DE]'
+                    : 'bg-white dark:bg-[#1A1B1F] border-[#E2E8F0] dark:border-[#2A2B30] text-[#475569] dark:text-[#F4F4F6] hover:bg-[#EFF6FF] dark:hover:bg-[#222329] hover:border-[#BFDBFE] dark:hover:border-[#34353D] hover:text-[#1D4ED8] dark:hover:text-[#F8F9FA]'
                 }`}
               >
                 <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
@@ -873,7 +845,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                 {kpis.excludedProjectsCount > 0 && (
                   <span
                     dir="ltr"
-                    className="font-mono tabular-nums px-1.5 py-0.5 rounded bg-[#BFDBFE] dark:bg-[#F59E0B]/20 text-[#1D4ED8] dark:text-[#F59E0B] text-[9.5px] sm:text-[10px] leading-none"
+                    className="font-mono tabular-nums px-1.5 py-0.5 rounded bg-[#BFDBFE] dark:bg-[#1E2027] text-[#1D4ED8] dark:text-[#D6D8DE] text-[9.5px] sm:text-[10px] leading-none"
                   >
                     -{kpis.excludedProjectsCount}
                   </span>
@@ -881,16 +853,16 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
               </button>
 
               {isExcludeMenuOpen && (
-                <div className="fixed inset-x-3 top-20 sm:inset-auto sm:absolute sm:left-0 sm:top-full sm:mt-2 sm:w-80 z-40 bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#262626] rounded-xl shadow-xl dark:shadow-black/60 p-3 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E2E8F0] dark:border-[#262626]">
-                    <span className="text-xs font-extrabold text-[#0F172A] dark:text-[#F4F4F5]">
+                <div className="fixed inset-x-3 top-20 sm:inset-auto sm:absolute sm:left-0 sm:top-full sm:mt-2 sm:w-80 z-40 bg-white dark:bg-[#131417] border border-[#E2E8F0] dark:border-[#2A2B30] rounded-xl shadow-xl dark:shadow-black/60 p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E2E8F0] dark:border-[#2A2B30]">
+                    <span className="text-xs font-extrabold text-[#0F172A] dark:text-[#F4F4F6]">
                       المشاريع الداخلة في التحليل
                     </span>
                     {kpis.excludedProjectsCount > 0 && (
                       <button
                         type="button"
                         onClick={clearExcludedProjects}
-                        className="text-[11px] font-bold text-[#1D4ED8] dark:text-[#F59E0B] hover:underline cursor-pointer"
+                        className="text-[11px] font-bold text-[#1D4ED8] dark:text-[#D6D8DE] hover:underline cursor-pointer"
                       >
                         تضمين الكل
                       </button>
@@ -901,14 +873,14 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                     <button
                       type="button"
                       onClick={() => toggleProjectExcluded(pilotProject.id)}
-                      className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-[#EFF6FF] dark:bg-[#F59E0B]/10 hover:bg-[#DBEAFE] dark:hover:bg-[#F59E0B]/15 border border-[#BFDBFE] dark:border-[#F59E0B]/30 text-xs font-bold text-[#1D4ED8] dark:text-[#F59E0B] cursor-pointer"
+                      className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-[#EFF6FF] dark:bg-[#1E2027] hover:bg-[#DBEAFE] dark:hover:bg-[#2C2F38] border border-[#BFDBFE] dark:border-[#3F434F] text-xs font-bold text-[#1D4ED8] dark:text-[#D6D8DE] cursor-pointer"
                     >
                       <span>
                         {effectiveExcludedIds.has(pilotProject.id)
                           ? `إعادة تضمين مشروع «${pilotProject.name}»`
                           : `استبعاد المشروع التجريبي «${pilotProject.name}»`}
                       </span>
-                      <span className="text-[10px] font-mono text-[#1D4ED8] dark:text-[#F59E0B]">
+                      <span className="text-[10px] font-mono text-[#1D4ED8] dark:text-[#D6D8DE]">
                         {effectiveExcludedIds.has(pilotProject.id) ? 'مُستبعد' : 'مُضمّن'}
                       </span>
                     </button>
@@ -920,25 +892,25 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                       return (
                         <label
                           key={row.project.id}
-                          className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg hover:bg-[#EFF6FF] dark:hover:bg-[#1A1A1A] cursor-pointer text-xs"
+                          className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg hover:bg-[#EFF6FF] dark:hover:bg-[#1A1B1F] cursor-pointer text-xs"
                         >
                           <div className="flex items-center gap-2 min-w-0">
                             <input
                               type="checkbox"
                               checked={included}
                               onChange={() => toggleProjectExcluded(row.project.id)}
-                              className="w-3.5 h-3.5 rounded border-[#CBD5E1] dark:border-[#333333] text-[#2563EB] dark:text-[#F59E0B] accent-[#2563EB] dark:accent-[#F59E0B] focus:ring-[#2563EB] dark:focus:ring-[#F59E0B] cursor-pointer shrink-0"
+                              className="w-3.5 h-3.5 rounded border-[#CBD5E1] dark:border-[#34353D] text-[#2563EB] dark:text-[#D6D8DE] accent-[#2563EB] dark:accent-[#D6D8DE] focus:ring-[#2563EB] dark:focus:ring-[#555A69]/40 cursor-pointer shrink-0"
                             />
-                            <span className="truncate font-semibold text-[#0F172A] dark:text-[#F4F4F5]">
+                            <span className="truncate font-semibold text-[#0F172A] dark:text-[#F4F4F6]">
                               {row.project.name}
                             </span>
                             {row.isStandalone && (
-                              <span className="px-1.5 py-0.2 rounded bg-[#EFF6FF] dark:bg-[#F59E0B]/15 text-[#1D4ED8] dark:text-[#F59E0B] text-[9.5px] font-bold shrink-0">
+                              <span className="px-1.5 py-0.2 rounded bg-[#EFF6FF] dark:bg-[#1E2027] text-[#1D4ED8] dark:text-[#D6D8DE] text-[9.5px] font-bold shrink-0">
                                 مستقل
                               </span>
                             )}
                           </div>
-                          <span className="text-[11px] font-mono tabular-nums text-[#64748B] dark:text-[#A1A1AA] shrink-0">
+                          <span className="text-[11px] font-mono tabular-nums text-[#64748B] dark:text-[#A3A6B0] shrink-0">
                             {row.hasSummary ? row.totalRows.toLocaleString('en-US') : '—'}
                           </span>
                         </label>
@@ -963,7 +935,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenUploadCenter?.()}
-                className="inline-flex items-center justify-center gap-1.5 h-8.5 sm:h-9 px-2.5 sm:px-3 rounded-lg border border-[#BFDBFE] dark:border-[#F59E0B]/35 bg-[#EFF6FF] dark:bg-[#F59E0B]/10 hover:bg-[#DBEAFE] dark:hover:bg-[#F59E0B]/20 text-[#1D4ED8] dark:text-[#F59E0B] text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1.5 h-8.5 sm:h-9 px-2.5 sm:px-3 rounded-lg border border-[#BFDBFE] dark:border-[#3F434F] bg-[#EFF6FF] dark:bg-[#1E2027] hover:bg-[#DBEAFE] dark:hover:bg-[#2C2F38] text-[#1D4ED8] dark:text-[#D6D8DE] text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
               >
                 <UploadCloud className="w-3.5 h-3.5" />
                 <span>مركز الرفع</span>
@@ -974,35 +946,37 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
               type="button"
               onClick={() => void refreshFromCloud()}
               disabled={isLoadingCloud}
-              className="inline-flex items-center justify-center gap-1.5 h-8.5 sm:h-9 px-2.5 sm:px-3 rounded-lg border border-[#E2E8F0] dark:border-[#262626] bg-white dark:bg-[#1A1A1A] hover:bg-[#EFF6FF] dark:hover:bg-[#222222] hover:border-[#BFDBFE] dark:hover:border-[#333333] text-[#475569] dark:text-[#F4F4F5] hover:text-[#1D4ED8] dark:hover:text-[#F59E0B] text-[11px] sm:text-xs font-bold transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-1.5 h-8.5 sm:h-9 px-2.5 sm:px-3 rounded-lg border border-[#E2E8F0] dark:border-[#2A2B30] bg-white dark:bg-[#1A1B1F] hover:bg-[#EFF6FF] dark:hover:bg-[#222329] hover:border-[#BFDBFE] dark:hover:border-[#34353D] text-[#475569] dark:text-[#F4F4F6] hover:text-[#1D4ED8] dark:hover:text-[#F8F9FA] text-[11px] sm:text-xs font-bold transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isLoadingCloud ? 'animate-spin' : ''}`} />
               <span>تحديث</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => void handleExportPdf()}
-              disabled={isExportingPdf || includedProjectRows.length === 0}
-              className="inline-flex items-center justify-center gap-1.5 h-8.5 sm:h-9 px-3 sm:px-3.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] dark:bg-[#DC2626] dark:hover:bg-[#B91C1C] text-white text-[11px] sm:text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shadow-sm dark:shadow-none"
-            >
-              {isExportingPdf ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <FileDown className="w-3.5 h-3.5" />
-              )}
-              <span>{isExportingPdf ? 'جاري التجهيز...' : 'تصدير PDF'}</span>
-            </button>
+            {allowPdfExport && (
+              <button
+                type="button"
+                onClick={() => void handleExportPdf()}
+                disabled={isExportingPdf || includedProjectRows.length === 0}
+                className="inline-flex items-center justify-center gap-1.5 h-8.5 sm:h-9 px-3 sm:px-3.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] dark:bg-[#24262D] dark:border dark:border-[#3F434F] dark:hover:bg-[#2C2F38] dark:hover:border-[#555A69] text-white dark:text-[#F8F9FA] text-[11px] sm:text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shadow-sm dark:shadow-none"
+              >
+                {isExportingPdf ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <FileDown className="w-3.5 h-3.5" />
+                )}
+                <span>{isExportingPdf ? 'جاري التجهيز...' : 'تصدير PDF'}</span>
+              </button>
+            )}
           </div>
         </div>
 
         {/* Source Scope Switcher (visible when standalone logs exist) */}
         {standaloneProjects.length > 0 && (
-          <div className="mt-2.5 pt-2.5 border-t border-[#F1F5F9] dark:border-[#222222] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <span className="text-[11px] font-bold text-[#64748B] dark:text-[#A1A1AA]">
+          <div className="mt-2.5 pt-2.5 border-t border-[#F1F5F9] dark:border-[#222329] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <span className="text-[11px] font-bold text-[#64748B] dark:text-[#A3A6B0]">
               مصدر البيانات المعروضة:
             </span>
-            <div className="w-full sm:w-auto grid grid-cols-3 sm:inline-flex items-center p-0.5 rounded-lg bg-[#F1F5F9] dark:bg-[#1A1A1A] border border-[#E2E8F0] dark:border-[#262626] gap-0.5">
+            <div className="w-full sm:w-auto grid grid-cols-3 sm:inline-flex items-center p-0.5 rounded-lg bg-[#F1F5F9] dark:bg-[#1A1B1F] border border-[#E2E8F0] dark:border-[#2A2B30] gap-0.5">
               {(
                 [
                   {
@@ -1027,8 +1001,8 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                   onClick={() => setSourceScope(opt.id)}
                   className={`min-h-[30px] sm:min-h-0 px-2 sm:px-2.5 py-1 rounded-md text-[10.5px] sm:text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap text-center ${
                     sourceScope === opt.id
-                      ? 'bg-[#2563EB] dark:bg-[#F59E0B] text-white dark:text-[#0A0A0A]'
-                      : 'text-[#475569] dark:text-[#A1A1AA] hover:text-[#0F172A] dark:hover:text-[#F4F4F5]'
+                      ? 'bg-[#2563EB] dark:bg-[#24262D] dark:border dark:border-[#3F434F] text-white dark:text-[#F8F9FA]'
+                      : 'text-[#475569] dark:text-[#A3A6B0] hover:text-[#0F172A] dark:hover:text-[#F4F4F6]'
                   }`}
                 >
                   <span className="sm:hidden">{opt.label}</span>
@@ -1040,9 +1014,9 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
         )}
 
         {loadError && (
-          <div className="mt-3 flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#FFFBEB] dark:bg-[#F59E0B]/10 border border-[#FDE68A] dark:border-[#F59E0B]/30 text-xs font-semibold text-[#B45309] dark:text-[#FBBF24]">
+          <div className="mt-3 flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#F5F3FF] dark:bg-[#1E2027] border border-[#DDD6FE] dark:border-[#3F434F] text-xs font-semibold text-[#6D28D9] dark:text-[#E8E9ED]">
             <div className="flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 shrink-0 text-[#F59E0B]" />
+              <AlertTriangle className="w-4 h-4 shrink-0 text-[#8B5CF6] dark:text-[#D6D8DE]" />
               <span>{loadError}</span>
             </div>
             <button
@@ -1068,13 +1042,13 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
 
       {/* Empty State: No Accessible Projects and No Standalone Logs */}
       {accessibleProjects.length === 0 && standaloneProjects.length === 0 ? (
-        <div className="bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#262626] shadow-sm dark:shadow-none rounded-xl p-10 text-center space-y-3">
-          <Building2 className="w-10 h-10 text-[#CBD5E1] dark:text-[#52525B] mx-auto" />
+        <div className="bg-white dark:bg-[#131417] border border-[#E2E8F0] dark:border-[#2A2B30] shadow-sm dark:shadow-none rounded-xl p-10 text-center space-y-3">
+          <Building2 className="w-10 h-10 text-[#CBD5E1] dark:text-[#52545C] mx-auto" />
           <div>
-            <h2 className="text-base font-extrabold text-[#0F172A] dark:text-[#F4F4F5]">
+            <h2 className="text-base font-extrabold text-[#0F172A] dark:text-[#F4F4F6]">
               لا توجد مشاريع أو شيتات لوج مرفوعة حالياً
             </h2>
-            <p className="text-xs sm:text-sm text-[#64748B] dark:text-[#A1A1AA] mt-1 max-w-md mx-auto">
+            <p className="text-xs sm:text-sm text-[#64748B] dark:text-[#A3A6B0] mt-1 max-w-md mx-auto">
               يمكنك إضافة أي مشروع مستقل ورفع شيت الإكسل الخاص به من مركز رفع اللوجات ليتم تحليله وعرضه هنا تلقائياً.
             </p>
           </div>
@@ -1082,7 +1056,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
             <button
               type="button"
               onClick={() => onOpenUploadCenter?.()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] dark:bg-[#F59E0B] dark:hover:bg-[#D97706] text-white dark:text-[#0A0A0A] text-xs font-extrabold cursor-pointer transition-colors"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] dark:bg-[#24262D] dark:border dark:border-[#3F434F] dark:hover:bg-[#2C2F38] dark:hover:border-[#555A69] text-white dark:text-[#F8F9FA] text-xs font-extrabold cursor-pointer transition-colors"
             >
               <UploadCloud className="w-4 h-4" />
               <span>الانتقال إلى مركز رفع اللوجات</span>
@@ -1096,15 +1070,15 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
             {Array.from({ length: 5 }).map((_, i) => (
               <div
                 key={i}
-                className="h-36 rounded-2xl bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#262626] shadow-sm dark:shadow-none p-4 animate-pulse"
+                className="h-36 rounded-2xl bg-white dark:bg-[#131417] border border-[#E2E8F0] dark:border-[#2A2B30] shadow-sm dark:shadow-none p-4 animate-pulse"
               >
-                <div className="h-3 w-24 bg-[#E2E8F0] dark:bg-[#262626] rounded mb-4" />
-                <div className="h-7 w-20 bg-[#E2E8F0] dark:bg-[#262626] rounded mb-2" />
-                <div className="h-2.5 w-32 bg-[#F1F5F9] dark:bg-[#1A1A1A] rounded" />
+                <div className="h-3 w-24 bg-[#E2E8F0] dark:bg-[#2A2B30] rounded mb-4" />
+                <div className="h-7 w-20 bg-[#E2E8F0] dark:bg-[#2A2B30] rounded mb-2" />
+                <div className="h-2.5 w-32 bg-[#F1F5F9] dark:bg-[#1A1B1F] rounded" />
               </div>
             ))}
           </div>
-          <div className="h-72 rounded-xl bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#262626] shadow-sm dark:shadow-none animate-pulse" />
+          <div className="h-72 rounded-xl bg-white dark:bg-[#131417] border border-[#E2E8F0] dark:border-[#2A2B30] shadow-sm dark:shadow-none animate-pulse" />
         </div>
       ) : (
         <>
@@ -1115,6 +1089,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
               title="إجمالي البنود (آخر Rev)"
               value={kpis.totalRows.toLocaleString('en-US')}
               largeNumber
+              darkValueColor="cyan"
               calmGrayNote
               note={`${kpis.totalSheets} شيت داخلي${
                 kpis.totalSupersededRevisions > 0
@@ -1130,6 +1105,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
               title="نسبة الاعتماد (A + B)"
               value={`${kpis.approvalRate}%`}
               largeNumber
+              darkValueColor="emerald"
               note={`${kpis.approvedCount.toLocaleString('en-US')} بند معتمد (A: ${kpis.statusCounts.A.toLocaleString('en-US')} · B: ${kpis.statusCounts.B.toLocaleString('en-US')})`}
               icon={<CheckCircle2 className="w-[18px] h-[18px]" />}
               tint="teal"
@@ -1140,6 +1116,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
               title="قيد المراجعة (W)"
               value={kpis.pendingCount.toLocaleString('en-US')}
               largeNumber
+              darkValueColor="amber"
               note={`يمثل ${kpis.pendingRate}% من إجمالي البنود`}
               icon={<Clock className="w-[18px] h-[18px]" />}
               tint="amber"
@@ -1151,6 +1128,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
               value={kpis.rejectedCount.toLocaleString('en-US')}
               largeNumber
               tintedNumber
+              darkValueColor="red"
               note={`${kpis.rejectedRate}% · معلّق (H): ${kpis.holdCount.toLocaleString('en-US')}`}
               icon={<XCircle className="w-[18px] h-[18px]" />}
               tint="red"
@@ -1163,10 +1141,11 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
               unit={`/ ${kpis.totalProjects}`}
               isFraction
               largeNumber
+              darkValueColor="sky"
               spanTwoTablet
               calmGrayNote
               headerAction={
-                <span className="font-mono tabular-nums text-[10.5px] font-bold text-[#1D4ED8] dark:text-[#F59E0B] bg-[#EFF6FF] dark:bg-[#F59E0B]/10 border border-[#BFDBFE] dark:border-[#F59E0B]/25 px-1.5 py-0.5 rounded-md shrink-0">
+                <span className="font-mono tabular-nums text-[10.5px] font-bold text-[#1D4ED8] dark:text-[#D6D8DE] bg-[#EFF6FF] dark:bg-[#1E2027] border border-[#BFDBFE] dark:border-[#3F434F] px-1.5 py-0.5 rounded-md shrink-0">
                   {kpis.coverageRate}%
                 </span>
               }
@@ -1186,109 +1165,6 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
             />
           </GlassKpiStage>
 
-          {/* Automatic Log Freshness & High-Backlog Alert Strip */}
-          {highRiskLogAlerts.length > 0 && (
-            <section className="bg-amber-50/70 dark:bg-[#17130E] border border-amber-200 dark:border-amber-900/50 rounded-2xl p-3.5 sm:p-4 space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-[#F59E0B] shrink-0" />
-                  <h2 className="text-xs sm:text-sm font-extrabold text-amber-950 dark:text-[#F4F4F5]">
-                    تنبيهات متابعة اللوجات ({highRiskLogAlerts.length} مشروع يحتاج مراجعة)
-                  </h2>
-                </div>
-                <div className="flex items-center gap-2 text-[11px] font-bold text-amber-900 dark:text-amber-300">
-                  <span>حد تأخر تحديث اللوج:</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={60}
-                    value={staleDaysThreshold}
-                    onChange={(e) => handleUpdateStaleDays(parseInt(e.target.value, 10) || 7)}
-                    aria-label="حد أيام تأخر تحديث اللوج"
-                    className="w-12 h-7 px-1.5 rounded-lg bg-white dark:bg-[#1E1E1E] border border-amber-300 dark:border-[#333333] text-center font-mono font-extrabold text-slate-900 dark:text-white"
-                  />
-                  <span>أيام</span>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap gap-2">
-                {highRiskLogAlerts.slice(0, 6).map(({ row, pendingRatio, rejectedRatio }) => (
-                  <button
-                    key={`risk-${row.project.id}`}
-                    type="button"
-                    onClick={() => canOpenRowAction(row.project.id) && handleOpenRowAction(row.project.id)}
-                    className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-[#121212] border border-amber-200/90 dark:border-[#2C2C2C] hover:border-amber-400 dark:hover:border-[#F59E0B] text-right transition-colors cursor-pointer flex items-center gap-2 text-[11px]"
-                  >
-                    <span className="font-extrabold text-slate-900 dark:text-[#F4F4F5] max-w-[140px] truncate">
-                      {row.project.name}
-                    </span>
-                    <div className="flex items-center gap-1 font-mono tabular-nums">
-                      {row.isStale && (
-                        <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-300 text-[10px] font-bold">
-                          تحديث {formatRelativeDaysAr(row.daysSinceUpdate)}
-                        </span>
-                      )}
-                      {pendingRatio >= 20 && (
-                        <span className="px-1.5 py-0.5 rounded bg-yellow-100 text-yellow-900 dark:bg-yellow-500/20 dark:text-yellow-300 text-[10px] font-bold">
-                          W {pendingRatio}%
-                        </span>
-                      )}
-                      {rejectedRatio >= 15 && (
-                        <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-300 text-[10px] font-bold">
-                          C+D {rejectedRatio}%
-                        </span>
-                      )}
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* Status Breakdown Strip */}
-          {kpis.totalRows > 0 && (
-            <section className="bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#262626] shadow-sm dark:shadow-none rounded-2xl p-4 sm:p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-                <h2 className="text-xs sm:text-sm font-extrabold text-[#0F172A] dark:text-[#F4F4F5]">
-                  التوزيع الإجمالي لحالات الاعتماد عبر جميع المشاريع
-                </h2>
-                <span className="text-[11px] font-mono tabular-nums text-[#64748B] dark:text-[#A1A1AA]">
-                  {kpis.totalRows.toLocaleString('en-US')} بند فعلي
-                </span>
-              </div>
-
-              <div className="w-full h-3 rounded-md bg-[#F1F5F9] dark:bg-[#262626] overflow-hidden flex">
-                {statusSegments.map((seg) =>
-                  seg.count > 0 ? (
-                    <div
-                      key={seg.code}
-                      style={{ width: `${(seg.count / Math.max(1, kpis.totalRows)) * 100}%` }}
-                      className={`${seg.barClass} h-full transition-all`}
-                      title={`${seg.label}: ${seg.count.toLocaleString('en-US')} (${seg.pct}%)`}
-                    />
-                  ) : null
-                )}
-              </div>
-
-              <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
-                {statusSegments.map((seg) => (
-                  <div key={seg.code} className="flex items-center gap-1.5 text-xs">
-                    <span className={`w-2.5 h-2.5 rounded-xs shrink-0 ${seg.swatchClass}`} />
-                    <span className="text-[#475569] dark:text-[#A1A1AA] font-semibold">
-                      {seg.label}:
-                    </span>
-                    <span className="font-mono font-bold tabular-nums text-[#0F172A] dark:text-[#F4F4F5]">
-                      {seg.count.toLocaleString('en-US')}
-                    </span>
-                    <span className="font-mono text-[11px] tabular-nums text-[#64748B] dark:text-[#A1A1AA]">
-                      ({seg.pct}%)
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-
           {/* Per-Project Donut Summary Cards Grid */}
           {chartData.length > 0 && (
             <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -1296,10 +1172,10 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                 const knownSum = item.approved + item.pending + item.rejected + item.hold;
                 const otherCount = Math.max(0, item.total - knownSum);
                 const slices = [
-                  { name: 'معتمد (A+B)', value: item.approved, color: '#10C982' },
-                  { name: 'مراجعة (W)', value: item.pending, color: '#F5B301' },
-                  { name: 'مرفوض (C+D)', value: item.rejected, color: '#F44664' },
-                  { name: 'معلّق (H)', value: item.hold, color: '#A855F7' },
+                  { name: 'معتمد (A+B)', value: item.approved, color: '#10B981' },
+                  { name: 'مراجعة (W)', value: item.pending, color: '#F59E0B' },
+                  { name: 'مرفوض (C+D)', value: item.rejected, color: '#FF0000' },
+                  { name: 'معلّق (H)', value: item.hold, color: '#38BDF8' },
                   ...(otherCount > 0
                     ? [{ name: 'أخرى', value: otherCount, color: '#64748B' }]
                     : [])
@@ -1308,25 +1184,25 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                 const canOpen = canOpenRowAction(item.projectId);
                 const rateBadgeTone =
                   item.approvalRatePrecise >= 75
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-[#10D189] dark:border-emerald-500/35'
+                    ? 'bg-[#10B981]/12 text-[#10B981] border-[#10B981]/35 dark:bg-[#10B981]/15 dark:text-[#10B981] dark:border-[#10B981]/40'
                     : item.approvalRatePrecise >= 45
-                      ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/35'
-                      : 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/10 dark:text-rose-400 dark:border-rose-500/35';
+                      ? 'bg-[#F59E0B]/12 text-[#F59E0B] border-[#F59E0B]/35 dark:bg-[#F59E0B]/15 dark:text-[#F59E0B] dark:border-[#F59E0B]/40'
+                      : 'bg-[#FF0000]/12 text-[#FF0000] border-[#FF0000]/35 dark:bg-[#FF0000]/15 dark:text-[#FF0000] dark:border-[#FF0000]/40';
 
                 const legendStats = [
-                  { label: 'معتمد', value: item.approved, color: '#10C982' },
-                  { label: 'مراجعة', value: item.pending, color: '#F5B301' },
-                  { label: 'مرفوض', value: item.rejected, color: '#F44664' },
-                  { label: 'معلّق', value: item.hold, color: '#A855F7' }
+                  { label: 'معتمد', value: item.approved, color: '#10B981' },
+                  { label: 'مراجعة', value: item.pending, color: '#F59E0B' },
+                  { label: 'مرفوض', value: item.rejected, color: '#FF0000' },
+                  { label: 'معلّق', value: item.hold, color: '#38BDF8' }
                 ];
 
                 return (
                   <article
                     key={`donut-card-${item.projectId}`}
                     onClick={canOpen ? () => handleOpenRowAction(item.projectId) : undefined}
-                    className={`bg-white dark:bg-[#11151B] border border-[#D8E1EE] dark:border-[#232A33] shadow-xs dark:shadow-none rounded-2xl p-5 flex flex-col justify-between transition-all ${
+                    className={`bg-white dark:bg-[#131417] border border-[#E2E8F0] dark:border-[#2A2B30] shadow-xs dark:shadow-none rounded-2xl p-5 flex flex-col justify-between transition-all ${
                       canOpen
-                        ? 'cursor-pointer hover:border-blue-300 dark:hover:border-[#343E4C] hover:shadow-sm dark:hover:shadow-none'
+                        ? 'cursor-pointer hover:border-blue-300 dark:hover:border-[#3F434F] hover:shadow-sm dark:hover:shadow-none'
                         : ''
                     }`}
                   >
@@ -1334,12 +1210,12 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0 flex-1">
                         <h3
-                          className="text-[15px] font-extrabold text-[#0F172A] dark:text-[#F4F4F5] truncate leading-snug"
+                          className="text-[15px] font-extrabold text-[#0F172A] dark:text-[#F8F9FA] truncate leading-snug"
                           title={item.fullName}
                         >
                           {item.fullName}
                         </h3>
-                        <p className="text-xs font-medium text-[#64748B] dark:text-[#8E99A8] mt-1">
+                        <p className="text-xs font-medium text-[#64748B] dark:text-[#9699A4] mt-1">
                           تحديث: {formatCardUpdatedAgoAr(item.updatedAtIso)}
                         </p>
                       </div>
@@ -1387,7 +1263,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                               return (
                                 <div
                                   dir="rtl"
-                                  className="bg-white dark:bg-[#1A2029] border border-[#D8E1EE] dark:border-[#2F3946] rounded-xl shadow-lg px-3 py-2 text-xs text-[#0F172A] dark:text-[#F4F4F5] flex items-center gap-2"
+                                  className="bg-white dark:bg-[#1A1B1F] border border-[#D8E1EE] dark:border-[#2F3037] rounded-xl shadow-lg px-3 py-2 text-xs text-[#0F172A] dark:text-[#F4F4F6] flex items-center gap-2"
                                 >
                                   <span
                                     className="w-2.5 h-2.5 rounded-full shrink-0"
@@ -1406,12 +1282,12 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
 
                       {/* Centered Total Overlay */}
                       <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-                        <span className="text-xs font-semibold text-[#64748B] dark:text-[#8E99A8]">
+                        <span className="text-xs font-semibold text-[#64748B] dark:text-[#9699A4]">
                           الإجمالي
                         </span>
                         <span
                           dir="ltr"
-                          className="text-2xl font-extrabold font-mono tabular-nums text-[#0F172A] dark:text-white tracking-tight mt-0.5"
+                          className="text-2xl font-extrabold font-mono tabular-nums text-[#0F172A] dark:text-[#F8F9FA] tracking-tight mt-0.5"
                         >
                           {item.total.toLocaleString('en-US')}
                         </span>
@@ -1419,16 +1295,16 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                     </div>
 
                     {/* Hairline Divider */}
-                    <div className="border-t border-[#E2E8F0] dark:border-[#232A33] mb-3.5" />
+                    <div className="border-t border-[#E2E8F0] dark:border-[#24262D] mb-3.5" />
 
                     {/* 2x2 Status Breakdown Grid */}
                     <div className="grid grid-cols-2 gap-2.5">
                       {legendStats.map((stat) => (
                         <div
                           key={stat.label}
-                          className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#F8FAFC] dark:bg-[#161B22] border border-[#E2E8F0] dark:border-[#242B35]"
+                          className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#F8FAFC] dark:bg-[#191B21] border border-[#E2E8F0] dark:border-[#2A2D36]"
                         >
-                          <span className="inline-flex items-center gap-2 text-xs font-semibold text-[#475569] dark:text-[#CBD5E1] whitespace-nowrap">
+                          <span className="inline-flex items-center gap-2 text-xs font-semibold text-[#475569] dark:text-[#D6D8DE] whitespace-nowrap">
                             <span
                               className="w-2.5 h-2.5 rounded-full shrink-0"
                               style={{ backgroundColor: stat.color }}
@@ -1437,7 +1313,8 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                           </span>
                           <span
                             dir="ltr"
-                            className="font-mono tabular-nums text-xs sm:text-[13px] font-extrabold text-[#0F172A] dark:text-white"
+                            className="font-mono tabular-nums text-xs sm:text-[13px] font-extrabold"
+                            style={{ color: stat.color }}
                           >
                             {stat.value.toLocaleString('en-US')}
                           </span>
@@ -1452,18 +1329,18 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
 
           {/* Side-by-Side Multi-Project Comparison Matrix (2 to 4 pinned projects) */}
           {comparedRows.length >= 2 && (
-            <section className="bg-white dark:bg-[#121212] border border-blue-200 dark:border-[#F59E0B]/35 shadow-sm dark:shadow-none rounded-2xl p-4 sm:p-5 space-y-3.5">
+            <section className="bg-white dark:bg-[#131417] border border-blue-200 dark:border-[#3F434F] shadow-sm dark:shadow-none rounded-2xl p-4 sm:p-5 space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <GitCompareArrows className="w-4 h-4 text-blue-600 dark:text-[#F59E0B] shrink-0" />
-                  <h2 className="text-xs sm:text-sm font-extrabold text-[#0F172A] dark:text-[#F4F4F5]">
+                  <GitCompareArrows className="w-4 h-4 text-blue-600 dark:text-[#D6D8DE] shrink-0" />
+                  <h2 className="text-xs sm:text-sm font-extrabold text-[#0F172A] dark:text-[#F4F4F6]">
                     مقارنة متقدمة جنباً إلى جنب ({comparedRows.length} مشاريع)
                   </h2>
                 </div>
                 <button
                   type="button"
                   onClick={() => setCompareProjectIds([])}
-                  className="text-[11px] font-bold text-slate-500 dark:text-[#A1A1AA] hover:text-rose-600 dark:hover:text-rose-400 inline-flex items-center gap-1 cursor-pointer"
+                  className="text-[11px] font-bold text-slate-500 dark:text-[#A3A6B0] hover:text-rose-600 dark:hover:text-rose-400 inline-flex items-center gap-1 cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                   <span>إغلاق المقارنة</span>
@@ -1481,14 +1358,14 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                     return (
                       <div
                         key={`cmp-${row.project.id}`}
-                        className="rounded-xl p-3.5 bg-[#F8FAFC] dark:bg-[#171717] border border-[#E2E8F0] dark:border-[#262626] space-y-2.5 flex flex-col justify-between"
+                        className="rounded-xl p-3.5 bg-[#F8FAFC] dark:bg-[#1A1B1F] border border-[#E2E8F0] dark:border-[#2A2B30] space-y-2.5 flex flex-col justify-between"
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <div className="text-xs sm:text-sm font-extrabold text-[#0F172A] dark:text-[#F4F4F5] truncate">
+                            <div className="text-xs sm:text-sm font-extrabold text-[#0F172A] dark:text-[#F4F4F6] truncate">
                               {row.project.name}
                             </div>
-                            <div className="text-[10.5px] text-[#64748B] dark:text-[#A1A1AA] mt-0.5">
+                            <div className="text-[10.5px] text-[#64748B] dark:text-[#A3A6B0] mt-0.5">
                               تحديث: {formatCardUpdatedAgoAr(row.updatedAtIso)}
                             </div>
                           </div>
@@ -1504,43 +1381,43 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
 
                         <div className="space-y-1.5 text-xs">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-[#64748B] dark:text-[#A1A1AA]">نسبة الاعتماد</span>
+                            <span className="text-[#64748B] dark:text-[#A3A6B0]">نسبة الاعتماد</span>
                             <span
                               dir="ltr"
                               className={`font-mono font-extrabold tabular-nums inline-flex items-center gap-1 ${
                                 isTopApproval
-                                  ? 'text-emerald-600 dark:text-[#34D399]'
-                                  : 'text-[#0F172A] dark:text-[#F4F4F5]'
+                                  ? 'text-[#10B981]'
+                                  : 'text-[#0F172A] dark:text-[#F4F4F6]'
                               }`}
                             >
                               {row.approvalRate}%
                               {isTopApproval && (
-                                <span className="text-[9.5px] px-1.5 py-0.2 rounded bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-[#34D399] font-sans">
+                                <span className="text-[9.5px] px-1.5 py-0.2 rounded bg-[#10B981]/15 text-[#10B981] font-sans">
                                   الأعلى
                                 </span>
                               )}
                             </span>
                           </div>
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-[#64748B] dark:text-[#A1A1AA]">إجمالي البنود</span>
-                            <span dir="ltr" className="font-mono font-bold tabular-nums text-[#0F172A] dark:text-[#F4F4F5]">
+                            <span className="text-[#64748B] dark:text-[#A3A6B0]">إجمالي البنود</span>
+                            <span dir="ltr" className="font-mono font-bold tabular-nums text-[#0F172A] dark:text-[#F4F4F6]">
                               {row.totalRows.toLocaleString('en-US')} ({row.sheetsCount} شيت)
                             </span>
                           </div>
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-[#64748B] dark:text-[#A1A1AA]">مراجعة (W)</span>
-                            <span dir="ltr" className="font-mono font-bold tabular-nums text-amber-600 dark:text-[#F5B301]">
+                            <span className="text-[#64748B] dark:text-[#A3A6B0]">مراجعة (W)</span>
+                            <span dir="ltr" className="font-mono font-bold tabular-nums text-[#F59E0B]">
                               {row.pendingCount.toLocaleString('en-US')} ({pendingPct}%)
                             </span>
                           </div>
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-[#64748B] dark:text-[#A1A1AA]">مرفوض (C+D)</span>
-                            <span dir="ltr" className="font-mono font-bold tabular-nums text-rose-600 dark:text-[#F87171]">
+                            <span className="text-[#64748B] dark:text-[#A3A6B0]">مرفوض (C+D)</span>
+                            <span dir="ltr" className="font-mono font-bold tabular-nums text-[#FF0000]">
                               {row.rejectedCount.toLocaleString('en-US')} ({rejectedPct}%)
                             </span>
                           </div>
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-[#64748B] dark:text-[#A1A1AA]">معلّق (H)</span>
+                            <span className="text-[#64748B] dark:text-[#A3A6B0]">معلّق (H)</span>
                             <span dir="ltr" className="font-mono font-bold tabular-nums text-purple-600 dark:text-purple-400">
                               {row.holdCount.toLocaleString('en-US')}
                             </span>
@@ -1551,7 +1428,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                           <button
                             type="button"
                             onClick={() => handleOpenRowAction(row.project.id)}
-                            className="w-full py-1.5 rounded-lg bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#2A2A2A] hover:border-blue-400 dark:hover:border-[#F59E0B] text-[11px] font-bold text-blue-600 dark:text-[#F59E0B] inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                            className="w-full py-1.5 rounded-lg bg-white dark:bg-[#131417] border border-[#E2E8F0] dark:border-[#2A2B30] hover:border-blue-400 dark:hover:border-[#555A69] text-[11px] font-bold text-blue-600 dark:text-[#D6D8DE] inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
                           >
                             <span>فتح اللوج</span>
                             <ArrowUpLeft className="w-3 h-3" />
@@ -1566,13 +1443,13 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
           )}
 
           {/* Projects Comparison Table */}
-          <section className="bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#262626] shadow-sm dark:shadow-none rounded-2xl overflow-hidden">
-            <div className="p-3 sm:p-5 border-b border-[#E2E8F0] dark:border-[#262626] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 sm:gap-3">
+          <section className="bg-white dark:bg-[#131417] border border-[#E2E8F0] dark:border-[#2A2B30] shadow-sm dark:shadow-none rounded-2xl overflow-hidden">
+            <div className="p-3 sm:p-5 border-b border-[#E2E8F0] dark:border-[#2A2B30] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 sm:gap-3">
               <div className="hidden md:block">
-                <h2 className="text-sm sm:text-base font-extrabold text-[#0F172A] dark:text-[#F4F4F5]">
+                <h2 className="text-sm sm:text-base font-extrabold text-[#0F172A] dark:text-[#F4F4F6]">
                   جدول مقارنة المشاريع (<span className="font-mono tabular-nums">{displayedProjectRows.length}</span>)
                 </h2>
-                <p className="text-xs text-[#64748B] dark:text-[#A1A1AA] mt-0.5">
+                <p className="text-xs text-[#64748B] dark:text-[#A3A6B0] mt-0.5">
                   اضغط على عناوين الأعمدة للترتيب، أو حدد حتى 4 مشاريع للمقارنة جنباً إلى جنب.
                 </p>
               </div>
@@ -1593,24 +1470,24 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
               <div className="flex flex-wrap items-center gap-2">
                 {/* Search input */}
                 <div className="relative w-full sm:flex-initial sm:w-48">
-                  <Search className="w-3.5 h-3.5 text-[#64748B] dark:text-[#A1A1AA] absolute right-2.5 top-2.5 pointer-events-none" />
+                  <Search className="w-3.5 h-3.5 text-[#64748B] dark:text-[#A3A6B0] absolute right-2.5 top-2.5 pointer-events-none" />
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="بحث باسم المشروع أو الملف..."
-                    className="w-full h-9 sm:h-8.5 pr-8 pl-3 rounded-lg bg-[#F8FAFC] dark:bg-[#1A1A1A] border border-[#E2E8F0] dark:border-[#262626] text-xs text-[#0F172A] dark:text-[#F4F4F5] placeholder:text-[#94A3B8] dark:placeholder:text-[#71717A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30 dark:focus:ring-[#F59E0B]/30 focus:border-[#2563EB] dark:focus:border-[#F59E0B]"
+                    className="w-full h-9 sm:h-8.5 pr-8 pl-3 rounded-lg bg-[#F8FAFC] dark:bg-[#1A1B1F] border border-[#E2E8F0] dark:border-[#2A2B30] text-xs text-[#0F172A] dark:text-[#F4F4F6] placeholder:text-[#94A3B8] dark:placeholder:text-[#7A7D87] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30 dark:focus:ring-[#555A69]/40 focus:border-[#2563EB] dark:focus:border-[#555A69]"
                   />
                 </div>
 
                 {/* Freshness Time-Window Filter */}
-                <div className="flex-1 sm:flex-initial inline-flex items-center gap-1 h-9 sm:h-8.5 px-2 rounded-lg bg-[#F8FAFC] dark:bg-[#1A1A1A] border border-[#E2E8F0] dark:border-[#262626]">
-                  <Calendar className="w-3.5 h-3.5 text-[#64748B] dark:text-[#A1A1AA] shrink-0" />
+                <div className="flex-1 sm:flex-initial inline-flex items-center gap-1 h-9 sm:h-8.5 px-2 rounded-lg bg-[#F8FAFC] dark:bg-[#1A1B1F] border border-[#E2E8F0] dark:border-[#2A2B30]">
+                  <Calendar className="w-3.5 h-3.5 text-[#64748B] dark:text-[#A3A6B0] shrink-0" />
                   <select
                     aria-label="تصفية اللوجات حسب حداثة التحديث"
                     value={freshnessFilter}
                     onChange={(e) => setFreshnessFilter(e.target.value as LogFreshnessFilter)}
-                    className="w-full bg-transparent text-[11px] font-bold text-[#0F172A] dark:text-[#F4F4F5] focus:outline-none cursor-pointer"
+                    className="w-full bg-transparent text-[11px] font-bold text-[#0F172A] dark:text-[#F4F4F6] focus:outline-none cursor-pointer"
                   >
                     <option value="all">كل فترات التحديث</option>
                     <option value="7d">محدّث آخر 7 أيام</option>
@@ -1630,8 +1507,8 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                     }
                     className={`inline-flex items-center justify-center gap-1 h-9 sm:h-8.5 px-2.5 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
                       compareProjectIds.length >= 2
-                        ? 'bg-blue-600 text-white border-blue-600 dark:bg-[#F59E0B] dark:text-[#0A0A0A] dark:border-[#F59E0B]'
-                        : 'bg-white dark:bg-[#1A1A1A] text-[#475569] dark:text-[#D4D4D8] border-[#E2E8F0] dark:border-[#262626] hover:border-blue-400 dark:hover:border-[#F59E0B]'
+                        ? 'bg-[#F5B301] text-[#0B0D11] border-[#F5B301] dark:bg-[#F5B301] dark:text-[#0B0D11] dark:border-[#FFD04D]/60'
+                        : 'bg-white dark:bg-[#1A1B1F] text-[#475569] dark:text-[#D6D8DE] border-[#E2E8F0] dark:border-[#2A2B30] hover:border-blue-400 dark:hover:border-[#555A69]'
                     }`}
                   >
                     <GitCompareArrows className="w-3.5 h-3.5" />
@@ -1644,7 +1521,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                 )}
 
                 {/* Segmented filter */}
-                <div className="w-full sm:w-auto grid grid-cols-4 sm:inline-flex items-center p-0.5 rounded-lg bg-[#F1F5F9] dark:bg-[#1A1A1A] border border-[#E2E8F0] dark:border-[#262626] gap-0.5">
+                <div className="w-full sm:w-auto grid grid-cols-4 sm:inline-flex items-center p-0.5 rounded-lg bg-[#F1F5F9] dark:bg-[#1A1B1F] border border-[#E2E8F0] dark:border-[#2A2B30] gap-0.5">
                   {(
                     [
                       { id: 'all', label: 'الكل' },
@@ -1659,8 +1536,8 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                       onClick={() => setProjectFilter(opt.id)}
                       className={`min-h-[30px] sm:min-h-0 px-1.5 sm:px-2.5 py-1 rounded-md text-[10.5px] sm:text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap text-center ${
                         projectFilter === opt.id
-                          ? 'bg-[#2563EB] dark:bg-[#F59E0B] text-white dark:text-[#0A0A0A] shadow-2xs dark:shadow-none'
-                          : 'bg-[#F1F5F9] dark:bg-transparent text-[#475569] dark:text-[#A1A1AA] hover:text-[#0F172A] dark:hover:text-[#F4F4F5]'
+                          ? 'bg-[#2563EB] dark:bg-[#24262D] dark:border dark:border-[#3F434F] text-white dark:text-[#F8F9FA] shadow-2xs dark:shadow-none'
+                          : 'bg-[#F1F5F9] dark:bg-transparent text-[#475569] dark:text-[#A3A6B0] hover:text-[#0F172A] dark:hover:text-[#F4F4F6]'
                       }`}
                     >
                       <span className="sm:hidden">{opt.label}</span>
@@ -1673,13 +1550,13 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
             </div>
 
             {displayedProjectRows.length === 0 ? (
-              <div className="p-8 text-center text-xs sm:text-sm text-[#64748B] dark:text-[#A1A1AA]">
+              <div className="p-8 text-center text-xs sm:text-sm text-[#64748B] dark:text-[#A3A6B0]">
                 لا توجد مشاريع مطابقة لخيارات البحث أو التصفية الحالية.
               </div>
             ) : (
               <>
                 {/* Sleek Mobile Project Log Cards (Zero Horizontal Scroll on Phones) */}
-                <div className="sm:hidden divide-y divide-[#F1F5F9] dark:divide-[#262626]">
+                <div className="sm:hidden divide-y divide-[#F1F5F9] dark:divide-[#2A2B30]">
                   {displayedProjectRows.map((row) => {
                     const total = Math.max(1, row.totalRows);
                     const appPct = row.hasSummary ? (row.approvedCount / total) * 100 : 0;
@@ -1689,22 +1566,22 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                     return (
                       <div
                         key={`mob-log-${row.project.id}`}
-                        className="p-2.5 space-y-1.5 hover:bg-[#EFF6FF]/40 dark:hover:bg-[#161616] transition-colors"
+                        className="p-2.5 space-y-1.5 hover:bg-[#EFF6FF]/40 dark:hover:bg-[#15161A] transition-colors"
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5 min-w-0">
-                              <span className="text-[11.5px] font-extrabold text-[#0F172A] dark:text-[#F4F4F5] truncate">
+                              <span className="text-[11.5px] font-extrabold text-[#0F172A] dark:text-[#F4F4F6] truncate">
                                 {row.project.name}
                               </span>
                               {row.isStandalone && (
-                                <span className="px-1.5 py-0.2 rounded bg-[#EFF6FF] dark:bg-[#F59E0B]/15 border border-[#BFDBFE] dark:border-[#F59E0B]/30 text-[#1D4ED8] dark:text-[#F59E0B] text-[9px] font-bold shrink-0">
+                                <span className="px-1.5 py-0.2 rounded bg-[#EFF6FF] dark:bg-[#1E2027] border border-[#BFDBFE] dark:border-[#3F434F] text-[#1D4ED8] dark:text-[#D6D8DE] text-[9px] font-bold shrink-0">
                                   لوج مستقل
                                 </span>
                               )}
                             </div>
                             {!row.hasLog && (
-                              <div className="mt-0.5 text-[10px] text-[#DC2626] dark:text-[#F87171] font-semibold">
+                              <div className="mt-0.5 text-[10px] text-[#DC2626] dark:text-[#A3A6B0] font-semibold">
                                 بدون لوج
                               </div>
                             )}
@@ -1716,15 +1593,15 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                                 <div
                                   className={`text-xs font-extrabold leading-none ${
                                     row.approvalRate >= 75
-                                      ? 'text-[#059669] dark:text-[#34D399]'
+                                      ? 'text-[#10B981]'
                                       : row.approvalRate >= 45
-                                        ? 'text-[#D97706] dark:text-[#FBBF24]'
-                                        : 'text-[#DC2626] dark:text-[#F87171]'
+                                        ? 'text-[#F59E0B]'
+                                        : 'text-[#FF0000]'
                                   }`}
                                 >
                                   {row.approvalRate}%
                                 </div>
-                                <div className="text-[9.5px] text-[#64748B] dark:text-[#A1A1AA] mt-0.5">
+                                <div className="text-[9.5px] text-[#64748B] dark:text-[#A3A6B0] mt-0.5">
                                   {row.totalRows.toLocaleString('en-US')} بند
                                 </div>
                               </div>
@@ -1733,7 +1610,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => handleOpenRowAction(row.project.id)}
-                                className="px-2 py-1 rounded-lg border border-[#BFDBFE] dark:border-[#F59E0B]/30 bg-[#EFF6FF] dark:bg-[#F59E0B]/10 text-[#1D4ED8] dark:text-[#F59E0B] text-[10.5px] font-bold inline-flex items-center gap-0.5 cursor-pointer whitespace-nowrap"
+                                className="px-2 py-1 rounded-lg border border-[#BFDBFE] dark:border-[#3F434F] bg-[#EFF6FF] dark:bg-[#1E2027] text-[#1D4ED8] dark:text-[#D6D8DE] text-[10.5px] font-bold inline-flex items-center gap-0.5 cursor-pointer whitespace-nowrap"
                               >
                                 <span>
                                   {row.isStandalone ? 'تحديث' : row.hasLog ? 'فتح' : 'رفع'}
@@ -1746,11 +1623,11 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
 
                         {row.hasSummary && (
                           <div className="space-y-1">
-                            <div className="w-full h-1.5 rounded-full bg-[#F1F5F9] dark:bg-[#262626] overflow-hidden flex">
+                            <div className="w-full h-1.5 rounded-full bg-[#F1F5F9] dark:bg-[#2A2B30] overflow-hidden flex">
                               {appPct > 0 && (
                                 <div
                                   style={{ width: `${appPct}%` }}
-                                  className="bg-[#10B981] dark:bg-[#34D399] h-full"
+                                  className="bg-[#10B981] h-full"
                                 />
                               )}
                               {penPct > 0 && (
@@ -1762,21 +1639,21 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                               {rejPct > 0 && (
                                 <div
                                   style={{ width: `${rejPct}%` }}
-                                  className="bg-[#EF4444] dark:bg-[#F87171] h-full"
+                                  className="bg-[#FF0000] h-full"
                                 />
                               )}
                             </div>
                             <div className="flex items-center justify-between gap-1.5 text-[10px] font-mono tabular-nums">
-                              <span className="text-[#059669] dark:text-[#34D399] font-semibold">
+                              <span className="text-[#10B981] font-bold">
                                 A+B: {row.approvedCount.toLocaleString('en-US')}
                               </span>
-                              <span className="text-[#D97706] dark:text-[#FBBF24] font-semibold">
+                              <span className="text-[#F59E0B] font-bold">
                                 W: {row.pendingCount.toLocaleString('en-US')}
                               </span>
-                              <span className="text-[#DC2626] dark:text-[#F87171] font-semibold">
+                              <span className="text-[#FF0000] font-bold">
                                 C+D: {row.rejectedCount.toLocaleString('en-US')}
                               </span>
-                              <span className="text-[#64748B] dark:text-[#A1A1AA]">
+                              <span className="text-[#64748B] dark:text-[#A3A6B0]">
                                 {row.sheetsCount} شيت
                               </span>
                             </div>
@@ -1791,7 +1668,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                 <div className="hidden sm:block overflow-x-auto">
                   <table className="w-full text-right border-collapse">
                     <thead>
-                      <tr className="bg-[#F8FAFC] dark:bg-[#161616] border-b border-[#E2E8F0] dark:border-[#262626] text-[11px] font-extrabold text-[#475569] dark:text-[#A1A1AA]">
+                      <tr className="bg-[#F8FAFC] dark:bg-[#15161A] border-b border-[#E2E8F0] dark:border-[#2A2B30] text-[11px] font-extrabold text-[#475569] dark:text-[#A3A6B0]">
                         <th className="py-2.5 px-3 text-center whitespace-nowrap w-10" title="تحديد للمقارنة">
                           مقارنة
                         </th>
@@ -1799,7 +1676,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                           <button
                             type="button"
                             onClick={() => handleSortColumn('name')}
-                            className="inline-flex items-center gap-1 hover:text-[#1D4ED8] dark:hover:text-[#F59E0B] cursor-pointer"
+                            className="inline-flex items-center gap-1 hover:text-[#1D4ED8] dark:hover:text-[#F8F9FA] cursor-pointer"
                           >
                             <span>المشروع</span>
                             <ArrowDownUp className="w-3 h-3 opacity-60" />
@@ -1809,7 +1686,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                           <button
                             type="button"
                             onClick={() => handleSortColumn('updatedAt')}
-                            className="inline-flex items-center gap-1 hover:text-[#1D4ED8] dark:hover:text-[#F59E0B] cursor-pointer"
+                            className="inline-flex items-center gap-1 hover:text-[#1D4ED8] dark:hover:text-[#F8F9FA] cursor-pointer"
                           >
                             <span>ملف اللوج وآخر تحديث</span>
                             <ArrowDownUp className="w-3 h-3 opacity-60" />
@@ -1820,7 +1697,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                           <button
                             type="button"
                             onClick={() => handleSortColumn('totalRows')}
-                            className="inline-flex items-center gap-1 hover:text-[#1D4ED8] dark:hover:text-[#F59E0B] cursor-pointer"
+                            className="inline-flex items-center gap-1 hover:text-[#1D4ED8] dark:hover:text-[#F8F9FA] cursor-pointer"
                           >
                             <span>الإجمالي</span>
                             <ArrowDownUp className="w-3 h-3 opacity-60" />
@@ -1831,7 +1708,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                           <button
                             type="button"
                             onClick={() => handleSortColumn('pendingCount')}
-                            className="inline-flex items-center gap-1 hover:text-[#1D4ED8] dark:hover:text-[#F59E0B] cursor-pointer"
+                            className="inline-flex items-center gap-1 hover:text-[#1D4ED8] dark:hover:text-[#F8F9FA] cursor-pointer"
                           >
                             <span>مراجعة (W)</span>
                             <ArrowDownUp className="w-3 h-3 opacity-60" />
@@ -1841,7 +1718,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                           <button
                             type="button"
                             onClick={() => handleSortColumn('rejectedCount')}
-                            className="inline-flex items-center gap-1 hover:text-[#1D4ED8] dark:hover:text-[#F59E0B] cursor-pointer"
+                            className="inline-flex items-center gap-1 hover:text-[#1D4ED8] dark:hover:text-[#F8F9FA] cursor-pointer"
                           >
                             <span>مرفوض (C+D)</span>
                             <ArrowDownUp className="w-3 h-3 opacity-60" />
@@ -1851,7 +1728,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                           <button
                             type="button"
                             onClick={() => handleSortColumn('approvalRate')}
-                            className="inline-flex items-center gap-1 hover:text-[#1D4ED8] dark:hover:text-[#F59E0B] cursor-pointer"
+                            className="inline-flex items-center gap-1 hover:text-[#1D4ED8] dark:hover:text-[#F8F9FA] cursor-pointer"
                           >
                             <span>نسبة الاعتماد</span>
                             <ArrowDownUp className="w-3 h-3 opacity-60" />
@@ -1862,7 +1739,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                         )}
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#F1F5F9] dark:divide-[#262626] text-xs">
+                    <tbody className="divide-y divide-[#F1F5F9] dark:divide-[#2A2B30] text-xs">
                       {displayedProjectRows.map((row) => (
                         <ProjectComparisonRow
                           key={row.project.id}
@@ -1881,162 +1758,315 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
             )}
           </section>
 
-          {/* Bottom Split: Document Categories + Bottlenecks & Freshness Radar */}
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-            {/* Document Type / Sheet Categories Analysis (7 cols) */}
-            <section className="xl:col-span-7 bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#262626] shadow-sm dark:shadow-none rounded-2xl overflow-hidden flex flex-col">
-              <div className="hidden md:block p-4 sm:p-5 border-b border-[#E2E8F0] dark:border-[#262626]">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Filter className="w-4 h-4 text-[#2563EB] dark:text-[#F59E0B] shrink-0" />
-                    <h2 className="text-sm sm:text-base font-extrabold text-[#0F172A] dark:text-[#F4F4F5]">
-                      التحليل المجمّع حسب نوع المستند / الشيت
-                    </h2>
-                  </div>
-                  <span className="text-[11px] font-mono tabular-nums px-2 py-0.5 rounded-md bg-[#EFF6FF] dark:bg-[#F59E0B]/10 border border-[#BFDBFE] dark:border-[#F59E0B]/25 text-[#1D4ED8] dark:text-[#F59E0B] font-bold">
-                    {categories.length} تصنيف
-                  </span>
-                </div>
-                <p className="text-xs text-[#64748B] dark:text-[#A1A1AA] mt-1">
-                  تجميع تلقائي للشيتات المتشابهة (IR، SD، MIR، RFI، MOS...) عبر المشاريع — اضغط على أي تصنيف لعرض مساهمة كل مشروع.
-                </p>
-              </div>
+          {/* Document Categories Distribution — Responsive 4-Column Cards Grid */}
+          <section className="bg-white dark:bg-[#131417] border border-[#E2E8F0] dark:border-[#2A2B30] shadow-sm dark:shadow-none rounded-2xl p-4 sm:p-5 space-y-4">
+            {(() => {
+              const visibleCategories = categories.filter(
+                (cat) => !HIDDEN_CATEGORY_CARD_CODES.has(cat.code.toUpperCase())
+              );
+              const filteredCategories = visibleCategories.filter((cat) => {
+                if (categoryFilterMode === 'high') return cat.approvalRate > 60;
+                if (categoryFilterMode === 'pending') return cat.pendingCount > 0;
+                if (categoryFilterMode === 'rejected')
+                  return cat.rejectedCount > 0 || cat.code.toUpperCase() === 'NCR';
+                return true;
+              });
 
-              {categories.length === 0 ? (
-                <div className="p-8 text-center text-xs text-[#64748B] dark:text-[#A1A1AA] flex-1 flex flex-col items-center justify-center">
-                  <FolderOpen className="w-8 h-8 text-[#CBD5E1] dark:text-[#52525B] mb-2" />
-                  <span>لا توجد شيتات محلّلة بعد لعرض توزيع الأنواع.</span>
-                </div>
-              ) : (
-                <div className="divide-y divide-[#F1F5F9] dark:divide-[#262626]">
-                  {categories.map((cat) => {
-                    const isExpanded = expandedCategoryCode === cat.code;
-                    const total = Math.max(1, cat.totalRows);
-                    const appPct = (cat.approvedCount / total) * 100;
-                    const penPct = (cat.pendingCount / total) * 100;
-                    const rejPct = (cat.rejectedCount / total) * 100;
+              const expandedCategory =
+                filteredCategories.find((c) => c.code === expandedCategoryCode) ?? null;
 
-                    return (
-                      <div key={cat.code}>
+              return (
+                <>
+                  {/* Section Header + Category Filter Pills */}
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3.5 border-b border-[#E2E8F0] dark:border-[#2A2B30]">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Filter className="w-4 h-4 text-[#2563EB] dark:text-[#D6D8DE] shrink-0" />
+                        <h2 className="text-sm sm:text-base font-extrabold text-[#0F172A] dark:text-[#F4F4F6]">
+                          توزيع حالة البنود والمستندات حسب التصنيف
+                        </h2>
+                        <span className="text-[11px] font-mono tabular-nums px-2 py-0.5 rounded-md bg-[#EFF6FF] dark:bg-[#1E2027] border border-[#BFDBFE] dark:border-[#3F434F] text-[#1D4ED8] dark:text-[#D6D8DE] font-bold">
+                          {filteredCategories.length} تصنيف
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#64748B] dark:text-[#A3A6B0] mt-1">
+                        تجميع تلقائي للشيتات والمستندات المتشابهة عبر المشاريع — اضغط على أي بطاقة لعرض مساهمة كل مشروع.
+                      </p>
+                    </div>
+
+                    <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#F1F5F9] dark:bg-[#1A1B1F] border border-[#E2E8F0] dark:border-[#2A2B30] self-start lg:self-auto shrink-0">
+                      {(
+                        [
+                          { id: 'all', label: 'الكل' },
+                          { id: 'high', label: 'اعتماد عالي' },
+                          { id: 'pending', label: 'قيد المراجعة' },
+                          { id: 'rejected', label: 'مرفوض' }
+                        ] as { id: CategoryFilterMode; label: string }[]
+                      ).map((tab) => (
                         <button
+                          key={tab.id}
                           type="button"
-                          onClick={() =>
-                            setExpandedCategoryCode(isExpanded ? null : cat.code)
-                          }
-                          aria-expanded={isExpanded}
-                          className="w-full text-right px-4 sm:px-5 py-3 hover:bg-[#EFF6FF]/50 dark:hover:bg-[#1A1A1A] transition-colors cursor-pointer"
+                          onClick={() => setCategoryFilterMode(tab.id)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                            categoryFilterMode === tab.id
+                              ? 'bg-[#2563EB] dark:bg-[#24262D] dark:border dark:border-[#3F434F] text-white dark:text-[#F8F9FA] shadow-2xs dark:shadow-none'
+                              : 'text-[#475569] dark:text-[#A3A6B0] hover:text-[#0F172A] dark:hover:text-[#F4F4F6]'
+                          }`}
                         >
-                          <div className="flex items-center justify-between gap-3">
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <span className="w-12 text-center py-0.5 rounded bg-[#EFF6FF] dark:bg-[#F59E0B]/10 border border-[#BFDBFE] dark:border-[#F59E0B]/25 font-mono text-[11px] font-extrabold text-[#1D4ED8] dark:text-[#F59E0B] shrink-0">
-                                {cat.code}
-                              </span>
-                              <div className="min-w-0">
-                                <div className="text-xs sm:text-sm font-bold text-[#0F172A] dark:text-[#F4F4F5] truncate">
-                                  {cat.labelAr}
-                                </div>
-                                <div className="text-[11px] text-[#64748B] dark:text-[#A1A1AA]">
-                                  <span className="font-mono tabular-nums">{cat.projectsCount}</span> مشروع ·{' '}
-                                  <span className="font-mono tabular-nums">{cat.sheetsCount}</span> شيت
-                                </div>
-                              </div>
-                            </div>
-
-                            <div className="flex items-center gap-3 sm:gap-4 shrink-0">
-                              <div className="text-left">
-                                <div className="font-mono text-xs sm:text-sm font-extrabold tabular-nums text-[#0F172A] dark:text-[#F4F4F5]">
-                                  {cat.totalRows.toLocaleString('en-US')}
-                                </div>
-                                <div
-                                  className={`font-mono text-[11px] font-bold tabular-nums ${
-                                    cat.approvalRate >= 75
-                                      ? 'text-[#059669] dark:text-[#34D399]'
-                                      : cat.approvalRate >= 45
-                                        ? 'text-[#D97706] dark:text-[#FBBF24]'
-                                        : 'text-[#DC2626] dark:text-[#F87171]'
-                                  }`}
-                                >
-                                  {cat.approvalRate}% اعتماد
-                                </div>
-                              </div>
-                              {isExpanded ? (
-                                <ChevronUp className="w-4 h-4 text-[#64748B] dark:text-[#A1A1AA]" />
-                              ) : (
-                                <ChevronDown className="w-4 h-4 text-[#64748B] dark:text-[#A1A1AA]" />
-                              )}
-                            </div>
-                          </div>
-
-                          {/* Compact proportional stacked progress bar */}
-                          <div className="mt-2.5 flex items-center gap-3">
-                            <div className="flex-1 h-2 rounded-xs bg-[#F1F5F9] dark:bg-[#262626] overflow-hidden flex">
-                              {appPct > 0 && (
-                                <div
-                                  style={{ width: `${appPct}%` }}
-                                  className="bg-[#10B981] dark:bg-[#34D399] h-full"
-                                />
-                              )}
-                              {penPct > 0 && (
-                                <div
-                                  style={{ width: `${penPct}%` }}
-                                  className="bg-[#F59E0B] h-full"
-                                />
-                              )}
-                              {rejPct > 0 && (
-                                <div
-                                  style={{ width: `${rejPct}%` }}
-                                  className="bg-[#EF4444] dark:bg-[#F87171] h-full"
-                                />
-                              )}
-                            </div>
-                            <div className="hidden sm:flex items-center gap-2.5 text-[11px] font-mono tabular-nums shrink-0">
-                              <span className="text-[#059669] dark:text-[#34D399] font-semibold">
-                                A/B:{cat.approvedCount}
-                              </span>
-                              <span className="text-[#D97706] dark:text-[#FBBF24] font-semibold">
-                                W:{cat.pendingCount}
-                              </span>
-                              <span className="text-[#DC2626] dark:text-[#F87171] font-semibold">
-                                C/D:{cat.rejectedCount}
-                              </span>
-                            </div>
-                          </div>
+                          {tab.label}
                         </button>
+                      ))}
+                    </div>
+                  </div>
 
-                        {/* Expanded per-project breakdown */}
-                        {isExpanded && (
-                          <div className="bg-[#F8FAFC] dark:bg-[#0F0F0F] border-t border-[#E2E8F0] dark:border-[#262626] px-4 sm:px-5 py-2.5 space-y-1.5">
-                            {cat.contributions.map((contrib) => (
+                  {filteredCategories.length === 0 ? (
+                    <div className="py-10 px-4 text-center text-xs text-[#64748B] dark:text-[#A3A6B0] flex flex-col items-center justify-center gap-2">
+                      <FolderOpen className="w-8 h-8 text-[#CBD5E1] dark:text-[#52545C]" />
+                      <span>
+                        {categories.length === 0
+                          ? 'لا توجد شيتات محلّلة بعد لعرض توزيع التصنيفات.'
+                          : 'لا توجد تصنيفات مطابقة للفلتر المحدد حالياً.'}
+                      </span>
+                    </div>
+                  ) : (
+                    <>
+                      {/* 4-Column Responsive Cards Grid (4 desktop, 2 tablet, 1 mobile) */}
+                      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5 sm:gap-4">
+                        {filteredCategories.map((cat) => {
+                          const isExpanded = expandedCategoryCode === cat.code;
+                          const total = Math.max(1, cat.totalRows);
+                          const appPct = (cat.approvedCount / total) * 100;
+                          const penPct = (cat.pendingCount / total) * 100;
+                          const rejPct = (cat.rejectedCount / total) * 100;
+                          const hasStatusBarData =
+                            cat.approvedCount > 0 || cat.pendingCount > 0 || cat.rejectedCount > 0;
+
+                          const visual = getCategoryVisualMeta(cat.code);
+                          const CategoryIcon = visual.Icon;
+                          const cleanTitle = cat.labelAr
+                            .replace(new RegExp(`\\s*\\(${cat.code}\\)\\s*$`, 'i'), '')
+                            .trim();
+
+                          const isHighApproval = cat.approvalRate > 60;
+                          const isMidApproval = cat.approvalRate >= 15 && cat.approvalRate <= 60;
+                          const isRedLow =
+                            !isHighApproval &&
+                            !isMidApproval &&
+                            (cat.code.toUpperCase() === 'NCR' || cat.rejectedCount > 0);
+
+                          const approvalPillClass = isHighApproval
+                            ? 'bg-[#10B981]/12 text-[#10B981] border-[#10B981]/35'
+                            : isMidApproval
+                              ? 'bg-[#F59E0B]/12 text-[#F59E0B] border-[#F59E0B]/35'
+                              : isRedLow
+                                ? 'bg-[#FF0000]/12 text-[#FF0000] border-[#FF0000]/35'
+                                : 'bg-[#64748B]/12 text-[#475569] dark:text-[#94A3B8] border-[#64748B]/30';
+
+                          return (
+                            <button
+                              key={cat.code}
+                              type="button"
+                              onClick={() =>
+                                setExpandedCategoryCode(isExpanded ? null : cat.code)
+                              }
+                              aria-expanded={isExpanded}
+                              className={`group w-full text-right rounded-2xl p-4 border flex flex-col justify-between gap-3.5 transition-all cursor-pointer ${
+                                isExpanded
+                                  ? 'bg-white dark:bg-[#1A1D24] border-[#2563EB] dark:border-[#555A69] shadow-sm dark:shadow-none'
+                                  : 'bg-[#F8FAFC] dark:bg-[#17191F] border-[#E2E8F0] dark:border-[#2A2B30] hover:bg-white dark:hover:bg-[#1B1E25] hover:border-[#BFDBFE] dark:hover:border-[#3F434F]'
+                              }`}
+                            >
+                              {/* 1. Header: Colored Code Badge + Arabic Name (Right) & Expressive Icon (Left) */}
+                              <div className="flex items-center justify-between gap-2.5 w-full">
+                                <div className="flex items-center gap-2 min-w-0 flex-1">
+                                  <span
+                                    dir="ltr"
+                                    className="px-2 py-0.5 rounded-md font-mono text-[11px] font-extrabold tracking-wide shrink-0 leading-tight"
+                                    style={{
+                                      backgroundColor: visual.color,
+                                      color: visual.badgeTextColor
+                                    }}
+                                  >
+                                    {cat.code}
+                                  </span>
+                                  <span
+                                    className="text-[13px] font-extrabold text-[#0F172A] dark:text-[#F4F4F6] truncate leading-snug"
+                                    title={cleanTitle}
+                                  >
+                                    {cleanTitle}
+                                  </span>
+                                </div>
+
+                                <span
+                                  aria-hidden="true"
+                                  className="w-7 h-7 rounded-lg border border-[#E2E8F0] dark:border-[#2A2D36] bg-white dark:bg-[#131417] flex items-center justify-center shrink-0"
+                                >
+                                  <CategoryIcon
+                                    className="w-3.5 h-3.5"
+                                    style={{ color: visual.color }}
+                                  />
+                                </span>
+                              </div>
+
+                              {/* 2. Body: Large Total Count (Right) & Dynamic Approval Rate Pill (Left) */}
+                              <div className="flex items-center justify-between gap-2 w-full">
+                                <span
+                                  dir="ltr"
+                                  className="font-mono text-2xl sm:text-[26px] font-extrabold tabular-nums text-[#0F172A] dark:text-[#F8F9FA] leading-none tracking-tight"
+                                >
+                                  {cat.totalRows.toLocaleString('en-US')}
+                                </span>
+
+                                <span
+                                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-extrabold whitespace-nowrap shrink-0 tabular-nums ${approvalPillClass}`}
+                                >
+                                  {isHighApproval && (
+                                    <CheckCircle2 className="w-3 h-3 shrink-0" />
+                                  )}
+                                  <span dir="ltr" className="font-mono">
+                                    {cat.approvalRate}%
+                                  </span>
+                                  <span>اعتماد</span>
+                                </span>
+                              </div>
+
+                              {/* 3. Stacked Progress Bar + Status Numbers */}
+                              <div className="w-full space-y-2">
+                                <div className="w-full h-2 rounded-full bg-[#E2E8F0] dark:bg-[#262932] overflow-hidden flex">
+                                  {hasStatusBarData && (
+                                    <>
+                                      {appPct > 0 && (
+                                        <div
+                                          style={{ width: `${appPct}%` }}
+                                          className="bg-[#10B981] h-full"
+                                        />
+                                      )}
+                                      {penPct > 0 && (
+                                        <div
+                                          style={{ width: `${penPct}%` }}
+                                          className="bg-[#F59E0B] h-full"
+                                        />
+                                      )}
+                                      {rejPct > 0 && (
+                                        <div
+                                          style={{ width: `${rejPct}%` }}
+                                          className="bg-[#FF0000] h-full"
+                                        />
+                                      )}
+                                    </>
+                                  )}
+                                </div>
+
+                                <div
+                                  dir="ltr"
+                                  className="flex items-center justify-between gap-1.5 text-[11px] font-mono tabular-nums"
+                                >
+                                  <span className="truncate">
+                                    <span className="text-[#10B981]/85">A/B:</span>{' '}
+                                    <strong className="font-extrabold text-[#10B981]">
+                                      {cat.approvedCount.toLocaleString('en-US')}
+                                    </strong>
+                                  </span>
+                                  <span className="truncate">
+                                    <span className="text-[#F59E0B]/85">W:</span>{' '}
+                                    <strong className="font-extrabold text-[#F59E0B]">
+                                      {cat.pendingCount.toLocaleString('en-US')}
+                                    </strong>
+                                  </span>
+                                  <span className="truncate">
+                                    <span className="text-[#FF0000]/85">C/D:</span>{' '}
+                                    <strong className="font-extrabold text-[#FF0000]">
+                                      {cat.rejectedCount.toLocaleString('en-US')}
+                                    </strong>
+                                  </span>
+                                </div>
+                              </div>
+
+                              {/* 4. Footer: Projects & Sheets Metadata */}
+                              <div className="w-full pt-2.5 border-t border-[#E2E8F0] dark:border-[#24262D] flex items-center justify-between gap-2 text-[11px] text-[#64748B] dark:text-[#8E929E]">
+                                <span className="truncate">
+                                  <span className="font-mono tabular-nums font-semibold">
+                                    {cat.projectsCount}
+                                  </span>{' '}
+                                  {formatArabicCount(cat.projectsCount, 'مشروع', 'مشروعان', 'مشاريع')}{' '}
+                                  •{' '}
+                                  <span className="font-mono tabular-nums font-semibold">
+                                    {cat.sheetsCount}
+                                  </span>{' '}
+                                  {formatArabicCount(cat.sheetsCount, 'شيت', 'شيتان', 'شيتات')}
+                                </span>
+                                {isExpanded ? (
+                                  <ChevronUp className="w-3.5 h-3.5 text-[#475569] dark:text-[#D6D8DE] shrink-0" />
+                                ) : (
+                                  <ChevronDown className="w-3.5 h-3.5 text-[#94A3B8] dark:text-[#6E7280] group-hover:text-[#475569] dark:group-hover:text-[#D6D8DE] shrink-0 transition-colors" />
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Expanded Per-Project Contribution Panel for Selected Category */}
+                      {expandedCategory && (
+                        <div className="rounded-2xl bg-[#F8FAFC] dark:bg-[#0E0F12] border border-[#E2E8F0] dark:border-[#2A2B30] p-4 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#E2E8F0] dark:border-[#2A2B30]">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                dir="ltr"
+                                className="px-2 py-0.5 rounded-md font-mono text-[11px] font-extrabold shrink-0"
+                                style={{
+                                  backgroundColor: getCategoryVisualMeta(expandedCategory.code).color,
+                                  color: getCategoryVisualMeta(expandedCategory.code).badgeTextColor
+                                }}
+                              >
+                                {expandedCategory.code}
+                              </span>
+                              <span className="text-xs sm:text-sm font-extrabold text-[#0F172A] dark:text-[#F4F4F6] truncate">
+                                مساهمة المشاريع في {expandedCategory.labelAr}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setExpandedCategoryCode(null)}
+                              className="inline-flex items-center gap-1 text-[11px] font-bold text-[#64748B] dark:text-[#A3A6B0] hover:text-[#0F172A] dark:hover:text-[#F8F9FA] cursor-pointer shrink-0"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                              <span>إغلاق</span>
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
+                            {expandedCategory.contributions.map((contrib) => (
                               <div
                                 key={contrib.projectId}
-                                className="flex flex-wrap items-center justify-between gap-2 py-1.5 border-b last:border-b-0 border-[#E2E8F0] dark:border-[#262626] text-xs"
+                                className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#131417] border border-[#E2E8F0] dark:border-[#24262D] text-xs"
                               >
-                                <div className="min-w-0">
-                                  <div className="font-bold text-[#0F172A] dark:text-[#F4F4F5] truncate">
+                                <div className="min-w-0 flex-1">
+                                  <div className="font-bold text-[#0F172A] dark:text-[#F4F4F6] truncate">
                                     {contrib.projectName}
                                   </div>
-                                  <div className="text-[11px] text-[#64748B] dark:text-[#A1A1AA] truncate">
+                                  <div className="text-[11px] text-[#64748B] dark:text-[#A3A6B0] truncate mt-0.5">
                                     {contrib.sheetNames.join(' · ')}
                                   </div>
                                 </div>
                                 <div className="flex items-center gap-3 font-mono text-[11px] tabular-nums shrink-0">
-                                  <span className="font-bold text-[#0F172A] dark:text-[#F4F4F5]">
-                                    {contrib.totalRows}
+                                  <span className="font-extrabold text-[#0F172A] dark:text-[#F4F4F6]">
+                                    {contrib.totalRows.toLocaleString('en-US')}
                                   </span>
-                                  <span className="text-[#059669] dark:text-[#34D399] font-semibold">
+                                  <span className="text-[#10B981] font-bold">
                                     {contrib.approvalRate}%
                                   </span>
-                                  <span className="text-[#D97706] dark:text-[#FBBF24] font-semibold">
+                                  <span className="text-[#F59E0B] font-bold">
                                     W:{contrib.pendingCount}
                                   </span>
-                                  <span className="text-[#DC2626] dark:text-[#F87171] font-semibold">
+                                  <span className="text-[#FF0000] font-bold">
                                     C/D:{contrib.rejectedCount}
                                   </span>
                                   {canOpenRowAction(contrib.projectId) && (
                                     <button
                                       type="button"
                                       onClick={() => handleOpenRowAction(contrib.projectId)}
-                                      className="text-[#1D4ED8] dark:text-[#F59E0B] hover:underline font-sans font-bold cursor-pointer inline-flex items-center gap-0.5"
+                                      className="text-[#1D4ED8] dark:text-[#D6D8DE] hover:underline font-sans font-bold cursor-pointer inline-flex items-center gap-0.5"
                                     >
                                       <span>
                                         {isStandaloneLogProjectId(contrib.projectId)
@@ -2050,34 +2080,35 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                               </div>
                             ))}
                           </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </>
+              );
+            })()}
+          </section>
 
-            {/* Right Column: Bottlenecks + Freshness Alerts (5 cols) */}
-            <div className="xl:col-span-5 space-y-5">
-              {/* Bottlenecks Radar */}
-              <section className="bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#262626] shadow-sm dark:shadow-none rounded-2xl overflow-hidden">
-                <div className="p-4 border-b border-[#E2E8F0] dark:border-[#262626] flex flex-wrap items-center justify-between gap-2">
+          {/* Bottom Split: Bottlenecks Radar + Freshness & Coverage Alerts */}
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
+            {/* Bottlenecks Radar */}
+            <section className="bg-white dark:bg-[#131417] border border-[#E2E8F0] dark:border-[#2A2B30] shadow-sm dark:shadow-none rounded-2xl overflow-hidden">
+                <div className="p-4 border-b border-[#E2E8F0] dark:border-[#2A2B30] flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <AlertTriangle className="w-4 h-4 text-[#EF4444] dark:text-[#F87171] shrink-0" />
-                    <h2 className="text-sm font-extrabold text-[#0F172A] dark:text-[#F4F4F5]">
+                    <AlertTriangle className="w-4 h-4 text-[#EF4444] dark:text-[#A3A6B0] shrink-0" />
+                    <h2 className="text-sm font-extrabold text-[#0F172A] dark:text-[#F4F4F6]">
                       رادار الاختناقات
                     </h2>
                   </div>
 
-                  <div className="inline-flex items-center p-0.5 rounded-lg bg-[#F1F5F9] dark:bg-[#1A1A1A] border border-[#E2E8F0] dark:border-[#262626]">
+                  <div className="inline-flex items-center p-0.5 rounded-lg bg-[#F1F5F9] dark:bg-[#1A1B1F] border border-[#E2E8F0] dark:border-[#2A2B30]">
                     <button
                       type="button"
                       onClick={() => setBottleneckMode('rejected')}
                       className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
                         bottleneckMode === 'rejected'
-                          ? 'bg-[#2563EB] dark:bg-[#F59E0B] text-white dark:text-[#0A0A0A] shadow-2xs dark:shadow-none'
-                          : 'bg-[#F1F5F9] dark:bg-transparent text-[#475569] dark:text-[#A1A1AA] hover:text-[#0F172A] dark:hover:text-[#F4F4F5]'
+                          ? 'bg-[#2563EB] dark:bg-[#24262D] dark:border dark:border-[#3F434F] text-white dark:text-[#F8F9FA] shadow-2xs dark:shadow-none'
+                          : 'bg-[#F1F5F9] dark:bg-transparent text-[#475569] dark:text-[#A3A6B0] hover:text-[#0F172A] dark:hover:text-[#F4F4F6]'
                       }`}
                     >
                       الأعلى رفضاً (C+D)
@@ -2087,8 +2118,8 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                       onClick={() => setBottleneckMode('pending')}
                       className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
                         bottleneckMode === 'pending'
-                          ? 'bg-[#2563EB] dark:bg-[#F59E0B] text-white dark:text-[#0A0A0A] shadow-2xs dark:shadow-none'
-                          : 'bg-[#F1F5F9] dark:bg-transparent text-[#475569] dark:text-[#A1A1AA] hover:text-[#0F172A] dark:hover:text-[#F4F4F5]'
+                          ? 'bg-[#2563EB] dark:bg-[#24262D] dark:border dark:border-[#3F434F] text-white dark:text-[#F8F9FA] shadow-2xs dark:shadow-none'
+                          : 'bg-[#F1F5F9] dark:bg-transparent text-[#475569] dark:text-[#A3A6B0] hover:text-[#0F172A] dark:hover:text-[#F4F4F6]'
                       }`}
                     >
                       الأعلى انتظاراً (W)
@@ -2097,13 +2128,13 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                 </div>
 
                 {activeBottlenecks.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-[#64748B] dark:text-[#A1A1AA]">
+                  <div className="p-6 text-center text-xs text-[#64748B] dark:text-[#A3A6B0]">
                     {bottleneckMode === 'rejected'
                       ? 'لا توجد بنود مرفوضة (C/D) مسجّلة في الشيتات المحلّلة حالياً.'
                       : 'لا توجد بنود معلّقة للمراجعة (W) في الشيتات المحلّلة حالياً.'}
                   </div>
                 ) : (
-                  <div className="divide-y divide-[#F1F5F9] dark:divide-[#262626]">
+                  <div className="divide-y divide-[#F1F5F9] dark:divide-[#2A2B30]">
                     {activeBottlenecks.map((item) => {
                       const metricCount =
                         bottleneckMode === 'rejected'
@@ -2117,18 +2148,18 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                       return (
                         <div
                           key={item.id}
-                          className="px-4 py-3 flex items-center justify-between gap-3 hover:bg-[#EFF6FF]/50 dark:hover:bg-[#1A1A1A] transition-colors"
+                          className="px-4 py-3 flex items-center justify-between gap-3 hover:bg-[#EFF6FF]/50 dark:hover:bg-[#1A1B1F] transition-colors"
                         >
                           <div className="min-w-0">
-                            <div className="text-xs font-extrabold text-[#0F172A] dark:text-[#F4F4F5] truncate">
+                            <div className="text-xs font-extrabold text-[#0F172A] dark:text-[#F4F4F6] truncate">
                               {item.sheetName}
                             </div>
-                            <div className="text-[11px] text-[#64748B] dark:text-[#A1A1AA] truncate mt-0.5">
+                            <div className="text-[11px] text-[#64748B] dark:text-[#A3A6B0] truncate mt-0.5">
                               {item.projectName}
                               {item.lastCode && (
                                 <span
                                   dir="ltr"
-                                  className="inline-block font-mono text-[10px] text-[#1D4ED8] dark:text-[#F59E0B] font-semibold mr-1.5"
+                                  className="inline-block font-mono text-[10px] text-[#1D4ED8] dark:text-[#D6D8DE] font-semibold mr-1.5"
                                 >
                                   · {item.lastCode}
                                 </span>
@@ -2141,13 +2172,13 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                               <div
                                 className={`text-sm font-extrabold ${
                                   bottleneckMode === 'rejected'
-                                    ? 'text-[#EF4444] dark:text-[#F87171]'
-                                    : 'text-[#F59E0B] dark:text-[#FBBF24]'
+                                    ? 'text-[#FF0000]'
+                                    : 'text-[#F59E0B]'
                                 }`}
                               >
                                 {metricCount.toLocaleString('en-US')}
                               </div>
-                              <div className="text-[10px] text-[#64748B] dark:text-[#A1A1AA]">
+                              <div className="text-[10px] text-[#64748B] dark:text-[#A3A6B0]">
                                 {metricPct}% من {item.totalRows}
                               </div>
                             </div>
@@ -2161,7 +2192,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                                     ? `إدارة وتحديث لوج ${item.projectName} في مركز الرفع`
                                     : `فتح شيت اللوج لمشروع ${item.projectName}`
                                 }
-                                className="w-7 h-7 rounded-lg border border-[#E2E8F0] dark:border-[#262626] flex items-center justify-center text-[#64748B] dark:text-[#A1A1AA] hover:text-[#1D4ED8] dark:hover:text-[#F59E0B] hover:border-[#BFDBFE] dark:hover:border-[#F59E0B]/40 hover:bg-[#EFF6FF] dark:hover:bg-[#F59E0B]/10 transition-colors cursor-pointer"
+                                className="w-7 h-7 rounded-lg border border-[#E2E8F0] dark:border-[#2A2B30] flex items-center justify-center text-[#64748B] dark:text-[#A3A6B0] hover:text-[#1D4ED8] dark:hover:text-[#F8F9FA] hover:border-[#BFDBFE] dark:hover:border-[#555A69] hover:bg-[#EFF6FF] dark:hover:bg-[#2C2F38] transition-colors cursor-pointer"
                               >
                                 <ArrowUpLeft className="w-3.5 h-3.5" />
                               </button>
@@ -2175,51 +2206,51 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
               </section>
 
               {/* Freshness & Coverage Alerts */}
-              <section className="bg-white dark:bg-[#121212] border border-[#E2E8F0] dark:border-[#262626] shadow-sm dark:shadow-none rounded-2xl overflow-hidden">
-                <div className="p-4 border-b border-[#E2E8F0] dark:border-[#262626] flex items-center justify-between gap-2">
+              <section className="bg-white dark:bg-[#131417] border border-[#E2E8F0] dark:border-[#2A2B30] shadow-sm dark:shadow-none rounded-2xl overflow-hidden">
+                <div className="p-4 border-b border-[#E2E8F0] dark:border-[#2A2B30] flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <Clock className="w-4 h-4 text-[#F59E0B] shrink-0" />
-                    <h2 className="text-sm font-extrabold text-[#0F172A] dark:text-[#F4F4F5]">
+                    <Clock className="w-4 h-4 text-[#8B5CF6] dark:text-[#D6D8DE] shrink-0" />
+                    <h2 className="text-sm font-extrabold text-[#0F172A] dark:text-[#F4F4F6]">
                       حداثة اللوجات والتنبيهات
                     </h2>
                   </div>
-                  <span className="text-[11px] font-mono tabular-nums text-[#64748B] dark:text-[#A1A1AA]">
+                  <span className="text-[11px] font-mono tabular-nums text-[#64748B] dark:text-[#A3A6B0]">
                     {staleOrMissingProjects.length} تنبيه
                   </span>
                 </div>
 
                 {staleOrMissingProjects.length === 0 ? (
                   <div className="p-6 text-center space-y-1.5">
-                    <CheckCircle2 className="w-7 h-7 text-[#10B981] dark:text-[#34D399] mx-auto" />
-                    <div className="text-xs font-bold text-[#0F172A] dark:text-[#F4F4F5]">
+                    <CheckCircle2 className="w-7 h-7 text-[#10B981] dark:text-[#E8E9ED] mx-auto" />
+                    <div className="text-xs font-bold text-[#0F172A] dark:text-[#F4F4F6]">
                       جميع المشاريع محدّثة ومحلّلة بالكامل
                     </div>
-                    <p className="text-[11px] text-[#64748B] dark:text-[#A1A1AA]">
+                    <p className="text-[11px] text-[#64748B] dark:text-[#A3A6B0]">
                       كل مشروع لديه شيت لوج محدّث خلال آخر <span className="font-mono tabular-nums">{staleDaysThreshold}</span> أيام.
                     </p>
                   </div>
                 ) : (
-                  <div className="divide-y divide-[#F1F5F9] dark:divide-[#262626] max-h-80 overflow-y-auto">
+                  <div className="divide-y divide-[#F1F5F9] dark:divide-[#2A2B30] max-h-80 overflow-y-auto">
                     {staleOrMissingProjects.map((row) => (
                       <div
                         key={row.project.id}
                         className="px-4 py-3 flex items-center justify-between gap-3"
                       >
                         <div className="min-w-0">
-                          <div className="text-xs font-bold text-[#0F172A] dark:text-[#F4F4F5] truncate">
+                          <div className="text-xs font-bold text-[#0F172A] dark:text-[#F4F4F6] truncate">
                             {row.project.name}
                           </div>
                           <div className="text-[11px] mt-0.5">
                             {!row.hasLog ? (
-                              <span className="text-[#DC2626] dark:text-[#F87171] font-semibold">
+                              <span className="text-[#DC2626] dark:text-[#A3A6B0] font-semibold">
                                 لا يوجد شيت لوج مرفوع حتى الآن
                               </span>
                             ) : !row.hasSummary ? (
-                              <span className="text-[#D97706] dark:text-[#FBBF24] font-semibold">
+                              <span className="text-[#7C3AED] dark:text-[#E8E9ED] font-semibold">
                                 يحتاج فتح شيت اللوج مرة واحدة لتحديث الملخص التحليلي
                               </span>
                             ) : (
-                              <span className="text-[#D97706] dark:text-[#FBBF24] font-semibold">
+                              <span className="text-[#7C3AED] dark:text-[#E8E9ED] font-semibold">
                                 آخر تحديث {formatRelativeDaysAr(row.daysSinceUpdate)} (
                                 <span className="font-mono tabular-nums">
                                   {formatShortArabicDate(row.updatedAtIso)}
@@ -2237,7 +2268,7 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                           <button
                             type="button"
                             onClick={() => handleOpenRowAction(row.project.id)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#BFDBFE] dark:border-[#F59E0B]/30 bg-[#EFF6FF] dark:bg-[#F59E0B]/10 hover:bg-[#DBEAFE] dark:hover:bg-[#F59E0B] text-[11px] font-bold text-[#1D4ED8] dark:text-[#F59E0B] dark:hover:text-[#0A0A0A] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#BFDBFE] dark:border-[#3F434F] bg-[#EFF6FF] dark:bg-[#1E2027] hover:bg-[#DBEAFE] dark:hover:bg-[#2C2F38] text-[11px] font-bold text-[#1D4ED8] dark:text-[#D6D8DE] dark:hover:text-[#F8F9FA] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
                           >
                             <span>
                               {row.isStandalone
@@ -2254,7 +2285,6 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                   </div>
                 )}
               </section>
-            </div>
           </div>
         </>
       )}
@@ -2281,26 +2311,26 @@ const ProjectComparisonRow: React.FC<ProjectComparisonRowProps> = ({
 }) => {
   const rateColor =
     !row.hasSummary
-      ? 'text-[#94A3B8] dark:text-[#71717A]'
+      ? 'text-[#94A3B8] dark:text-[#7A7D87]'
       : row.approvalRate >= 75
-        ? 'text-[#059669] dark:text-[#34D399]'
+        ? 'text-[#10B981]'
         : row.approvalRate >= 45
-          ? 'text-[#D97706] dark:text-[#FBBF24]'
-          : 'text-[#DC2626] dark:text-[#F87171]';
+          ? 'text-[#F59E0B]'
+          : 'text-[#FF0000]';
 
   const barColor =
     row.approvalRate >= 75
-      ? 'bg-[#10B981] dark:bg-[#34D399]'
+      ? 'bg-[#10B981]'
       : row.approvalRate >= 45
         ? 'bg-[#F59E0B]'
-        : 'bg-[#EF4444] dark:bg-[#F87171]';
+        : 'bg-[#FF0000]';
 
   return (
     <tr
       className={`transition-colors ${
         isCompared
-          ? 'bg-blue-50/50 dark:bg-[#F59E0B]/8'
-          : 'hover:bg-[#EFF6FF]/40 dark:hover:bg-[#1A1A1A]'
+          ? 'bg-blue-50/50 dark:bg-[#1E2027]'
+          : 'hover:bg-[#EFF6FF]/40 dark:hover:bg-[#1A1B1F]'
       }`}
     >
       <td className="py-3 px-3 text-center">
@@ -2312,29 +2342,29 @@ const ProjectComparisonRow: React.FC<ProjectComparisonRowProps> = ({
             title={isCompared ? 'إزالة من المقارنة' : 'إضافة للمقارنة جنباً إلى جنب'}
             className={`w-6 h-6 rounded-md border inline-flex items-center justify-center transition-colors cursor-pointer ${
               isCompared
-                ? 'bg-blue-600 border-blue-600 text-white dark:bg-[#F59E0B] dark:border-[#F59E0B] dark:text-[#0A0A0A]'
-                : 'bg-white dark:bg-[#1A1A1A] border-[#CBD5E1] dark:border-[#333333] text-transparent hover:border-blue-400 dark:hover:border-[#F59E0B]'
+                ? 'bg-[#F5B301] border-[#F5B301] text-[#0B0D11] dark:bg-[#F5B301] dark:border-[#FFD04D]/60 dark:text-[#0B0D11]'
+                : 'bg-white dark:bg-[#1A1B1F] border-[#CBD5E1] dark:border-[#34353D] text-transparent hover:border-blue-400 dark:hover:border-[#555A69]'
             }`}
           >
             <Check className="w-3.5 h-3.5" />
           </button>
         ) : (
-          <span className="text-[#CBD5E1] dark:text-[#3F3F46]">—</span>
+          <span className="text-[#CBD5E1] dark:text-[#3E4049]">—</span>
         )}
       </td>
       <td className="py-3 px-4">
         <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="font-bold text-[#0F172A] dark:text-[#F4F4F5] leading-snug">
+          <span className="font-bold text-[#0F172A] dark:text-[#F4F4F6] leading-snug">
             {row.project.name}
           </span>
           {row.isStandalone && (
-            <span className="px-1.5 py-0.2 rounded bg-[#EFF6FF] dark:bg-[#F59E0B]/15 border border-[#BFDBFE] dark:border-[#F59E0B]/30 text-[#1D4ED8] dark:text-[#F59E0B] text-[9.5px] font-bold shrink-0">
+            <span className="px-1.5 py-0.2 rounded bg-[#EFF6FF] dark:bg-[#1E2027] border border-[#BFDBFE] dark:border-[#3F434F] text-[#1D4ED8] dark:text-[#D6D8DE] text-[9.5px] font-bold shrink-0">
               لوج مستقل
             </span>
           )}
         </div>
         {row.project.code && (
-          <div dir="ltr" className="text-[10.5px] font-mono text-[#64748B] dark:text-[#A1A1AA] mt-0.5 text-right">
+          <div dir="ltr" className="text-[10.5px] font-mono text-[#64748B] dark:text-[#A3A6B0] mt-0.5 text-right">
             {row.project.code}
           </div>
         )}
@@ -2344,49 +2374,49 @@ const ProjectComparisonRow: React.FC<ProjectComparisonRowProps> = ({
         {row.latestLog ? (
           <div className="min-w-0">
             <div
-              className="font-semibold text-[#0F172A] dark:text-[#F4F4F5] truncate"
+              className="font-semibold text-[#0F172A] dark:text-[#F4F4F6] truncate"
               title={row.latestLog.fileName}
             >
               {row.latestLog.fileName}
             </div>
-            <div className="text-[11px] text-[#64748B] dark:text-[#A1A1AA] mt-0.5 flex flex-wrap items-center gap-x-1.5">
+            <div className="text-[11px] text-[#64748B] dark:text-[#A3A6B0] mt-0.5 flex flex-wrap items-center gap-x-1.5">
               <span className="font-mono tabular-nums">{formatShortArabicDate(row.updatedAtIso)}</span>
               {row.isStale && (
-                <span className="text-[#D97706] dark:text-[#FBBF24] font-bold">
+                <span className="text-[#7C3AED] dark:text-[#E8E9ED] font-bold">
                   ({formatRelativeDaysAr(row.daysSinceUpdate)})
                 </span>
               )}
               {!row.hasSummary && (
-                <span className="text-[#D97706] dark:text-[#FBBF24] font-bold">
+                <span className="text-[#7C3AED] dark:text-[#E8E9ED] font-bold">
                   · بانتظار تحديث الملخص
                 </span>
               )}
             </div>
           </div>
         ) : (
-          <span className="text-[#DC2626] dark:text-[#F87171] font-semibold">
+          <span className="text-[#DC2626] dark:text-[#A3A6B0] font-semibold">
             لا يوجد شيت لوج مرفوع
           </span>
         )}
       </td>
 
-      <td className="py-3 px-2.5 text-center font-mono tabular-nums text-[#64748B] dark:text-[#A1A1AA]">
+      <td className="py-3 px-2.5 text-center font-mono tabular-nums text-[#64748B] dark:text-[#A3A6B0]">
         {row.hasSummary ? row.sheetsCount : '—'}
       </td>
 
-      <td className="py-3 px-2.5 text-center font-mono font-extrabold tabular-nums text-[#0F172A] dark:text-[#F4F4F5]">
+      <td className="py-3 px-2.5 text-center font-mono font-extrabold tabular-nums text-[#0F172A] dark:text-[#F4F4F6]">
         {row.hasSummary ? row.totalRows.toLocaleString('en-US') : '—'}
       </td>
 
-      <td className="py-3 px-2.5 text-center font-mono font-bold tabular-nums text-[#059669] dark:text-[#34D399]">
+      <td className="py-3 px-2.5 text-center font-mono font-bold tabular-nums text-[#10B981]">
         {row.hasSummary ? row.approvedCount.toLocaleString('en-US') : '—'}
       </td>
 
-      <td className="py-3 px-2.5 text-center font-mono font-bold tabular-nums text-[#D97706] dark:text-[#FBBF24]">
+      <td className="py-3 px-2.5 text-center font-mono font-bold tabular-nums text-[#F59E0B]">
         {row.hasSummary ? row.pendingCount.toLocaleString('en-US') : '—'}
       </td>
 
-      <td className="py-3 px-2.5 text-center font-mono font-bold tabular-nums text-[#DC2626] dark:text-[#F87171]">
+      <td className="py-3 px-2.5 text-center font-mono font-bold tabular-nums text-[#FF0000]">
         {row.hasSummary ? row.rejectedCount.toLocaleString('en-US') : '—'}
       </td>
 
@@ -2396,7 +2426,7 @@ const ProjectComparisonRow: React.FC<ProjectComparisonRowProps> = ({
             <span className={`font-mono font-extrabold tabular-nums ${rateColor}`}>
               {row.approvalRate}%
             </span>
-            <div className="w-14 h-1.5 rounded-xs bg-[#F1F5F9] dark:bg-[#262626] overflow-hidden">
+            <div className="w-14 h-1.5 rounded-xs bg-[#F1F5F9] dark:bg-[#2A2B30] overflow-hidden">
               <div
                 style={{ width: `${Math.min(100, Math.max(0, row.approvalRate))}%` }}
                 className={`h-full ${barColor}`}
@@ -2404,7 +2434,7 @@ const ProjectComparisonRow: React.FC<ProjectComparisonRowProps> = ({
             </div>
           </div>
         ) : (
-          <span className="text-[#94A3B8] dark:text-[#71717A]">—</span>
+          <span className="text-[#94A3B8] dark:text-[#7A7D87]">—</span>
         )}
       </td>
 
@@ -2414,7 +2444,7 @@ const ProjectComparisonRow: React.FC<ProjectComparisonRowProps> = ({
             <button
               type="button"
               onClick={onOpen}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#BFDBFE] dark:border-[#F59E0B]/30 bg-[#EFF6FF] dark:bg-[#F59E0B]/10 hover:bg-[#2563EB] dark:hover:bg-[#F59E0B] hover:border-[#2563EB] dark:hover:border-[#F59E0B] text-[#1D4ED8] dark:text-[#F59E0B] hover:text-white dark:hover:text-[#0A0A0A] text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#BFDBFE] dark:border-[#3F434F] bg-[#EFF6FF] dark:bg-[#1E2027] hover:bg-[#2563EB] dark:hover:bg-[#2C2F38] hover:border-[#2563EB] dark:hover:border-[#555A69] text-[#1D4ED8] dark:text-[#D6D8DE] hover:text-white dark:hover:text-[#F8F9FA] text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap"
             >
               <span>
                 {row.isStandalone ? 'إدارة / تحديث' : row.hasLog ? 'فتح اللوج' : 'رفع'}
@@ -2422,7 +2452,7 @@ const ProjectComparisonRow: React.FC<ProjectComparisonRowProps> = ({
               <ArrowUpLeft className="w-3 h-3" />
             </button>
           ) : (
-            <span className="text-[#94A3B8] dark:text-[#71717A]">—</span>
+            <span className="text-[#94A3B8] dark:text-[#7A7D87]">—</span>
           )}
         </td>
       )}

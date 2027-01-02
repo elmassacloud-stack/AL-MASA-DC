@@ -418,7 +418,7 @@ export const UserProfileView: React.FC<Props> = ({ currentUser, projects }) => {
       return { label: 'ضعيفة', width: 'w-1/3', barClass: 'bg-rose-500', textClass: 'text-rose-600 dark:text-rose-400' };
     }
     if (score <= 3) {
-      return { label: 'متوسطة', width: 'w-2/3', barClass: 'bg-amber-500', textClass: 'text-amber-600 dark:text-amber-400' };
+      return { label: 'متوسطة', width: 'w-2/3', barClass: 'bg-violet-500', textClass: 'text-violet-600 dark:text-violet-400' };
     }
     return { label: 'قوية', width: 'w-full', barClass: 'bg-emerald-500', textClass: 'text-emerald-600 dark:text-emerald-400' };
   })();
@@ -723,12 +723,12 @@ export const UserProfileView: React.FC<Props> = ({ currentUser, projects }) => {
             </div>
 
             {isSuper ? (
-              <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 space-y-2">
-                <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300 font-bold text-xs sm:text-sm">
+              <div className="p-4 rounded-xl bg-violet-50 dark:bg-violet-950/40 border border-violet-200 dark:border-violet-800/70 space-y-2">
+                <div className="flex items-center gap-2 text-violet-800 dark:text-violet-300 font-bold text-xs sm:text-sm">
                   <ShieldCheck className="w-4 h-4 shrink-0" />
                   <span>بريد المسؤول الرئيسي محمي</span>
                 </div>
-                <p className="text-xs text-amber-700 dark:text-amber-400 leading-relaxed">
+                <p className="text-xs text-violet-700 dark:text-violet-400 leading-relaxed">
                   البريد الحالي (<span className="font-mono font-bold" dir="ltr">{currentUser.email}</span>) مرتبط بصلاحيات المسؤول الرئيسي للنظام، لذلك تم قفل تعديله لضمان عدم فقدان الوصول الإداري. يمكنك تعديل الاسم والصورة والهاتف وكلمة المرور بحرية.
                 </p>
               </div>
@@ -974,7 +974,7 @@ export const UserProfileView: React.FC<Props> = ({ currentUser, projects }) => {
       {/* Section 4: Session & Device Security */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
         <div className="flex items-center gap-2.5 border-b border-slate-100 dark:border-slate-800 pb-3">
-          <div className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-950/70 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+          <div className="w-9 h-9 rounded-xl bg-violet-50 dark:bg-violet-950/70 text-violet-600 dark:text-violet-400 flex items-center justify-center shrink-0">
             <MonitorSmartphone className="w-5 h-5" />
           </div>
           <div>

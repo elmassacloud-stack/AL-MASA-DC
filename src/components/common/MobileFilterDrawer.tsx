@@ -45,8 +45,8 @@ export const MobileFilterDrawer: React.FC<MobileFilterDrawerProps> = ({
           aria-expanded={isOpen}
           className={`flex-1 min-h-[42px] px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 transition-colors cursor-pointer touch-manipulation ${
             activeCount > 0 || isOpen
-              ? 'bg-blue-50/80 dark:bg-[#F59E0B]/10 border-blue-200 dark:border-[#F59E0B]/35 text-blue-700 dark:text-[#F59E0B]'
-              : 'bg-white dark:bg-[#121212] border-slate-200 dark:border-[#262626] text-slate-700 dark:text-[#E4E4E7]'
+              ? 'bg-blue-50/80 dark:bg-[#24262D] border-blue-200 dark:border-[#3F434F] text-blue-700 dark:text-[#F8F9FA]'
+              : 'bg-white dark:bg-[#131417] border-slate-200 dark:border-[#2A2B30] text-slate-700 dark:text-[#E8E9ED]'
           }`}
         >
           <span className="inline-flex items-center gap-2 min-w-0">
@@ -55,13 +55,13 @@ export const MobileFilterDrawer: React.FC<MobileFilterDrawerProps> = ({
             {activeCount > 0 && (
               <span
                 dir="ltr"
-                className="font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-blue-600 dark:bg-[#F59E0B] text-white dark:text-[#0A0A0A] text-[10px] font-extrabold leading-none shrink-0"
+                className="font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-blue-600 dark:bg-[#323640] text-white dark:text-[#F8F9FA] dark:border dark:border-[#4D5160] text-[10px] font-extrabold leading-none shrink-0"
               >
                 {activeCount}
               </span>
             )}
             {summary && !isOpen && (
-              <span className="text-[10.5px] font-medium text-slate-500 dark:text-[#A1A1AA] truncate">
+              <span className="text-[10.5px] font-medium text-slate-500 dark:text-[#A3A6B0] truncate">
                 · {summary}
               </span>
             )}

@@ -190,7 +190,7 @@ export const ReportAttachmentList: React.FC<Props> = ({
                     {isLegacyLocalBlob && (
                       <>
                         <span>•</span>
-                        <span className="text-amber-600 dark:text-amber-400">محلي قديم</span>
+                        <span className="text-violet-600 dark:text-violet-400">محلي قديم</span>
                       </>
                     )}
                   </div>
@@ -303,7 +303,7 @@ export const ReportAttachmentList: React.FC<Props> = ({
                     return (
                       <div className="space-y-2">
                         {currentSheet.truncated && (
-                          <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-xs font-semibold text-amber-800 dark:text-amber-200">
+                          <div className="p-2.5 rounded-xl bg-violet-50 dark:bg-violet-950/50 border border-violet-200 dark:border-violet-800 text-xs font-semibold text-violet-800 dark:text-violet-200">
                             يتم عرض أول 250 صفاً فقط في المعاينة السريعة من أصل {currentSheet.totalRows} صف. لتحميل الملف كاملاً اضغط «تحميل الملف».
                           </div>
                         )}

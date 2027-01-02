@@ -42,6 +42,7 @@ import {
 import { LoadOlderButton } from '../common/LoadOlderButton';
 import { UploadProgressCard } from '../common/UploadProgressCard';
 import { MobileFilterDrawer } from '../common/MobileFilterDrawer';
+import { SeenStatusBadge } from '../common/SeenStatusBadge';
 import {
   generateTabularSectionPdfBlob,
   triggerPdfDownload
@@ -597,7 +598,7 @@ export const AdminTasksView: React.FC<Props> = ({
             <button
               type="button"
               onClick={openCreateModal}
-              className="flex-1 sm:flex-none min-h-[40px] px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
+              className="flex-1 sm:flex-none min-h-[40px] px-4 py-2 bg-[#F5B301] hover:bg-[#E0A300] dark:hover:bg-[#FFBF1A] text-[#0B0D11] rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
             >
               <Plus className="w-4 h-4" />
               <span>إسناد مهمة لمشروع</span>
@@ -660,7 +661,7 @@ export const AdminTasksView: React.FC<Props> = ({
           <select
             value={filterProject}
             onChange={(e) => setFilterProject(e.target.value)}
-            className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
+            className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#F5B301]/60 focus:outline-none dark:text-white"
           >
             <option value="all">كافة المشاريع</option>
             {projects.map((p) => (
@@ -678,7 +679,7 @@ export const AdminTasksView: React.FC<Props> = ({
           <select
             value={filterAssignee}
             onChange={(e) => setFilterAssignee(e.target.value)}
-            className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
+            className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#F5B301]/60 focus:outline-none dark:text-white"
           >
             <option value="all">كافة المستخدمين</option>
             <option value="__general__">مهام عامة للمشروع (غير مخصصة لشخص)</option>
@@ -697,7 +698,7 @@ export const AdminTasksView: React.FC<Props> = ({
           <select
             value={filterStatus}
             onChange={(e) => setFilterStatus(e.target.value)}
-            className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
+            className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#F5B301]/60 focus:outline-none dark:text-white"
           >
             <option value="all">كافة المهام</option>
             <option value="open">قيد التنفيذ</option>
@@ -892,27 +893,39 @@ export const AdminTasksView: React.FC<Props> = ({
                   )}
                 </div>
 
-                {/* Admin Actions Footer */}
-                {isAdmin && (
-                  <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => openEditModal(task)}
-                      className="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 dark:bg-slate-800 dark:hover:bg-blue-950/60 dark:text-slate-200 dark:hover:text-blue-300 border border-slate-200 dark:border-slate-700 flex items-center gap-1.5 transition-colors cursor-pointer"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                      <span>تعديل</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeletingTask(task)}
-                      className="px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-700 dark:bg-rose-950/50 dark:hover:bg-rose-900/60 dark:text-rose-300 border border-rose-200 dark:border-rose-900 flex items-center gap-1.5 transition-colors cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>حذف</span>
-                    </button>
-                  </div>
-                )}
+                {/* Seen Status & Admin Actions Footer */}
+                <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                  <SeenStatusBadge
+                    seenBy={task.seenBy}
+                    deliveredBy={task.deliveredBy}
+                    filterRole="site"
+                    expectedUserId={task.assignedToUserId}
+                    expectedUserName={task.assignedToUserName}
+                    threeStageDelivery={true}
+                    entityTitle={`${task.title} — ${task.projectName}`}
+                  />
+
+                  {isAdmin && (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(task)}
+                        className="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 dark:bg-slate-800 dark:hover:bg-blue-950/60 dark:text-slate-200 dark:hover:text-blue-300 border border-slate-200 dark:border-slate-700 flex items-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        <span>تعديل</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeletingTask(task)}
+                        className="px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-700 dark:bg-rose-950/50 dark:hover:bg-rose-900/60 dark:text-rose-300 border border-rose-200 dark:border-rose-900 flex items-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>حذف</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
             );
           })}
@@ -956,7 +969,7 @@ export const AdminTasksView: React.FC<Props> = ({
                   value={projectId}
                   onChange={(e) => handleModalProjectChange(e.target.value)}
                   disabled={isSaving}
-                  className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
+                  className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#F5B301]/60 focus:outline-none dark:text-white"
                 >
                   {projects.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -982,7 +995,7 @@ export const AdminTasksView: React.FC<Props> = ({
                   value={assignedToUserId}
                   onChange={(e) => setAssignedToUserId(e.target.value)}
                   disabled={isSaving}
-                  className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
+                  className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#F5B301]/60 focus:outline-none dark:text-white"
                 >
                   <option value="">كافة مهندسي المشروع (عام للجميع)</option>
                   {eligibleUsersForProject.map((u) => (
@@ -1015,7 +1028,7 @@ export const AdminTasksView: React.FC<Props> = ({
                   placeholder="مثال: تسليم سجل التقديمات لشهر فبراير..."
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
+                  className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#F5B301]/60 focus:outline-none dark:text-white"
                 />
               </div>
 
@@ -1031,7 +1044,7 @@ export const AdminTasksView: React.FC<Props> = ({
                   placeholder="حدد بدقة المطلوب من مهندس الموقع ومستند الإثبات..."
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  className="w-full p-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
+                  className="w-full p-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#F5B301]/60 focus:outline-none dark:text-white"
                 />
               </div>
 
@@ -1046,7 +1059,7 @@ export const AdminTasksView: React.FC<Props> = ({
                     disabled={isSaving}
                     value={deadline}
                     onChange={(e) => setDeadline(e.target.value)}
-                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
+                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#F5B301]/60 focus:outline-none dark:text-white"
                   />
                 </div>
 
@@ -1058,7 +1071,7 @@ export const AdminTasksView: React.FC<Props> = ({
                     value={priority}
                     disabled={isSaving}
                     onChange={(e) => setPriority(e.target.value as 'normal' | 'urgent')}
-                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white font-bold"
+                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#F5B301]/60 focus:outline-none dark:text-white font-bold"
                   >
                     <option value="normal">عادي (Normal)</option>
                     <option value="urgent">عاجل (Urgent)</option>
@@ -1074,7 +1087,7 @@ export const AdminTasksView: React.FC<Props> = ({
                       value={status}
                       disabled={isSaving}
                       onChange={(e) => setStatus(e.target.value as TaskStatus)}
-                      className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white font-bold"
+                      className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#F5B301]/60 focus:outline-none dark:text-white font-bold"
                     >
                       <option value="pending">قيد الانتظار</option>
                       <option value="in_progress">قيد التنفيذ</option>
@@ -1240,7 +1253,7 @@ export const AdminTasksView: React.FC<Props> = ({
                 <button
                   type="submit"
                   disabled={isSaving || isPreparingFiles}
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl cursor-pointer shadow-xs flex items-center gap-2 disabled:opacity-60"
+                  className="px-5 py-2 bg-[#F5B301] hover:bg-[#E0A300] dark:hover:bg-[#FFBF1A] text-[#0B0D11] font-bold rounded-xl cursor-pointer shadow-xs flex items-center gap-2 disabled:opacity-60"
                 >
                   {isSaving && <Loader2 className="w-4 h-4 animate-spin" />}
                   <span>
@@ -1330,7 +1343,7 @@ export const AdminTasksView: React.FC<Props> = ({
                 <a
                   href={previewBlobUrl}
                   download={previewTarget.attachment.name}
-                  className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5"
+                  className="px-3 py-1.5 rounded-xl bg-[#F5B301] hover:bg-[#E0A300] dark:hover:bg-[#FFBF1A] text-[#0B0D11] text-xs font-bold flex items-center gap-1.5"
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>تحميل</span>
@@ -1416,7 +1429,7 @@ export const AdminTasksView: React.FC<Props> = ({
                         </tbody>
                       </table>
                       {excelSheets[activeSheetIdx].truncated && (
-                        <p className="text-[11px] text-amber-700 dark:text-amber-300 font-bold mt-2">
+                        <p className="text-[11px] text-violet-700 dark:text-violet-300 font-bold mt-2">
                           يتم عرض أول 250 صفاً فقط في المعاينة؛ قم بتحميل الملف لعرض كامل البيانات ({excelSheets[activeSheetIdx].totalRows} صف).
                         </p>
                       )}

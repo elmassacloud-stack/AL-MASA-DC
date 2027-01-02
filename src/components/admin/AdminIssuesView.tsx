@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   AlertTriangle,
   Building,
@@ -19,6 +19,7 @@ import { ISSUE_TYPES_CONFIG, ISSUE_PRIORITY_CONFIG } from '../../config';
 import { dataService, formatFirestoreError } from '../../services/dataService';
 import { LoadOlderButton } from '../common/LoadOlderButton';
 import { MobileFilterDrawer } from '../common/MobileFilterDrawer';
+import { SeenStatusBadge } from '../common/SeenStatusBadge';
 import {
   generateTabularSectionPdfBlob,
   triggerPdfDownload
@@ -59,6 +60,27 @@ export const AdminIssuesView: React.FC<Props> = ({ issues, projects, users = [],
     if (filterStatus !== 'all' && iss.status !== filterStatus) return false;
     return true;
   });
+
+  const unseenIssueIdsKey = useMemo(() => {
+    if (currentUser?.role !== 'admin') return '';
+    return filteredIssues
+      .filter((iss) => !iss.seenBy?.[currentUser.id])
+      .map((iss) => iss.id)
+      .join(',');
+  }, [filteredIssues, currentUser?.id, currentUser?.role]);
+
+  useEffect(() => {
+    if (currentUser?.role !== 'admin' || !unseenIssueIdsKey) return;
+    const ids = unseenIssueIdsKey.split(',').filter(Boolean);
+    if (ids.length === 0) return;
+    void dataService.markIssuesAsSeen(ids, currentUser);
+  }, [unseenIssueIdsKey, currentUser]);
+
+  const handleMarkIssueSeen = (issue: IssueReport) => {
+    if (currentUser?.role !== 'admin') return;
+    if (issue.seenBy?.[currentUser.id]) return;
+    void dataService.markIssueAsSeen(issue.id, currentUser);
+  };
 
   const handleUpdateStatus = async (issueId: string, status: IssueStatus) => {
     if (!canEdit) return;
@@ -195,7 +217,7 @@ export const AdminIssuesView: React.FC<Props> = ({ issues, projects, users = [],
       <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <AlertTriangle className="w-5 h-5 text-amber-500" />
+            <AlertTriangle className="w-5 h-5 text-violet-500" />
             <span>إدارة ومتابعة عوائق وبلاغات المواقع</span>
           </h2>
           <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 font-medium">
@@ -266,7 +288,7 @@ export const AdminIssuesView: React.FC<Props> = ({ issues, projects, users = [],
           <select
             value={filterProject}
             onChange={(e) => setFilterProject(e.target.value)}
-            className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
+            className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#F5B301]/60 focus:outline-none dark:text-white"
           >
             <option value="all">كافة المشاريع</option>
             {projects.map((p) => (
@@ -282,7 +304,7 @@ export const AdminIssuesView: React.FC<Props> = ({ issues, projects, users = [],
           <select
             value={filterAuthor}
             onChange={(e) => setFilterAuthor(e.target.value)}
-            className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
+            className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#F5B301]/60 focus:outline-none dark:text-white"
           >
             <option value="all">كافة المهندسين</option>
             {engineerOptions.map((eng) => (
@@ -298,7 +320,7 @@ export const AdminIssuesView: React.FC<Props> = ({ issues, projects, users = [],
           <select
             value={filterPriority}
             onChange={(e) => setFilterPriority(e.target.value)}
-            className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
+            className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#F5B301]/60 focus:outline-none dark:text-white"
           >
             <option value="all">الكل</option>
             <option value="urgent">عاجل جداً (Urgent)</option>
@@ -311,7 +333,7 @@ export const AdminIssuesView: React.FC<Props> = ({ issues, projects, users = [],
           <select
             value={filterStatus}
             onChange={(e) => setFilterStatus(e.target.value)}
-            className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
+            className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#F5B301]/60 focus:outline-none dark:text-white"
           >
             <option value="all">كافة الحالات</option>
             <option value="new">جديد</option>
@@ -366,8 +388,9 @@ export const AdminIssuesView: React.FC<Props> = ({ issues, projects, users = [],
                   {canEdit ? (
                     <select
                       value={issue.status}
+                      onClick={(e) => e.stopPropagation()}
                       onChange={(e) => handleUpdateStatus(issue.id, e.target.value as IssueStatus)}
-                      className="text-xs font-bold px-2.5 py-1 rounded-lg border bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      className="text-xs font-bold px-2.5 py-1 rounded-lg border bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-[#F5B301]/60"
                     >
                       <option value="new">جديد</option>
                       <option value="in_progress">جاري المعالجة</option>
@@ -379,7 +402,7 @@ export const AdminIssuesView: React.FC<Props> = ({ issues, projects, users = [],
                         issue.status === 'resolved'
                           ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
                           : issue.status === 'in_progress'
-                            ? 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800'
+                            ? 'bg-violet-50 text-violet-800 border-violet-200 dark:bg-violet-950/60 dark:text-violet-300 dark:border-violet-800'
                             : 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800'
                       }`}
                     >
@@ -399,7 +422,11 @@ export const AdminIssuesView: React.FC<Props> = ({ issues, projects, users = [],
                 {/* Photo attachment if present */}
                 {issue.photoUrl && (
                   <button
-                    onClick={() => setPreviewPhoto(issue.photoUrl!)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleMarkIssueSeen(issue);
+                      setPreviewPhoto(issue.photoUrl!);
+                    }}
                     className="inline-flex items-center gap-1.5 text-xs text-blue-600 dark:text-blue-400 font-bold hover:underline cursor-pointer"
                   >
                     <ImageIcon className="w-4 h-4" />
@@ -416,11 +443,19 @@ export const AdminIssuesView: React.FC<Props> = ({ issues, projects, users = [],
                 )}
               </div>
 
-              {/* Action buttons */}
-              {canEdit && (
-                <div className="flex items-center justify-end gap-2 pt-3 mt-3 border-t border-slate-100 dark:border-slate-800">
+              {/* Seen Status & Action Footer */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 mt-3 border-t border-slate-100 dark:border-slate-800">
+                <SeenStatusBadge
+                  seenBy={issue.seenBy}
+                  filterRole="admin"
+                  entityTitle={`${issue.issueNumber} — ${issue.projectName}`}
+                />
+
+                {canEdit && (
                   <button
-                    onClick={() => {
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleMarkIssueSeen(issue);
                       setSelectedIssue(issue);
                       setCommentInput(issue.adminComment || '');
                     }}
@@ -429,8 +464,8 @@ export const AdminIssuesView: React.FC<Props> = ({ issues, projects, users = [],
                     <MessageSquare className="w-3.5 h-3.5" />
                     <span>{issue.adminComment ? 'تعديل التوجيه' : 'إضافة توجيه إداري'}</span>
                   </button>
-                </div>
-              )}
+                )}
+              </div>
             </div>
           ))
         )}
@@ -470,7 +505,7 @@ export const AdminIssuesView: React.FC<Props> = ({ issues, projects, users = [],
                   value={commentInput}
                   onChange={(e) => setCommentInput(e.target.value)}
                   placeholder="مثال: تم إرسال خطاب رسمي للاستشاري بالاعتماد، وسيتم متابعة التوريد غداً..."
-                  className="w-full p-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
+                  className="w-full p-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#F5B301]/60 focus:outline-none dark:text-white"
                 />
               </div>
 
@@ -484,7 +519,7 @@ export const AdminIssuesView: React.FC<Props> = ({ issues, projects, users = [],
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl flex items-center gap-2 cursor-pointer shadow-xs"
+                  className="px-5 py-2 bg-[#F5B301] hover:bg-[#E0A300] dark:hover:bg-[#FFBF1A] text-[#0B0D11] font-bold rounded-xl flex items-center gap-2 cursor-pointer shadow-xs"
                 >
                   <Send className="w-4 h-4" />
                   <span>حفظ وإشعار الموقع</span>

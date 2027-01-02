@@ -233,7 +233,7 @@ function getStatusBadgeMeta(status?: SubmittalStatusCode | 'OTHER' | string): {
       return {
         label: 'W',
         className:
-          'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30'
+          'bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-500/15 dark:text-violet-300 dark:border-violet-500/30'
       };
     case 'C':
       return {
@@ -302,7 +302,7 @@ function saveRecentSearches(items: string[]): void {
 function getCategoryIcon(category: GlobalSearchCategoryId) {
   switch (category) {
     case 'excel-log-rows':
-      return <FileSpreadsheet className="w-4 h-4 text-amber-600 dark:text-[#F5B301] shrink-0" />;
+      return <FileSpreadsheet className="w-4 h-4 text-violet-600 dark:text-[#D6D8DE] shrink-0" />;
     case 'excel-log-sheets':
       return <Layers className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />;
     case 'report-submittals':
@@ -1259,16 +1259,16 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
   };
 
   const renderScopeBar = () => (
-    <div className="px-3 py-2 border-b border-slate-100 dark:border-[#262626] bg-slate-50/70 dark:bg-[#121215] flex flex-wrap items-center justify-between gap-2 shrink-0 relative z-20">
+    <div className="px-3 py-2 border-b border-slate-100 dark:border-[#2A2B30] bg-slate-50/70 dark:bg-[#131417] flex flex-wrap items-center justify-between gap-2 shrink-0 relative z-20">
       <div className="flex flex-wrap items-center gap-1.5">
-        <div className="inline-flex items-center gap-1 bg-slate-200/70 dark:bg-[#1A1A1F] p-0.5 rounded-lg">
+        <div className="inline-flex items-center gap-1 bg-slate-200/70 dark:bg-[#1A1B1F] p-0.5 rounded-lg">
           <button
             type="button"
             onClick={() => setScope('all')}
             className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
               scope === 'all'
-                ? 'bg-white dark:bg-[#F5B301] text-slate-900 dark:text-[#0A0A0A] shadow-xs'
-                : 'text-slate-600 dark:text-[#A1A1AA] hover:text-slate-900 dark:hover:text-white'
+                ? 'bg-white dark:bg-[#24262D] dark:border dark:border-[#3F434F] text-slate-900 dark:text-[#F8F9FA] shadow-xs'
+                : 'text-slate-600 dark:text-[#A3A6B0] hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             الكل
@@ -1284,8 +1284,8 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
               onClick={() => setScope('excel-logs')}
               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
                 scope === 'excel-logs'
-                  ? 'bg-white dark:bg-[#F5B301] text-slate-900 dark:text-[#0A0A0A] shadow-xs'
-                  : 'text-slate-600 dark:text-[#A1A1AA] hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-white dark:bg-[#24262D] dark:border dark:border-[#3F434F] text-slate-900 dark:text-[#F8F9FA] shadow-xs'
+                  : 'text-slate-600 dark:text-[#A3A6B0] hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               <FileSpreadsheet className="w-3 h-3" />
@@ -1303,8 +1303,8 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
               onClick={() => setScope('daily-reports')}
               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
                 scope === 'daily-reports'
-                  ? 'bg-white dark:bg-[#F5B301] text-slate-900 dark:text-[#0A0A0A] shadow-xs'
-                  : 'text-slate-600 dark:text-[#A1A1AA] hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-white dark:bg-[#24262D] dark:border dark:border-[#3F434F] text-slate-900 dark:text-[#F8F9FA] shadow-xs'
+                  : 'text-slate-600 dark:text-[#A3A6B0] hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               <FileText className="w-3 h-3" />
@@ -1323,8 +1323,8 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
           <div
             className={`inline-flex items-center rounded-lg border transition-colors ${
               selectedProjectId !== 'all'
-                ? 'bg-amber-50 dark:bg-[#F5B301]/15 border-amber-300 dark:border-[#F5B301]/50 text-amber-800 dark:text-[#F5B301]'
-                : 'bg-slate-200/70 dark:bg-[#1A1A1F] border-slate-200/80 dark:border-[#2C2C34] text-slate-700 dark:text-[#D4D4D8] hover:text-slate-900 dark:hover:text-white'
+                ? 'bg-violet-50 dark:bg-[#1E2027] border-violet-300 dark:border-[#3F434F] text-violet-800 dark:text-[#D6D8DE]'
+                : 'bg-slate-200/70 dark:bg-[#1A1B1F] border-slate-200/80 dark:border-[#2A2B30] text-slate-700 dark:text-[#D6D8DE] hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             <button
@@ -1338,7 +1338,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
                 {selectedProjectLabel || 'المشروع'}
               </span>
               {selectedProjectId === 'all' && normQuery && projectFilterOptions.length > 0 && (
-                <span className="px-1 py-0.2 rounded bg-amber-100 dark:bg-[#F5B301]/20 text-amber-800 dark:text-[#F5B301] text-[10px] font-extrabold tabular-nums">
+                <span className="px-1 py-0.2 rounded bg-violet-100 dark:bg-[#1E2027] text-violet-800 dark:text-[#D6D8DE] text-[10px] font-extrabold tabular-nums">
                   {projectFilterOptions.length}
                 </span>
               )}
@@ -1366,8 +1366,8 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
           </div>
 
           {isProjectMenuOpen && (
-            <div className="absolute top-full mt-1.5 right-0 w-64 max-h-64 overflow-y-auto rounded-xl bg-white dark:bg-[#141419] border border-slate-200 dark:border-[#2C2C35] shadow-2xl z-50 py-1 text-right">
-              <div className="px-3 py-1.5 border-b border-slate-100 dark:border-[#24242C] flex items-center justify-between text-[10px] font-bold text-slate-500 dark:text-[#A1A1AA]">
+            <div className="absolute top-full mt-1.5 right-0 w-64 max-h-64 overflow-y-auto rounded-xl bg-white dark:bg-[#131417] border border-slate-200 dark:border-[#2A2B30] shadow-2xl z-50 py-1 text-right">
+              <div className="px-3 py-1.5 border-b border-slate-100 dark:border-[#2A2B30] flex items-center justify-between text-[10px] font-bold text-slate-500 dark:text-[#A3A6B0]">
                 <span>
                   {normQuery ? 'المشاريع المرتبطة بكلمة البحث' : 'المشاريع المرفوعة'}
                 </span>
@@ -1382,8 +1382,8 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
                 }}
                 className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-[11px] font-bold transition-colors cursor-pointer ${
                   selectedProjectId === 'all'
-                    ? 'bg-blue-50 dark:bg-[#F5B301]/15 text-blue-700 dark:text-[#F5B301]'
-                    : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1D1D24]'
+                    ? 'bg-blue-50 dark:bg-[#1E2027] text-blue-700 dark:text-[#D6D8DE]'
+                    : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1E1F24]'
                 }`}
               >
                 <span className="inline-flex items-center gap-1.5">
@@ -1395,7 +1395,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
                   <span>كل المشاريع</span>
                 </span>
                 {normQuery && (
-                  <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#23232B] text-[10px] text-slate-600 dark:text-slate-300 tabular-nums">
+                  <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#222329] text-[10px] text-slate-600 dark:text-slate-300 tabular-nums">
                     {totalProjectsFacetMatches}
                   </span>
                 )}
@@ -1408,7 +1408,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
                     : 'لا توجد مشاريع مرفوعة حالياً'}
                 </div>
               ) : (
-                <div className="divide-y divide-slate-100/70 dark:divide-[#202028]">
+                <div className="divide-y divide-slate-100/70 dark:divide-[#202127]">
                   {projectFilterOptions.map((proj) => {
                     const isSelected = selectedProjectId === proj.projectId;
                     return (
@@ -1421,8 +1421,8 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
                         }}
                         className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-[11px] font-semibold transition-colors cursor-pointer ${
                           isSelected
-                            ? 'bg-amber-50 dark:bg-[#F5B301]/15 text-amber-800 dark:text-[#F5B301] font-bold'
-                            : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1D1D24]'
+                            ? 'bg-violet-50 dark:bg-[#1E2027] text-violet-800 dark:text-[#D6D8DE] font-bold'
+                            : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1E1F24]'
                         }`}
                       >
                         <span className="inline-flex items-center gap-1.5 min-w-0">
@@ -1433,12 +1433,12 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
                           )}
                           <span className="truncate">{proj.projectName}</span>
                           {proj.isStandalone && (
-                            <span className="px-1 py-0.2 rounded bg-amber-50 dark:bg-amber-500/10 border border-amber-200/70 dark:border-amber-500/25 text-[9px] font-bold text-amber-700 dark:text-amber-300 shrink-0">
+                            <span className="px-1 py-0.2 rounded bg-violet-50 dark:bg-violet-500/10 border border-violet-200/70 dark:border-violet-500/25 text-[9px] font-bold text-violet-700 dark:text-violet-300 shrink-0">
                               مركز الرفع
                             </span>
                           )}
                         </span>
-                        <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#23232B] text-[10px] font-bold text-slate-600 dark:text-slate-300 tabular-nums shrink-0">
+                        <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#222329] text-[10px] font-bold text-slate-600 dark:text-slate-300 tabular-nums shrink-0">
                           {proj.count}
                         </span>
                       </button>
@@ -1452,9 +1452,9 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
       </div>
 
       {canSearchExcelLogs && indexStats.totalLogs > 0 && (
-        <div className="flex items-center gap-1.5 text-[10px] font-semibold text-slate-500 dark:text-[#A1A1AA]">
+        <div className="flex items-center gap-1.5 text-[10px] font-semibold text-slate-500 dark:text-[#A3A6B0]">
           {syncProgress?.isSyncing ? (
-            <span className="inline-flex items-center gap-1 text-amber-700 dark:text-[#F5B301]">
+            <span className="inline-flex items-center gap-1 text-violet-700 dark:text-[#D6D8DE]">
               <Loader2 className="w-3 h-3 animate-spin" />
               <span>
                 فهرسة اللوجات ({syncProgress.completed}/{syncProgress.total})
@@ -1472,7 +1472,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
                 type="button"
                 onClick={() => triggerIndexSync(true)}
                 title="إعادة فهرسة شيتات اللوج المرفوعة"
-                className="p-1 rounded-md hover:bg-slate-200/80 dark:hover:bg-[#26262C] text-slate-500 hover:text-slate-800 dark:text-[#A1A1AA] dark:hover:text-[#F5B301] transition-colors cursor-pointer"
+                className="p-1 rounded-md hover:bg-slate-200/80 dark:hover:bg-[#2A2B30] text-slate-500 hover:text-slate-800 dark:text-[#A3A6B0] dark:hover:text-[#F8F9FA] transition-colors cursor-pointer"
               >
                 <RefreshCw className="w-3 h-3" />
               </button>
@@ -1508,7 +1508,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
                   {recentSearches.map((term) => (
                     <div
                       key={term}
-                      className="inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-[#1A1A1F] border border-slate-200/80 dark:border-[#2C2C34] text-xs text-slate-700 dark:text-slate-200 overflow-hidden"
+                      className="inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-[#1A1B1F] border border-slate-200/80 dark:border-[#2A2B30] text-xs text-slate-700 dark:text-slate-200 overflow-hidden"
                     >
                       <button
                         type="button"
@@ -1516,7 +1516,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
                           setQuery(term);
                           setIsDesktopOpen(true);
                         }}
-                        className="px-2.5 py-1 hover:bg-blue-50 dark:hover:bg-[#F5B301]/15 hover:text-blue-700 dark:hover:text-[#F5B301] font-semibold cursor-pointer transition-colors"
+                        className="px-2.5 py-1 hover:bg-blue-50 dark:hover:bg-[#2C2F38] hover:text-blue-700 dark:hover:text-[#F8F9FA] font-semibold cursor-pointer transition-colors"
                       >
                         {term}
                       </button>
@@ -1537,7 +1537,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
               </div>
             )}
             <div className="px-2 py-2.5 text-center text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-              ابحث داخل <span className="font-bold text-slate-700 dark:text-[#F5B301]">شيتات اللوج المرفوعة</span> و<span className="font-bold text-slate-700 dark:text-slate-200">التقارير اليومية</span> برقم الكود (<span dir="ltr" className="font-mono font-bold">IR / SD / MS / RFI</span>)، الوصف، اسم الورقة، الحالة (<span className="font-bold">معتمد / معلق / مرفوض</span>)، أو التاريخ (<span className="font-bold">اليوم / أمس</span>).
+              ابحث داخل <span className="font-bold text-slate-700 dark:text-[#D6D8DE]">شيتات اللوج المرفوعة</span> و<span className="font-bold text-slate-700 dark:text-slate-200">التقارير اليومية</span> برقم الكود (<span dir="ltr" className="font-mono font-bold">IR / SD / MS / RFI</span>)، الوصف، اسم الورقة، الحالة (<span className="font-bold">معتمد / معلق / مرفوض</span>)، أو التاريخ (<span className="font-bold">اليوم / أمس</span>).
             </div>
           </div>
         </div>
@@ -1563,7 +1563,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedProjectId('all')}
-                className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 dark:bg-[#F5B301]/15 border border-amber-300 dark:border-[#F5B301]/40 text-amber-800 dark:text-[#F5B301] text-xs font-bold hover:bg-amber-100 dark:hover:bg-[#F5B301]/25 transition-colors cursor-pointer"
+                className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-50 dark:bg-[#1E2027] border border-violet-300 dark:border-[#3F434F] text-violet-800 dark:text-[#D6D8DE] text-xs font-bold hover:bg-violet-100 dark:hover:bg-[#2C2F38] transition-colors cursor-pointer"
               >
                 <Building2 className="w-3.5 h-3.5" />
                 <span>البحث في كل المشاريع ({totalProjectsFacetMatches})</span>
@@ -1577,12 +1577,12 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
     return (
       <div className="flex flex-col min-h-0 flex-1">
         {renderScopeBar()}
-        <div className="divide-y divide-slate-100 dark:divide-[#242429] overflow-y-auto flex-1">
+        <div className="divide-y divide-slate-100 dark:divide-[#2A2B30] overflow-y-auto flex-1">
           {groups.map((group) => (
             <div key={group.id} className="py-1.5">
-              <div className="px-3.5 py-1 flex items-center justify-between gap-2 text-[11px] font-bold text-slate-500 dark:text-[#A1A1AA]">
+              <div className="px-3.5 py-1 flex items-center justify-between gap-2 text-[11px] font-bold text-slate-500 dark:text-[#A3A6B0]">
                 <span>{group.label}</span>
-                <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#1E1E24] text-slate-600 dark:text-slate-300 tabular-nums">
+                <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#1E1F24] text-slate-600 dark:text-slate-300 tabular-nums">
                   {group.totalCount}
                 </span>
               </div>
@@ -1606,11 +1606,11 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
                       }}
                       className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-right transition-colors cursor-pointer ${
                         isActive
-                          ? 'bg-blue-50 dark:bg-[#F5B301]/12 text-blue-950 dark:text-[#F4F4F5]'
-                          : 'text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#18181D]'
+                          ? 'bg-blue-50 dark:bg-[#1E2027] text-blue-950 dark:text-[#F4F4F6]'
+                          : 'text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1A1B1F]'
                       }`}
                     >
-                      <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-[#1E1E24] flex items-center justify-center shrink-0">
+                      <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-[#1E1F24] flex items-center justify-center shrink-0">
                         {getCategoryIcon(item.category)}
                       </div>
                       <div className="min-w-0 flex-1">
@@ -1618,7 +1618,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
                           {item.codeBadge && (
                             <span
                               dir="ltr"
-                              className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#23232B] border border-slate-200/80 dark:border-[#34343F] text-[10px] font-mono font-bold text-slate-800 dark:text-[#F5B301] shrink-0"
+                              className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#222329] border border-slate-200/80 dark:border-[#34353D] text-[10px] font-mono font-bold text-slate-800 dark:text-[#D6D8DE] shrink-0"
                             >
                               {item.codeBadge}
                             </span>
@@ -1633,13 +1633,13 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
                           {item.revBadge && (
                             <span
                               dir="ltr"
-                              className="px-1 py-0.5 rounded bg-slate-100 dark:bg-[#1E1E24] text-[10px] font-mono font-semibold text-slate-500 dark:text-slate-400 shrink-0"
+                              className="px-1 py-0.5 rounded bg-slate-100 dark:bg-[#1E1F24] text-[10px] font-mono font-semibold text-slate-500 dark:text-slate-400 shrink-0"
                             >
                               {item.revBadge}
                             </span>
                           )}
                           {item.isStandalone && (
-                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-500/25 text-[9px] font-bold text-amber-700 dark:text-amber-300 shrink-0">
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-violet-50 dark:bg-violet-500/10 border border-violet-200/80 dark:border-violet-500/25 text-[9px] font-bold text-violet-700 dark:text-violet-300 shrink-0">
                               <CloudUpload className="w-2.5 h-2.5" />
                               مركز الرفع
                             </span>
@@ -1654,18 +1654,18 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
                           </span>
                         </div>
                         {item.subtitle && (
-                          <p className="text-[11px] text-slate-500 dark:text-[#A1A1AA] truncate mt-0.5">
+                          <p className="text-[11px] text-slate-500 dark:text-[#A3A6B0] truncate mt-0.5">
                             {item.subtitle}
                           </p>
                         )}
                       </div>
-                      <div className="flex items-center gap-1 shrink-0 text-[10px] font-bold text-slate-500 dark:text-[#A1A1AA]">
+                      <div className="flex items-center gap-1 shrink-0 text-[10px] font-bold text-slate-500 dark:text-[#A3A6B0]">
                         {item.previewRow && item.target && (
                           <button
                             type="button"
                             onClick={(e) => handleOpenQuickPreview(e, item.previewRow!)}
                             title="معاينة سريعة لتفاصيل البند"
-                            className="p-1 rounded-md hover:bg-slate-200/80 dark:hover:bg-[#2A2A32] text-slate-500 hover:text-blue-700 dark:text-[#A1A1AA] dark:hover:text-[#F5B301] transition-colors cursor-pointer"
+                            className="p-1 rounded-md hover:bg-slate-200/80 dark:hover:bg-[#2A2B30] text-slate-500 hover:text-blue-700 dark:text-[#A3A6B0] dark:hover:text-[#F8F9FA] transition-colors cursor-pointer"
                           >
                             <Eye className="w-3.5 h-3.5" />
                           </button>
@@ -1679,7 +1679,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
               </div>
             </div>
           ))}
-          <div className="px-3.5 py-2 bg-slate-50/80 dark:bg-[#121215] flex items-center justify-between text-[11px] text-slate-500 dark:text-[#A1A1AA]">
+          <div className="px-3.5 py-2 bg-slate-50/80 dark:bg-[#131417] flex items-center justify-between text-[11px] text-slate-500 dark:text-[#A3A6B0]">
             <span>
               إجمالي النتائج:{' '}
               <strong className="text-slate-700 dark:text-slate-200 tabular-nums">
@@ -1703,11 +1703,11 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
         <div
           className={`flex items-center gap-2 h-9 px-3 rounded-xl border transition-all ${
             isDesktopOpen
-              ? 'bg-white dark:bg-[#16161B] border-blue-500 dark:border-[#F5B301] ring-2 ring-blue-500/20 dark:ring-[#F5B301]/20'
-              : 'bg-slate-100/90 dark:bg-[#141418] border-slate-200/80 dark:border-[#26262C] hover:border-slate-300 dark:hover:border-[#3A3A44]'
+              ? 'bg-white dark:bg-[#15161A] border-blue-500 dark:border-[#3F434F] ring-2 ring-blue-500/20 dark:ring-[#555A69]/40'
+              : 'bg-slate-100/90 dark:bg-[#131417] border-slate-200/80 dark:border-[#2A2B30] hover:border-slate-300 dark:hover:border-[#3A3B44]'
           }`}
         >
-          <Search className="w-4 h-4 text-slate-400 dark:text-[#A1A1AA] shrink-0" />
+          <Search className="w-4 h-4 text-slate-400 dark:text-[#A3A6B0] shrink-0" />
           <input
             ref={desktopInputRef}
             type="text"
@@ -1723,7 +1723,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
             className="w-full min-w-0 bg-transparent text-xs font-medium text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none"
           />
           {syncProgress?.isSyncing && (
-            <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-500 dark:text-[#F5B301] shrink-0" />
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-violet-500 dark:text-[#D6D8DE] shrink-0" />
           )}
           {query ? (
             <button
@@ -1740,7 +1740,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
           ) : (
             <kbd
               dir="ltr"
-              className="hidden xl:inline-flex items-center px-1.5 py-0.5 rounded bg-white/80 dark:bg-[#1E1E24] border border-slate-200 dark:border-[#2E2E36] text-[10px] font-mono font-bold text-slate-400 shrink-0"
+              className="hidden xl:inline-flex items-center px-1.5 py-0.5 rounded bg-white/80 dark:bg-[#1E1F24] border border-slate-200 dark:border-[#2F3037] text-[10px] font-mono font-bold text-slate-400 shrink-0"
             >
               Ctrl+K
             </kbd>
@@ -1748,7 +1748,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
         </div>
 
         {isDesktopOpen && (
-          <div className="absolute top-full mt-2 right-0 w-[min(94vw,660px)] max-h-[72vh] flex flex-col rounded-2xl bg-white dark:bg-[#101014] border border-slate-200 dark:border-[#26262E] shadow-2xl z-50">
+          <div className="absolute top-full mt-2 right-0 w-[min(94vw,660px)] max-h-[72vh] flex flex-col rounded-2xl bg-white dark:bg-[#0E0F12] border border-slate-200 dark:border-[#2A2B30] shadow-2xl z-50">
             {renderResultsList()}
           </div>
         )}
@@ -1772,11 +1772,11 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
           onClick={closeAll}
         >
           <div
-            className="w-full max-h-[86vh] flex flex-col rounded-2xl bg-white dark:bg-[#101014] border border-slate-200 dark:border-[#26262E] shadow-2xl overflow-hidden"
+            className="w-full max-h-[86vh] flex flex-col rounded-2xl bg-white dark:bg-[#0E0F12] border border-slate-200 dark:border-[#2A2B30] shadow-2xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="p-3 border-b border-slate-200 dark:border-[#26262E] flex items-center gap-2">
-              <Search className="w-4 h-4 text-blue-600 dark:text-[#F5B301] shrink-0" />
+            <div className="p-3 border-b border-slate-200 dark:border-[#2A2B30] flex items-center gap-2">
+              <Search className="w-4 h-4 text-blue-600 dark:text-[#D6D8DE] shrink-0" />
               <input
                 ref={mobileInputRef}
                 type="text"
@@ -1803,7 +1803,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
               <button
                 type="button"
                 onClick={closeAll}
-                className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-[#1E1E24] text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer shrink-0"
+                className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-[#1E1F24] text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer shrink-0"
               >
                 إغلاق
               </button>
@@ -1820,32 +1820,32 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
           onClick={() => setPreviewModalData(null)}
         >
           <div
-            className="w-full max-w-xl max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#121216] border-t sm:border border-slate-200 dark:border-[#2A2A34] shadow-2xl text-right pb-safe"
+            className="w-full max-w-xl max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#131417] border-t sm:border border-slate-200 dark:border-[#2A2B30] shadow-2xl text-right pb-safe"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
-            <div className="px-4 py-3.5 border-b border-slate-200 dark:border-[#24242E] flex items-start justify-between gap-3 bg-slate-50/80 dark:bg-[#16161C]">
+            <div className="px-4 py-3.5 border-b border-slate-200 dark:border-[#2A2B30] flex items-start justify-between gap-3 bg-slate-50/80 dark:bg-[#15161A]">
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <FileSpreadsheet className="w-4 h-4 text-amber-600 dark:text-[#F5B301] shrink-0" />
-                  <span className="text-xs font-extrabold text-slate-900 dark:text-[#F4F4F5] truncate">
+                  <FileSpreadsheet className="w-4 h-4 text-violet-600 dark:text-[#D6D8DE] shrink-0" />
+                  <span className="text-xs font-extrabold text-slate-900 dark:text-[#F4F4F6] truncate">
                     تفاصيل بند شيت اللوج
                   </span>
                   {previewModalData.isStandalone && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-violet-50 dark:bg-violet-500/15 border border-violet-200 dark:border-violet-500/30 text-[10px] font-bold text-violet-700 dark:text-violet-300">
                       <CloudUpload className="w-3 h-3" />
                       مشروع مستقل (مركز الرفع)
                     </span>
                   )}
                 </div>
-                <p className="text-[11px] text-slate-500 dark:text-[#A1A1AA] mt-1 truncate">
+                <p className="text-[11px] text-slate-500 dark:text-[#A3A6B0] mt-1 truncate">
                   {previewModalData.projectName} • {previewModalData.log.fileName}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setPreviewModalData(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#24242E] transition-colors cursor-pointer shrink-0"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#2A2B30] transition-colors cursor-pointer shrink-0"
                 aria-label="إغلاق المعاينة"
               >
                 <X className="w-4 h-4" />
@@ -1855,18 +1855,18 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
             {/* Body */}
             <div className="p-4 space-y-3.5 max-h-[68vh] overflow-y-auto">
               {/* Primary Code + Status strip */}
-              <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-slate-50 dark:bg-[#18181F] border border-slate-200/80 dark:border-[#282832]">
+              <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-slate-50 dark:bg-[#1A1B1F] border border-slate-200/80 dark:border-[#2A2B30]">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span
                     dir="ltr"
-                    className="text-sm font-mono font-extrabold text-slate-900 dark:text-[#F5B301]"
+                    className="text-sm font-mono font-extrabold text-slate-900 dark:text-[#D6D8DE]"
                   >
                     {previewModalData.row.code || 'بدون كود'}
                   </span>
                   {previewModalData.row.rev && (
                     <span
                       dir="ltr"
-                      className="px-2 py-0.5 rounded bg-slate-200/80 dark:bg-[#24242E] text-[11px] font-mono font-bold text-slate-700 dark:text-slate-300"
+                      className="px-2 py-0.5 rounded bg-slate-200/80 dark:bg-[#2A2B30] text-[11px] font-mono font-bold text-slate-700 dark:text-slate-300"
                     >
                       Rev {previewModalData.row.rev}
                     </span>
@@ -1875,7 +1875,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
                     <button
                       type="button"
                       onClick={() => void handleCopyPreviewCode()}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-[#2A2A36] cursor-pointer transition-colors"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-[#2A2B30] cursor-pointer transition-colors"
                     >
                       {copiedCode ? (
                         <>
@@ -1904,10 +1904,10 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
               {/* Description */}
               {previewModalData.row.description && (
                 <div className="space-y-1">
-                  <div className="text-[11px] font-bold text-slate-500 dark:text-[#A1A1AA]">
+                  <div className="text-[11px] font-bold text-slate-500 dark:text-[#A3A6B0]">
                     وصف البند
                   </div>
-                  <p className="text-xs sm:text-sm font-semibold text-slate-800 dark:text-[#F4F4F5] leading-relaxed bg-slate-50/70 dark:bg-[#16161C] p-3 rounded-xl border border-slate-200/70 dark:border-[#24242E]">
+                  <p className="text-xs sm:text-sm font-semibold text-slate-800 dark:text-[#F4F4F6] leading-relaxed bg-slate-50/70 dark:bg-[#15161A] p-3 rounded-xl border border-slate-200/70 dark:border-[#2A2B30]">
                     {previewModalData.row.description}
                   </p>
                 </div>
@@ -1915,38 +1915,38 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
 
               {/* Metadata Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-[#16161C] border border-slate-200/70 dark:border-[#24242E]">
-                  <div className="text-[10px] font-bold text-slate-500 dark:text-[#A1A1AA]">الورقة الداخلية</div>
+                <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-[#15161A] border border-slate-200/70 dark:border-[#2A2B30]">
+                  <div className="text-[10px] font-bold text-slate-500 dark:text-[#A3A6B0]">الورقة الداخلية</div>
                   <div className="text-xs font-extrabold text-slate-800 dark:text-slate-100 mt-0.5 truncate">
                     {previewModalData.row.sheetName}
                   </div>
                 </div>
-                <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-[#16161C] border border-slate-200/70 dark:border-[#24242E]">
-                  <div className="text-[10px] font-bold text-slate-500 dark:text-[#A1A1AA]">التخصص</div>
+                <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-[#15161A] border border-slate-200/70 dark:border-[#2A2B30]">
+                  <div className="text-[10px] font-bold text-slate-500 dark:text-[#A3A6B0]">التخصص</div>
                   <div className="text-xs font-extrabold text-slate-800 dark:text-slate-100 mt-0.5 truncate">
                     {previewModalData.row.discipline || '—'}
                   </div>
                 </div>
-                <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-[#16161C] border border-slate-200/70 dark:border-[#24242E]">
-                  <div className="text-[10px] font-bold text-slate-500 dark:text-[#A1A1AA]">رقم الصف في الشيت</div>
+                <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-[#15161A] border border-slate-200/70 dark:border-[#2A2B30]">
+                  <div className="text-[10px] font-bold text-slate-500 dark:text-[#A3A6B0]">رقم الصف في الشيت</div>
                   <div className="text-xs font-mono font-extrabold text-slate-800 dark:text-slate-100 mt-0.5">
                     #{previewModalData.row.rowIndex}
                   </div>
                 </div>
-                <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-[#16161C] border border-slate-200/70 dark:border-[#24242E]">
-                  <div className="text-[10px] font-bold text-slate-500 dark:text-[#A1A1AA]">تاريخ التقديم</div>
+                <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-[#15161A] border border-slate-200/70 dark:border-[#2A2B30]">
+                  <div className="text-[10px] font-bold text-slate-500 dark:text-[#A3A6B0]">تاريخ التقديم</div>
                   <div dir="ltr" className="text-xs font-mono font-bold text-slate-800 dark:text-slate-100 mt-0.5 text-right">
                     {previewModalData.row.submissionDate || '—'}
                   </div>
                 </div>
-                <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-[#16161C] border border-slate-200/70 dark:border-[#24242E]">
-                  <div className="text-[10px] font-bold text-slate-500 dark:text-[#A1A1AA]">تاريخ الرد</div>
+                <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-[#15161A] border border-slate-200/70 dark:border-[#2A2B30]">
+                  <div className="text-[10px] font-bold text-slate-500 dark:text-[#A3A6B0]">تاريخ الرد</div>
                   <div dir="ltr" className="text-xs font-mono font-bold text-slate-800 dark:text-slate-100 mt-0.5 text-right">
                     {previewModalData.row.replyDate || '—'}
                   </div>
                 </div>
-                <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-[#16161C] border border-slate-200/70 dark:border-[#24242E]">
-                  <div className="text-[10px] font-bold text-slate-500 dark:text-[#A1A1AA]">الموقع / المنطقة</div>
+                <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-[#15161A] border border-slate-200/70 dark:border-[#2A2B30]">
+                  <div className="text-[10px] font-bold text-slate-500 dark:text-[#A3A6B0]">الموقع / المنطقة</div>
                   <div className="text-xs font-bold text-slate-800 dark:text-slate-100 mt-0.5 truncate">
                     {previewModalData.row.location || '—'}
                   </div>
@@ -1955,8 +1955,8 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
 
               {previewModalData.row.remarks && (
                 <div className="space-y-1">
-                  <div className="text-[11px] font-bold text-slate-500 dark:text-[#A1A1AA]">ملاحظات</div>
-                  <p className="text-xs text-slate-700 dark:text-slate-300 bg-slate-50/70 dark:bg-[#16161C] p-2.5 rounded-xl border border-slate-200/70 dark:border-[#24242E]">
+                  <div className="text-[11px] font-bold text-slate-500 dark:text-[#A3A6B0]">ملاحظات</div>
+                  <p className="text-xs text-slate-700 dark:text-slate-300 bg-slate-50/70 dark:bg-[#15161A] p-2.5 rounded-xl border border-slate-200/70 dark:border-[#2A2B30]">
                     {previewModalData.row.remarks}
                   </p>
                 </div>
@@ -1964,7 +1964,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
             </div>
 
             {/* Footer Actions */}
-            <div className="px-4 py-3 border-t border-slate-200 dark:border-[#24242E] bg-slate-50/80 dark:bg-[#16161C] flex flex-wrap items-center justify-between gap-2">
+            <div className="px-4 py-3 border-t border-slate-200 dark:border-[#2A2B30] bg-slate-50/80 dark:bg-[#15161A] flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 {!previewModalData.isStandalone && canExcelLogsTab && (
                   <button
@@ -1981,7 +1981,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
                         queryHint: d.row.code || d.row.description
                       });
                     }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 dark:bg-[#F5B301] dark:hover:bg-[#E0A400] text-white dark:text-[#0A0A0A] text-xs font-extrabold cursor-pointer transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 dark:bg-[#24262D] dark:border dark:border-[#3F434F] dark:hover:bg-[#2C2F38] dark:hover:border-[#555A69] text-white dark:text-[#F8F9FA] text-xs font-extrabold cursor-pointer transition-colors"
                   >
                     <FileSpreadsheet className="w-3.5 h-3.5" />
                     <span>فتح في شيت اللوج</span>
@@ -1994,7 +1994,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
                       setPreviewModalData(null);
                       onSelectResult({ tabId: 'excel-logs-dashboard' });
                     }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-200/80 hover:bg-slate-200 dark:bg-[#22222C] dark:hover:bg-[#2B2B38] text-slate-800 dark:text-slate-100 text-xs font-bold cursor-pointer transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-200/80 hover:bg-slate-200 dark:bg-[#222329] dark:hover:bg-[#2A2B30] text-slate-800 dark:text-slate-100 text-xs font-bold cursor-pointer transition-colors"
                   >
                     <BarChart3 className="w-3.5 h-3.5" />
                     <span>لوحة تحليل اللوجات</span>
@@ -2004,7 +2004,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
                   type="button"
                   onClick={() => void handleDownloadPreviewLog()}
                   disabled={isDownloadingPreview}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-[#343440] bg-white dark:bg-[#18181F] hover:bg-slate-50 dark:hover:bg-[#20202A] text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer transition-colors disabled:opacity-60"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-[#34353D] bg-white dark:bg-[#1A1B1F] hover:bg-slate-50 dark:hover:bg-[#202127] text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer transition-colors disabled:opacity-60"
                 >
                   {isDownloadingPreview ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />

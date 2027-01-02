@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { Announcement, Project, UserProfile } from '../../types';
 import { dataService, formatFirestoreError } from '../../services/dataService';
+import { SeenStatusBadge } from '../common/SeenStatusBadge';
 
 interface Props {
   announcements: Announcement[];
@@ -85,7 +86,7 @@ export const AdminAnnouncementsView: React.FC<Props> = ({
 
         <button
           onClick={() => setIsCreating(true)}
-          className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer shadow-xs self-start sm:self-auto transition-colors"
+          className="px-4 py-2.5 bg-[#F5B301] hover:bg-[#E0A300] dark:hover:bg-[#FFBF1A] text-[#0B0D11] rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer shadow-xs self-start sm:self-auto transition-colors"
         >
           <Plus className="w-4 h-4" />
           <span>نشر تعميم جديد</span>
@@ -103,7 +104,7 @@ export const AdminAnnouncementsView: React.FC<Props> = ({
               key={ann.id}
               className={`bg-white dark:bg-slate-900 rounded-2xl p-5 border transition-all shadow-xs space-y-3 ${
                 ann.isUrgent
-                  ? 'border-amber-300 dark:border-amber-800 bg-amber-50/15 dark:bg-amber-950/10'
+                  ? 'border-violet-300 dark:border-violet-800 bg-violet-50/15 dark:bg-violet-950/10'
                   : 'border-slate-200 dark:border-slate-800'
               }`}
             >
@@ -147,6 +148,13 @@ export const AdminAnnouncementsView: React.FC<Props> = ({
               {/* Read receipts tracking bar */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs">
                 <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300">
+                  <SeenStatusBadge
+                    seenBy={ann.seenBy}
+                    deliveredBy={ann.deliveredBy}
+                    filterRole="site"
+                    threeStageDelivery={true}
+                    entityTitle={ann.title}
+                  />
                   <Users className="w-4 h-4 text-blue-600" />
                   <span>
                     تم تأكيد القراءة من قبل: <strong>{readCount}</strong> من <strong>{siteUsers.length}</strong> مهندسين
@@ -266,7 +274,7 @@ export const AdminAnnouncementsView: React.FC<Props> = ({
                   placeholder="مثال: تنبيه بخصوص موعد إرسال تقرير الأعمال اليومي..."
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
+                  className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#F5B301]/60 focus:outline-none dark:text-white"
                 />
               </div>
 
@@ -280,7 +288,7 @@ export const AdminAnnouncementsView: React.FC<Props> = ({
                   placeholder="اكتب التوجيه الإداري الواضح..."
                   value={content}
                   onChange={(e) => setContent(e.target.value)}
-                  className="w-full p-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none dark:text-white"
+                  className="w-full p-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#F5B301]/60 focus:outline-none dark:text-white"
                 />
               </div>
 
@@ -298,7 +306,7 @@ export const AdminAnnouncementsView: React.FC<Props> = ({
                           type="checkbox"
                           checked={isChecked}
                           onChange={() => toggleProjectSelection(p.id)}
-                          className="w-4 h-4 rounded-md text-blue-600 focus:ring-blue-500"
+                          className="w-4 h-4 rounded-md text-blue-600 focus:ring-[#F5B301]/60"
                         />
                         <span className="text-slate-800 dark:text-slate-200">{p.name} ({p.code})</span>
                       </label>
@@ -332,7 +340,7 @@ export const AdminAnnouncementsView: React.FC<Props> = ({
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl cursor-pointer shadow-xs disabled:opacity-50"
+                  className="px-5 py-2 bg-[#F5B301] hover:bg-[#E0A300] dark:hover:bg-[#FFBF1A] text-[#0B0D11] font-bold rounded-xl cursor-pointer shadow-xs disabled:opacity-50"
                 >
                   نشر التعميم
                 </button>

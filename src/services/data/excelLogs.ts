@@ -107,15 +107,14 @@ function clampAnalysisSummaryJson(raw?: string): string | undefined {
   return undefined;
 }
 
+const EMPTY_SHARED_EXCEL_LOGS: SharedExcelLogFile[] = [];
+
 export function getSharedExcelLogs(): SharedExcelLogFile[] {
-  try {
-    const raw = safeStorage.getItem(STORAGE_KEYS.EXCEL_LOGS);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as SharedExcelLogFile[]) : [];
-  } catch {
-    return [];
-  }
+  const parsed = safeStorage.getJson<SharedExcelLogFile[]>(
+    STORAGE_KEYS.EXCEL_LOGS,
+    EMPTY_SHARED_EXCEL_LOGS
+  );
+  return Array.isArray(parsed) ? parsed : EMPTY_SHARED_EXCEL_LOGS;
 }
 
 export async function fetchSharedExcelLogsFromFirestore(

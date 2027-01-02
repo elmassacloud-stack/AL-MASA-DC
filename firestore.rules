@@ -191,8 +191,67 @@ service cloud.firestore {
       return isSuperAdmin() || (userDocExists() && userDataCanCreateReport(currentUserData(), reportId, inc));
     }
 
+    function isValidSeenReceiptEntry(entry) {
+      return entry is map
+        && entry.keys().hasAll(['userId', 'userName', 'role', 'seenAt'])
+        && entry.keys().hasOnly(['userId', 'userName', 'role', 'seenAt'])
+        && entry.userId is string && entry.userId.size() >= 1 && entry.userId.size() <= 128
+        && entry.userName is string && entry.userName.size() >= 1 && entry.userName.size() <= 150
+        && (entry.role == 'admin' || entry.role == 'site')
+        && entry.seenAt is string && entry.seenAt.size() >= 1 && entry.seenAt.size() <= 64;
+    }
+
+    function isValidSeenByMap(seenBy) {
+      return seenBy is map && seenBy.size() <= 50;
+    }
+
+    function isValidSelfSeenUpdate(inc, ext, expectedRole) {
+      return isSignedIn()
+        && inc.diff(ext).affectedKeys().hasOnly(['seenBy'])
+        && ('seenBy' in inc)
+        && inc.seenBy is map
+        && inc.seenBy.size() <= 50
+        && (request.auth.uid in inc.seenBy)
+        && isValidSeenReceiptEntry(inc.seenBy[request.auth.uid])
+        && inc.seenBy[request.auth.uid].userId == request.auth.uid
+        && inc.seenBy[request.auth.uid].role == expectedRole
+        && (
+          (!('seenBy' in ext) || ext.seenBy == null)
+            ? inc.seenBy.keys().hasOnly([request.auth.uid])
+            : (ext.seenBy is map && inc.seenBy.diff(ext.seenBy).affectedKeys().hasOnly([request.auth.uid]))
+        );
+    }
+
+    function isValidSelfDeliveredUpdate(inc, ext, expectedRole) {
+      return isSignedIn()
+        && inc.diff(ext).affectedKeys().hasOnly(['deliveredBy'])
+        && ('deliveredBy' in inc)
+        && inc.deliveredBy is map
+        && inc.deliveredBy.size() <= 50
+        && (request.auth.uid in inc.deliveredBy)
+        && isValidSeenReceiptEntry(inc.deliveredBy[request.auth.uid])
+        && inc.deliveredBy[request.auth.uid].userId == request.auth.uid
+        && inc.deliveredBy[request.auth.uid].role == expectedRole
+        && (
+          (!('deliveredBy' in ext) || ext.deliveredBy == null)
+            ? inc.deliveredBy.keys().hasOnly([request.auth.uid])
+            : (ext.deliveredBy is map && inc.deliveredBy.diff(ext.deliveredBy).affectedKeys().hasOnly([request.auth.uid]))
+        );
+    }
+
     function userDataCanUpdateReport(u, inc, ext) {
       return userDataIsAdminEditor(u) || (
+        userDataIsAdmin(u)
+        && isValidSelfSeenUpdate(inc, ext, 'admin')
+      ) || (
+        userDataIsActive(u)
+        && userDataHasProjectAccess(u, ext.projectId)
+        && inc.projectId == ext.projectId
+        && (
+          isValidSelfDeliveredUpdate(inc, ext, 'site') ||
+          isValidSelfSeenUpdate(inc, ext, 'site')
+        )
+      ) || (
         userDataCanEdit(u)
         && userDataIsReportOwner(u, ext)
         && (!('senderId' in ext) || !('senderId' in inc) || inc.senderId == ext.senderId)
@@ -233,8 +292,12 @@ service cloud.firestore {
           'notes',
           'attachments',
           'status',
+          'deliveredBy',
+          'seenBy',
           'updatedAt'
         ])
+        && (!('deliveredBy' in inc) || inc.deliveredBy == null || (inc.deliveredBy is map && inc.deliveredBy.size() == 0))
+        && (!('seenBy' in inc) || inc.seenBy == null || (inc.seenBy is map && inc.seenBy.size() == 0))
       );
     }
 
@@ -305,7 +368,10 @@ service cloud.firestore {
     function userDataCanUpdateIssue(u, inc, ext) {
       return (
         userDataIsAdminEditor(u)
-        && inc.diff(ext).affectedKeys().hasOnly(['status', 'adminComment', 'resolvedAt', 'authorName', 'updatedAt'])
+        && inc.diff(ext).affectedKeys().hasOnly(['status', 'adminComment', 'resolvedAt', 'authorName', 'seenBy', 'updatedAt'])
+      ) || (
+        userDataIsAdmin(u)
+        && isValidSelfSeenUpdate(inc, ext, 'admin')
       ) || (
         userDataCanEdit(u)
         && ext.authorId == request.auth.uid
@@ -317,12 +383,21 @@ service cloud.firestore {
     function canUpdateIssue(inc, ext) {
       return (
         isSuperAdmin()
-        && inc.diff(ext).affectedKeys().hasOnly(['status', 'adminComment', 'resolvedAt', 'authorName', 'updatedAt'])
+        && inc.diff(ext).affectedKeys().hasOnly(['status', 'adminComment', 'resolvedAt', 'authorName', 'seenBy', 'updatedAt'])
       ) || (userDocExists() && userDataCanUpdateIssue(currentUserData(), inc, ext));
     }
 
     function userDataCanUpdateTask(u, inc, ext) {
       return userDataIsAdminEditor(u) || (
+        userDataIsActive(u)
+        && userDataHasProjectAccess(u, ext.projectId)
+        && (!('assignedToUserId' in ext) || ext.assignedToUserId == null || ext.assignedToUserId == '' || ext.assignedToUserId == request.auth.uid)
+        && inc.projectId == ext.projectId
+        && (
+          isValidSelfSeenUpdate(inc, ext, 'site') ||
+          isValidSelfDeliveredUpdate(inc, ext, 'site')
+        )
+      ) || (
         userDataCanEdit(u)
         && userDataHasProjectAccess(u, ext.projectId)
         && (!('assignedToUserId' in ext) || ext.assignedToUserId == null || ext.assignedToUserId == '' || ext.assignedToUserId == request.auth.uid)
@@ -347,8 +422,25 @@ service cloud.firestore {
 
     function userDataCanUpdateAnnouncement(u, inc, ext) {
       return userDataIsAdminEditor(u) || (
-        userDataIsActive(u) &&
-        inc.diff(ext).affectedKeys().hasOnly(['readBy'])
+        userDataIsActive(u) && (
+          inc.diff(ext).affectedKeys().hasOnly(['readBy']) ||
+          isValidSelfDeliveredUpdate(inc, ext, 'site') ||
+          isValidSelfSeenUpdate(inc, ext, 'site') || (
+            inc.diff(ext).affectedKeys().hasOnly(['readBy', 'seenBy'])
+            && ('seenBy' in inc)
+            && inc.seenBy is map
+            && inc.seenBy.size() <= 50
+            && (request.auth.uid in inc.seenBy)
+            && isValidSeenReceiptEntry(inc.seenBy[request.auth.uid])
+            && inc.seenBy[request.auth.uid].userId == request.auth.uid
+            && inc.seenBy[request.auth.uid].role == 'site'
+            && (
+              (!('seenBy' in ext) || ext.seenBy == null)
+                ? inc.seenBy.keys().hasOnly([request.auth.uid])
+                : (ext.seenBy is map && inc.seenBy.diff(ext.seenBy).affectedKeys().hasOnly([request.auth.uid]))
+            )
+          )
+        )
       );
     }
 
@@ -875,7 +967,7 @@ service cloud.firestore {
 
     function isValidDailyReport(data) {
       return data.keys().hasAll(['id', 'projectId', 'projectName', 'reportDate', 'senderId', 'senderName', 'senderEmail', 'submittedWorks', 'receivedWorks', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'projectId', 'projectName', 'reportDate', 'senderId', 'senderName', 'senderEmail', 'originalSenderName', 'originalSenderEmail', 'identitySyncedAt', 'submittedWorks', 'receivedWorks', 'notes', 'attachments', 'status', 'adminFeedback', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'projectId', 'projectName', 'reportDate', 'senderId', 'senderName', 'senderEmail', 'senderRole', 'originalSenderName', 'originalSenderEmail', 'identitySyncedAt', 'submittedWorks', 'receivedWorks', 'notes', 'attachments', 'status', 'adminFeedback', 'deliveredBy', 'seenBy', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && isValidId(data.projectId)
         && data.projectName is string && data.projectName.size() <= 200
@@ -883,6 +975,7 @@ service cloud.firestore {
         && data.senderId is string && data.senderId.size() <= 128
         && data.senderName is string && data.senderName.size() <= 150
         && data.senderEmail is string && data.senderEmail.size() <= 200
+        && (!('senderRole' in data) || data.senderRole == null || data.senderRole == 'admin' || data.senderRole == 'site')
         && (!('originalSenderName' in data) || data.originalSenderName == null || (data.originalSenderName is string && data.originalSenderName.size() <= 150))
         && (!('originalSenderEmail' in data) || data.originalSenderEmail == null || (data.originalSenderEmail is string && data.originalSenderEmail.size() <= 200))
         && (!('identitySyncedAt' in data) || data.identitySyncedAt == null || (data.identitySyncedAt is string && data.identitySyncedAt.size() <= 64))
@@ -894,16 +987,18 @@ service cloud.firestore {
         && (!('attachments' in data) || data.attachments == null || isValidReportAttachmentList(data.attachments))
         && (data.status == 'submitted' || data.status == 'reviewed' || data.status == 'needs_revision')
         && (!('adminFeedback' in data) || data.adminFeedback == null || (data.adminFeedback is string && data.adminFeedback.size() <= 2000))
+        && (!('deliveredBy' in data) || data.deliveredBy == null || isValidSeenByMap(data.deliveredBy))
+        && (!('seenBy' in data) || data.seenBy == null || isValidSeenByMap(data.seenBy))
         && data.createdAt is string && data.createdAt.size() <= 64
         && data.updatedAt is string && data.updatedAt.size() <= 64;
     }
 
     function isValidDailyReportUpdate(inc, ext) {
       return inc.diff(ext).addedKeys().hasOnly([
-          'id', 'projectId', 'projectName', 'reportDate', 'senderId', 'senderName', 'senderEmail',
+          'id', 'projectId', 'projectName', 'reportDate', 'senderId', 'senderName', 'senderEmail', 'senderRole',
           'originalSenderName', 'originalSenderEmail', 'identitySyncedAt',
           'submittedWorks', 'receivedWorks', 'notes', 'attachments', 'status', 'adminFeedback',
-          'createdAt', 'updatedAt'
+          'deliveredBy', 'seenBy', 'createdAt', 'updatedAt'
         ])
         && (!('id' in inc) || inc.id == null || isValidId(inc.id))
         && isValidId(inc.projectId)
@@ -912,6 +1007,7 @@ service cloud.firestore {
         && (!('senderId' in inc) || inc.senderId == null || (inc.senderId is string && inc.senderId.size() <= 128))
         && (!('senderName' in inc) || inc.senderName == null || (inc.senderName is string && inc.senderName.size() <= 150))
         && (!('senderEmail' in inc) || inc.senderEmail == null || (inc.senderEmail is string && inc.senderEmail.size() <= 200))
+        && (!('senderRole' in inc) || inc.senderRole == null || inc.senderRole == 'admin' || inc.senderRole == 'site')
         && (!('originalSenderName' in inc) || inc.originalSenderName == null || (inc.originalSenderName is string && inc.originalSenderName.size() <= 150))
         && (!('originalSenderEmail' in inc) || inc.originalSenderEmail == null || (inc.originalSenderEmail is string && inc.originalSenderEmail.size() <= 200))
         && (!('identitySyncedAt' in inc) || inc.identitySyncedAt == null || (inc.identitySyncedAt is string && inc.identitySyncedAt.size() <= 64))
@@ -928,13 +1024,15 @@ service cloud.firestore {
         )
         && (inc.status == 'submitted' || inc.status == 'reviewed' || inc.status == 'needs_revision')
         && (!('adminFeedback' in inc) || inc.adminFeedback == null || (inc.adminFeedback is string && inc.adminFeedback.size() <= 2000))
+        && (!('deliveredBy' in inc) || inc.deliveredBy == null || isValidSeenByMap(inc.deliveredBy))
+        && (!('seenBy' in inc) || inc.seenBy == null || isValidSeenByMap(inc.seenBy))
         && (!('createdAt' in inc) || inc.createdAt == null || inc.createdAt is timestamp || (inc.createdAt is string && inc.createdAt.size() <= 64))
         && inc.updatedAt is string && inc.updatedAt.size() <= 64;
     }
 
     function isValidIssueReport(data) {
       return data.keys().hasAll(['id', 'issueNumber', 'projectId', 'projectName', 'authorId', 'authorName', 'type', 'priority', 'description', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'issueNumber', 'projectId', 'projectName', 'authorId', 'authorName', 'type', 'priority', 'description', 'photoUrl', 'status', 'adminComment', 'resolvedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'issueNumber', 'projectId', 'projectName', 'authorId', 'authorName', 'type', 'priority', 'description', 'photoUrl', 'status', 'adminComment', 'resolvedAt', 'seenBy', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && data.issueNumber is string && data.issueNumber.size() <= 40
         && isValidId(data.projectId)
@@ -948,13 +1046,14 @@ service cloud.firestore {
         && data.status in ['new', 'in_progress', 'resolved']
         && (!('adminComment' in data) || (data.adminComment is string && data.adminComment.size() <= 2000))
         && (!('resolvedAt' in data) || (data.resolvedAt is string && data.resolvedAt.size() <= 64))
+        && (!('seenBy' in data) || data.seenBy == null || isValidSeenByMap(data.seenBy))
         && data.createdAt is string && data.createdAt.size() <= 64
         && data.updatedAt is string && data.updatedAt.size() <= 64;
     }
 
     function isValidProjectTask(data) {
       return data.keys().hasAll(['id', 'projectId', 'projectName', 'title', 'description', 'deadline', 'priority', 'status', 'createdBy', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'projectId', 'projectName', 'assignedToUserId', 'assignedToUserName', 'title', 'description', 'deadline', 'priority', 'status', 'createdBy', 'completedBy', 'completedAt', 'proofNote', 'proofAttachment', 'attachments', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'projectId', 'projectName', 'assignedToUserId', 'assignedToUserName', 'title', 'description', 'deadline', 'priority', 'status', 'createdBy', 'completedBy', 'completedAt', 'proofNote', 'proofAttachment', 'attachments', 'deliveredBy', 'seenBy', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && isValidId(data.projectId)
         && data.projectName is string && data.projectName.size() <= 200
@@ -985,6 +1084,8 @@ service cloud.firestore {
             )
           )
         ))
+        && (!('deliveredBy' in data) || data.deliveredBy == null || isValidSeenByMap(data.deliveredBy))
+        && (!('seenBy' in data) || data.seenBy == null || isValidSeenByMap(data.seenBy))
         && data.createdAt is string && data.createdAt.size() <= 64
         && data.updatedAt is string && data.updatedAt.size() <= 64;
     }
@@ -1000,7 +1101,7 @@ service cloud.firestore {
 
     function isValidAnnouncement(data) {
       return data.keys().hasAll(['id', 'title', 'content', 'targetProjects', 'isUrgent', 'createdBy', 'authorName', 'readBy', 'createdAt'])
-        && data.keys().hasOnly(['id', 'title', 'content', 'targetProjects', 'isUrgent', 'createdBy', 'authorName', 'readBy', 'createdAt'])
+        && data.keys().hasOnly(['id', 'title', 'content', 'targetProjects', 'isUrgent', 'createdBy', 'authorName', 'readBy', 'deliveredBy', 'seenBy', 'createdAt'])
         && isValidId(data.id)
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 300
         && data.content is string && data.content.size() >= 1 && data.content.size() <= 5000
@@ -1009,6 +1110,8 @@ service cloud.firestore {
         && data.createdBy is string && data.createdBy.size() <= 128
         && data.authorName is string && data.authorName.size() <= 150
         && data.readBy is list && data.readBy.size() <= 500
+        && (!('deliveredBy' in data) || data.deliveredBy == null || isValidSeenByMap(data.deliveredBy))
+        && (!('seenBy' in data) || data.seenBy == null || isValidSeenByMap(data.seenBy))
         && data.createdAt is string && data.createdAt.size() <= 64;
     }
 

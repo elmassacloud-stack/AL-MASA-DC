@@ -304,8 +304,8 @@ function getFileVisualMeta(fileName: string) {
   if (['jpg', 'jpeg', 'png', 'webp', 'gif'].includes(ext)) {
     return {
       icon: FileImage,
-      iconClass: 'text-amber-600 dark:text-amber-400',
-      bgClass: 'bg-amber-50 dark:bg-amber-950/50 border-amber-200/80 dark:border-amber-800/70',
+      iconClass: 'text-violet-600 dark:text-violet-400',
+      bgClass: 'bg-violet-50 dark:bg-violet-950/50 border-violet-200/80 dark:border-violet-800/70',
       extLabel: ext.toUpperCase()
     };
   }
@@ -905,7 +905,7 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
           <div
             className={`group flex items-center gap-1 rounded-xl px-2 py-1.5 text-xs transition-colors ${
               isSelected
-                ? 'bg-blue-600 text-white shadow-xs'
+                ? 'bg-[#F5B301] text-[#0B0D11] shadow-xs'
                 : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/80'
             }`}
             style={{ paddingRight: `${depth * 14 + 8}px` }}
@@ -943,13 +943,13 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
                 {isSelected || (hasChildren && isExpanded) ? (
                   <FolderOpen
                     className={`w-4 h-4 shrink-0 ${
-                      isSelected ? 'text-blue-100' : 'text-amber-500 dark:text-amber-400'
+                      isSelected ? 'text-blue-100' : 'text-violet-500 dark:text-violet-400'
                     }`}
                   />
                 ) : (
                   <Folder
                     className={`w-4 h-4 shrink-0 ${
-                      isSelected ? 'text-blue-100' : 'text-amber-500 dark:text-amber-400'
+                      isSelected ? 'text-blue-100' : 'text-violet-500 dark:text-violet-400'
                     }`}
                   />
                 )}
@@ -1049,7 +1049,7 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
                   للأدمن فقط
                 </span>
                 {!canEdit && (
-                  <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                  <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-violet-50 dark:bg-violet-950/50 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-800">
                     وضع عرض فقط
                   </span>
                 )}
@@ -1109,7 +1109,7 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
                       onClick={() => fileInputRef.current?.click()}
                       disabled={Boolean(activeUpload)}
                       title={isIncomingUploadTarget ? 'فولدر INCOMING يقبل ملفات PDF فقط' : 'رفع ملف إلى هذا الفولدر'}
-                      className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white text-xs sm:text-sm font-bold flex items-center gap-2 shadow-xs cursor-pointer disabled:opacity-50 transition-colors"
+                      className="px-4 py-2.5 rounded-xl bg-[#F5B301] hover:bg-[#E0A300] active:bg-[#D19600] text-[#0B0D11] text-xs sm:text-sm font-bold flex items-center gap-2 shadow-xs cursor-pointer disabled:opacity-50 transition-colors"
                     >
                       <Upload className="w-4 h-4 shrink-0" />
                       <span>{isIncomingUploadTarget ? 'رفع PDF هنا' : 'رفع ملف هنا'}</span>
@@ -1128,7 +1128,7 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
             onClick={() => setActiveMode('smart-log')}
             className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-colors cursor-pointer ${
               activeMode === 'smart-log'
-                ? 'bg-blue-600 text-white shadow-xs'
+                ? 'bg-[#F5B301] text-[#0B0D11] shadow-xs'
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200/80 dark:hover:bg-slate-700'
             }`}
           >
@@ -1141,7 +1141,7 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
             onClick={() => setActiveMode('files')}
             className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-colors cursor-pointer ${
               activeMode === 'files'
-                ? 'bg-blue-600 text-white shadow-xs'
+                ? 'bg-[#F5B301] text-[#0B0D11] shadow-xs'
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200/80 dark:hover:bg-slate-700'
             }`}
           >
@@ -1266,7 +1266,7 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
             onClick={() => navigateToFolder('')}
             className={`w-full mb-2 flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
               currentFolder === ''
-                ? 'bg-blue-600 text-white shadow-xs'
+                ? 'bg-[#F5B301] text-[#0B0D11] shadow-xs'
                 : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
             }`}
           >
@@ -1343,7 +1343,7 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
                     type="checkbox"
                     checked={includeSubfolders}
                     onChange={(e) => setIncludeSubfolders(e.target.checked)}
-                    className="rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-500"
+                    className="rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-[#F5B301]/60"
                   />
                   <span>عرض الفولدرات الفرعية</span>
                 </label>
@@ -1370,7 +1370,7 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="بحث سريع بالرقم التسلسلي (0001)، اسم الملف، التخصص (STR / ARC / MEP)، أو رقم الإصدار (Rev)..."
-                    className="w-full pr-10 pl-9 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-all"
+                    className="w-full pr-10 pl-9 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#F5B301]/60/30 focus:border-blue-500 transition-all"
                   />
                   {searchQuery && (
                     <button
@@ -1390,7 +1390,7 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
                     value={typeFilter}
                     onChange={(e) => setTypeFilter(e.target.value)}
                     aria-label="تصفية حسب التصنيف"
-                    className="w-full sm:w-auto px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs font-bold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/30 cursor-pointer"
+                    className="w-full sm:w-auto px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs font-bold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[#F5B301]/60/30 cursor-pointer"
                   >
                     <option value="ALL">كل التصنيفات</option>
                     {STANDARD_LOG_CATEGORY_CODES.map((code) => (
@@ -1404,7 +1404,7 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
                     value={disciplineFilter}
                     onChange={(e) => setDisciplineFilter(e.target.value)}
                     aria-label="تصفية حسب التخصص"
-                    className="w-full sm:w-auto px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs font-bold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/30 cursor-pointer"
+                    className="w-full sm:w-auto px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs font-bold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[#F5B301]/60/30 cursor-pointer"
                   >
                     <option value="ALL">كل التخصصات</option>
                     {disciplineFilterOptions.map((disc) => (
@@ -1453,7 +1453,7 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
                       onClick={() => navigateToFolder(sub.path)}
                       className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:border-blue-400 dark:hover:border-blue-500 hover:bg-blue-50/50 dark:hover:bg-blue-950/30 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
                     >
-                      <Folder className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400 shrink-0" />
+                      <Folder className="w-3.5 h-3.5 text-violet-500 dark:text-violet-400 shrink-0" />
                       <span className="font-mono" dir="ltr">
                         {sub.name}
                       </span>
@@ -1498,7 +1498,7 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
               <button
                 type="button"
                 onClick={() => void fetchArchiveFiles('initial')}
-                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer transition-colors"
+                className="px-4 py-2 rounded-xl bg-[#F5B301] hover:bg-[#E0A300] dark:hover:bg-[#FFBF1A] text-[#0B0D11] text-xs font-bold cursor-pointer transition-colors"
               >
                 إعادة المحاولة
               </button>
@@ -1537,7 +1537,7 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
                     disabled={Boolean(activeUpload)}
-                    className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                    className="px-4 py-2 rounded-xl bg-[#F5B301] hover:bg-[#E0A300] dark:hover:bg-[#FFBF1A] text-[#0B0D11] text-xs font-bold inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
                   >
                     <Upload className="w-4 h-4" />
                     <span>رفع ملف هنا</span>
@@ -1608,7 +1608,7 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
                                         <span
                                           className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold font-mono border ${
                                             parsed.discipline === 'ARCH'
-                                              ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                                              ? 'bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 border-violet-200 dark:border-violet-800'
                                               : 'bg-cyan-50 dark:bg-cyan-950/60 text-cyan-700 dark:text-cyan-300 border-cyan-200 dark:border-cyan-800'
                                           }`}
                                         >
@@ -1642,7 +1642,7 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
                                     dir="ltr"
                                     className="inline-flex items-center gap-1 text-[11px] font-mono text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer"
                                   >
-                                    <Folder className="w-3 h-3 text-amber-500 shrink-0" />
+                                    <Folder className="w-3 h-3 text-violet-500 shrink-0" />
                                     <span>{file.folderPath}</span>
                                   </button>
                                 )}
@@ -1746,7 +1746,7 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
                                 <span
                                   className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold font-mono border ${
                                     parsed.discipline === 'ARCH'
-                                      ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                                      ? 'bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 border-violet-200 dark:border-violet-800'
                                       : 'bg-cyan-50 dark:bg-cyan-950/60 text-cyan-700 dark:text-cyan-300 border-cyan-200 dark:border-cyan-800'
                                   }`}
                                 >
@@ -1951,7 +1951,7 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
                   }
                 }}
                 placeholder="مثال: MEP أو ELEC أو MECH"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-mono font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-mono font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#F5B301]/60/30 focus:border-blue-500"
               />
               {newDisciplineError && (
                 <p className="text-xs font-semibold text-rose-600 dark:text-rose-400">
@@ -1993,7 +1993,7 @@ export const ProjectArchiveView: React.FC<ProjectArchiveViewProps> = ({
               <button
                 type="button"
                 onClick={handleConfirmAddDiscipline}
-                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-[#F5B301] hover:bg-[#E0A300] dark:hover:bg-[#FFBF1A] text-[#0B0D11] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
                 <span>إضافة التخصص</span>

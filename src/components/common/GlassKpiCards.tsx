@@ -22,6 +22,49 @@ const TINT_CLASS_MAP: Record<GlassKpiTint, string> = {
   slate: styles.tintSlate
 };
 
+export type GlassKpiDarkValueColor =
+  | 'cyan'
+  | 'emerald'
+  | 'amber'
+  | 'red'
+  | 'sky'
+  | 'mint'
+  | 'teal'
+  | 'rose'
+  | 'crimson'
+  | 'lavender'
+  | 'orange';
+
+const DARK_VALUE_COLOR_CLASS_MAP: Record<GlassKpiDarkValueColor, string> = {
+  cyan: styles.darkValueCyan,
+  emerald: styles.darkValueEmerald,
+  amber: styles.darkValueAmber,
+  red: styles.darkValueRed,
+  sky: styles.darkValueSky,
+  mint: styles.darkValueMint,
+  teal: styles.darkValueTeal,
+  rose: styles.darkValueRose,
+  crimson: styles.darkValueCrimson,
+  lavender: styles.darkValueLavender,
+  orange: styles.darkValueOrange
+};
+
+/**
+ * Automatic dark-mode numeric palette mapped by card tint so every existing
+ * and future GlassKpiCard inherits vivid dashboard number colors automatically
+ * without needing per-card overrides (explicit `darkValueColor` still wins).
+ */
+const DEFAULT_DARK_VALUE_COLOR_BY_TINT: Record<GlassKpiTint, GlassKpiDarkValueColor> = {
+  blue: 'cyan',
+  emerald: 'mint',
+  teal: 'teal',
+  indigo: 'lavender',
+  amber: 'amber',
+  red: 'red',
+  pink: 'rose',
+  slate: 'sky'
+};
+
 const COLS_CLASS_MAP: Record<2 | 3 | 4 | 5, string> = {
   2: styles.gridCols2,
   3: styles.gridCols3,
@@ -70,6 +113,8 @@ export interface GlassKpiCardProps {
   headerAction?: React.ReactNode;
   customBody?: React.ReactNode;
   tintedNumber?: boolean;
+  darkValueColor?: GlassKpiDarkValueColor;
+  darkColorUnit?: boolean;
   largeNumber?: boolean;
   codeValue?: boolean;
   codeTitle?: string;
@@ -90,6 +135,8 @@ export const GlassKpiCard: React.FC<GlassKpiCardProps> = ({
   headerAction,
   customBody,
   tintedNumber = false,
+  darkValueColor,
+  darkColorUnit = false,
   largeNumber = false,
   codeValue = false,
   codeTitle,
@@ -101,6 +148,8 @@ export const GlassKpiCard: React.FC<GlassKpiCardProps> = ({
 }) => {
   const [isTilting, setIsTilting] = useState(false);
   const surfaceRef = useRef<HTMLDivElement | null>(null);
+  const resolvedDarkValueColor = darkValueColor ?? DEFAULT_DARK_VALUE_COLOR_BY_TINT[tint];
+  const darkValueClass = DARK_VALUE_COLOR_CLASS_MAP[resolvedDarkValueColor];
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     const wrapper = e.currentTarget;
@@ -184,18 +233,34 @@ export const GlassKpiCard: React.FC<GlassKpiCardProps> = ({
                     className={[
                       styles.number,
                       largeNumber ? styles.numberLg : '',
-                      tintedNumber ? styles.numberTinted : ''
+                      tintedNumber ? styles.numberTinted : '',
+                      darkValueClass
                     ]
                       .filter(Boolean)
                       .join(' ')}
                   >
                     {value}
                   </span>
-                  {unit && <span className={styles.unitMono}>{unit}</span>}
+                  {unit && (
+                    <span
+                      className={[
+                        styles.unitMono,
+                        darkColorUnit ? darkValueClass : ''
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
+                    >
+                      {unit}
+                    </span>
+                  )}
                 </span>
               ) : codeValue ? (
                 <span
-                  className={[styles.numberCode, tintedNumber ? styles.numberTinted : '']
+                  className={[
+                    styles.numberCode,
+                    tintedNumber ? styles.numberTinted : '',
+                    darkValueClass
+                  ]
                     .filter(Boolean)
                     .join(' ')}
                   title={codeTitle}
@@ -208,7 +273,8 @@ export const GlassKpiCard: React.FC<GlassKpiCardProps> = ({
                     className={[
                       styles.number,
                       largeNumber ? styles.numberLg : '',
-                      tintedNumber ? styles.numberTinted : ''
+                      tintedNumber ? styles.numberTinted : '',
+                      darkValueClass
                     ]
                       .filter(Boolean)
                       .join(' ')}

@@ -144,8 +144,8 @@ export const IssueReportForm: React.FC<Props> = ({
   if (!canUserEdit(currentUser)) {
     return (
       <div className="max-w-3xl mx-auto pb-16">
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 sm:p-8 border border-amber-200 dark:border-amber-900/60 shadow-xs text-center space-y-2">
-          <div className="w-12 h-12 rounded-xl bg-amber-100 dark:bg-amber-950/80 text-amber-700 dark:text-amber-400 flex items-center justify-center mx-auto">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 sm:p-8 border border-violet-200 dark:border-violet-900/60 shadow-xs text-center space-y-2">
+          <div className="w-12 h-12 rounded-xl bg-violet-100 dark:bg-violet-950/80 text-violet-700 dark:text-violet-400 flex items-center justify-center mx-auto">
             <AlertTriangle className="w-6 h-6" />
           </div>
           <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
@@ -164,7 +164,7 @@ export const IssueReportForm: React.FC<Props> = ({
       {/* Title Card */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-xs">
         <div className="flex items-center gap-3">
-          <div className="w-12 h-12 rounded-xl bg-amber-100 dark:bg-amber-950/80 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
+          <div className="w-12 h-12 rounded-xl bg-violet-100 dark:bg-violet-950/80 text-violet-700 dark:text-violet-400 flex items-center justify-center shrink-0">
             <AlertTriangle className="w-6 h-6" />
           </div>
           <div>

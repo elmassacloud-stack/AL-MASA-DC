@@ -496,7 +496,7 @@ export const ExportCenterView: React.FC<Props> = ({
             <button
               type="button"
               onClick={handleExportSubmittalsCSV}
-              className="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors whitespace-nowrap"
+              className="w-full py-2.5 px-4 bg-slate-900 text-white border border-[#F5B301]/70 hover:bg-[#F5B301] hover:text-[#0B0D11] dark:bg-[#1A1E26] dark:text-[#F1F5F9] dark:border-[#F5B301]/55 dark:hover:bg-[#F5B301] dark:hover:text-[#0B0D11] rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-colors whitespace-nowrap"
             >
               <Download className="w-4 h-4" />
               <span>تصدير CSV</span>
@@ -507,7 +507,7 @@ export const ExportCenterView: React.FC<Props> = ({
         {/* Export All Issues PDF & CSV */}
         <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col justify-between space-y-4">
           <div className="space-y-2">
-            <div className="flex items-center gap-2 text-amber-600">
+            <div className="flex items-center gap-2 text-violet-600">
               <AlertTriangle className="w-5 h-5" />
               <h4 className="font-bold text-slate-900 dark:text-white text-sm sm:text-base">
                 سجل بلاغات وعوائق المواقع (PDF / CSV)
@@ -535,7 +535,7 @@ export const ExportCenterView: React.FC<Props> = ({
             <button
               type="button"
               onClick={handleExportIssuesCSV}
-              className="w-full py-2.5 px-4 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors whitespace-nowrap"
+              className="w-full py-2.5 px-4 bg-violet-600 hover:bg-violet-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors whitespace-nowrap"
             >
               <Download className="w-4 h-4" />
               <span>تصدير CSV</span>

@@ -224,7 +224,7 @@ export const LOG_CATEGORY_META: Record<
     labelAr: 'اعتماد مواد (MAT)',
     shortLabel: 'MAT',
     badgeClass:
-      'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800'
+      'bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/60 dark:text-violet-300 dark:border-violet-800'
   },
   RFI: {
     labelAr: 'استفسار فني (RFI)',

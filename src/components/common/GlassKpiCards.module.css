@@ -55,7 +55,7 @@
   height: 230px;
   top: -65px;
   left: 28%;
-  background: #f59e0b;
+  background: #8b5cf6;
   opacity: 0.22;
   animation: driftOrange 22s ease-in-out -10s infinite alternate;
 }
@@ -403,15 +403,15 @@
 }
 
 .tintRed {
-  --tint-rgb: 225, 29, 72;
-  --tint-hex: #e11d48;
-  --note-color: #be123c;
+  --tint-rgb: 255, 0, 0;
+  --tint-hex: #ff0000;
+  --note-color: #dc2626;
 }
 
 .tintAmber {
-  --tint-rgb: 217, 119, 6;
-  --tint-hex: #d97706;
-  --note-color: #b45309;
+  --tint-rgb: 245, 158, 11;
+  --tint-hex: #f59e0b;
+  --note-color: #d97706;
 }
 
 .tintPink {
@@ -421,15 +421,15 @@
 }
 
 .tintTeal {
-  --tint-rgb: 13, 148, 136;
-  --tint-hex: #0d9488;
-  --note-color: #0f766e;
+  --tint-rgb: 16, 185, 129;
+  --tint-hex: #10b981;
+  --note-color: #059669;
 }
 
 .tintEmerald {
-  --tint-rgb: 5, 150, 105;
-  --tint-hex: #059669;
-  --note-color: #047857;
+  --tint-rgb: 16, 185, 129;
+  --tint-hex: #10b981;
+  --note-color: #059669;
 }
 
 .tintIndigo {
@@ -445,14 +445,14 @@
 }
 
 /* ============================================================================
-   DARK MODE — Architectural Frosted Obsidian Glassmorphism (#08090C)
+   DARK MODE — Luxury Obsidian Carbon (#0B0C0E / #131417) & Elevated Charcoal / Platinum Gray
    ============================================================================ */
 :global(.dark) .stage {
   overflow: hidden;
   border-radius: 26px;
   padding: 20px 18px;
-  background-color: #08090c;
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background-color: #0b0c0e;
+  border: 1px solid #2a2b30;
   box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.04);
 }
 
@@ -461,17 +461,17 @@
 }
 
 :global(.dark) .blob {
-  filter: blur(120px);
+  filter: blur(125px);
 }
 
-/* Subtle desaturated Amber orb (right/top behind primary KPI cards) */
+/* Subtle Platinum ambient orb (right/top behind primary KPI cards) */
 :global(.dark) .blobBlue {
   width: 340px;
   height: 340px;
   top: -120px;
   right: 4%;
-  background: #f59e0b;
-  opacity: 0.16;
+  background: #b8bcc7;
+  opacity: 0.07;
 }
 
 /* Keep to 3 refined ambient orbs in Dark Mode (hide pink orb) */
@@ -479,35 +479,35 @@
   display: none;
 }
 
-/* Subtle desaturated Amber orb (center ambient refraction) */
+/* Subtle Charcoal-Silver orb (center ambient refraction) */
 :global(.dark) .blobOrange {
   width: 280px;
   height: 280px;
   bottom: -130px;
   left: 38%;
-  background: #f59e0b;
-  opacity: 0.12;
+  background: #8e94a3;
+  opacity: 0.06;
 }
 
-/* Subtle desaturated Emerald orb (left behind resolution speed KPI card) */
+/* Subtle Slate-Steel orb (left ambient depth) */
 :global(.dark) .blobTeal {
-  width: 340px;
-  height: 340px;
-  top: -100px;
+  width: 320px;
+  height: 320px;
+  top: -105px;
   left: 2%;
-  background: #10b981;
-  opacity: 0.15;
+  background: #6c7282;
+  opacity: 0.07;
 }
 
 :global(.dark) .card {
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background-color: rgba(255, 255, 255, 0.035);
+  border: 1px solid #2a2b30;
+  background-color: rgba(19, 20, 23, 0.88);
   background-image: none;
-  -webkit-backdrop-filter: blur(16px) saturate(140%);
-  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(125%);
+  backdrop-filter: blur(16px) saturate(125%);
   box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.12),
-    0 8px 32px rgba(0, 0, 0, 0.35);
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.07),
+    0 10px 32px rgba(0, 0, 0, 0.45);
   transition:
     background-color 0.25s ease,
     border-color 0.25s ease,
@@ -515,23 +515,23 @@
 }
 
 :global(.dark) .cardTiltWrap:hover .card {
-  background-color: rgba(255, 255, 255, 0.055);
-  border-color: rgba(255, 255, 255, 0.16);
+  background-color: rgba(30, 32, 39, 0.95);
+  border-color: #3f434f;
   box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.15),
-    0 12px 36px rgba(0, 0, 0, 0.42);
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.09),
+    0 12px 36px rgba(0, 0, 0, 0.52);
 }
 
 :global(.dark) .cardSelected,
 :global(.dark) .cardTiltWrapInteractive:focus-visible .card {
-  background-color: rgba(255, 255, 255, 0.055);
-  border-color: rgba(var(--tint-rgb), 0.38);
+  background-color: rgba(36, 38, 45, 0.96);
+  border-color: #555a69;
   box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.15),
-    0 8px 32px rgba(0, 0, 0, 0.38);
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.12),
+    0 8px 32px rgba(0, 0, 0, 0.48);
 }
 
-/* Subtle 2px semantic top-edge accent gradient fading cleanly at the corners */
+/* Subtle 2px top-edge platinum accent gradient fading cleanly at the corners */
 :global(.dark) .card::before {
   display: block;
   top: 0;
@@ -539,13 +539,13 @@
   right: 0;
   bottom: auto;
   height: 2px;
-  opacity: 0.92;
+  opacity: 0.85;
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(var(--tint-rgb), 0.28) 16%,
+    rgba(var(--tint-rgb), 0.22) 16%,
     var(--tint-hex) 50%,
-    rgba(var(--tint-rgb), 0.28) 84%,
+    rgba(var(--tint-rgb), 0.22) 84%,
     transparent 100%
   );
   transition: opacity 0.25s ease;
@@ -561,41 +561,111 @@
 }
 
 :global(.dark) .title {
-  color: #d4d4d8;
+  color: #d6d8de;
 }
 
 :global(.dark) .iconBox {
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(var(--tint-rgb), 0.2);
+  background: rgba(30, 32, 39, 0.92);
+  border: 1px solid #363944;
   color: var(--tint-hex);
-  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
 }
 
 :global(.dark) .cardTiltWrap:hover .iconBox {
-  background: rgba(255, 255, 255, 0.075);
-  border-color: rgba(var(--tint-rgb), 0.34);
-  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.12);
+  background: rgba(36, 38, 45, 0.96);
+  border-color: #4a4e5c;
+  color: #f8f9fa;
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.1);
 }
 
 :global(.dark) .number,
 :global(.dark) .numberCode,
 :global(.dark) .numberTinted {
-  color: #f4f4f5;
+  color: #f4f4f6;
   text-shadow: none;
+}
+
+:global(.dark) .number.darkValueCyan,
+:global(.dark) .numberCode.darkValueCyan,
+:global(.dark) .unitMono.darkValueCyan {
+  color: #38bdf8;
+}
+
+:global(.dark) .number.darkValueEmerald,
+:global(.dark) .numberCode.darkValueEmerald,
+:global(.dark) .unitMono.darkValueEmerald {
+  color: #10b981;
+}
+
+:global(.dark) .number.darkValueMint,
+:global(.dark) .numberCode.darkValueMint,
+:global(.dark) .unitMono.darkValueMint {
+  color: #10b981;
+}
+
+:global(.dark) .number.darkValueTeal,
+:global(.dark) .numberCode.darkValueTeal,
+:global(.dark) .unitMono.darkValueTeal {
+  color: #10b981;
+}
+
+:global(.dark) .number.darkValueAmber,
+:global(.dark) .numberCode.darkValueAmber,
+:global(.dark) .unitMono.darkValueAmber {
+  color: #f59e0b;
+}
+
+:global(.dark) .number.darkValueOrange,
+:global(.dark) .numberCode.darkValueOrange,
+:global(.dark) .unitMono.darkValueOrange {
+  color: #f59e0b;
+}
+
+:global(.dark) .number.darkValueRose,
+:global(.dark) .numberCode.darkValueRose,
+:global(.dark) .unitMono.darkValueRose {
+  color: #f472b6;
+}
+
+:global(.dark) .number.darkValueViolet,
+:global(.dark) .numberCode.darkValueViolet,
+:global(.dark) .unitMono.darkValueViolet,
+:global(.dark) .number.darkValueLavender,
+:global(.dark) .numberCode.darkValueLavender,
+:global(.dark) .unitMono.darkValueLavender {
+  color: #a78bfa;
+}
+
+:global(.dark) .number.darkValueRed,
+:global(.dark) .numberCode.darkValueRed,
+:global(.dark) .unitMono.darkValueRed {
+  color: #ff0000;
+}
+
+:global(.dark) .number.darkValueCrimson,
+:global(.dark) .numberCode.darkValueCrimson,
+:global(.dark) .unitMono.darkValueCrimson {
+  color: #ff0000;
+}
+
+:global(.dark) .number.darkValueSky,
+:global(.dark) .numberCode.darkValueSky,
+:global(.dark) .unitMono.darkValueSky {
+  color: #7dd3fc;
 }
 
 :global(.dark) .unit,
 :global(.dark) .unitMono {
-  color: #a1a1aa;
+  color: #a3a6b0;
 }
 
 :global(.dark) .noteRow {
   font-weight: 500;
-  color: #d4d4d8;
+  color: #d6d8de;
 }
 
 :global(.dark) .noteCalmGray {
-  color: #a1a1aa;
+  color: #a3a6b0;
 }
 
 :global(.dark) .noteDot {
@@ -603,61 +673,57 @@
 }
 
 :global(.dark) .noteDotCalmGray {
-  background-color: #a1a1aa;
+  background-color: #a3a6b0;
   box-shadow: none;
 }
 
-/* Reports / Primary: Warm Amber #F59E0B */
+/* Unified Dark Mode Tints: Elevated Charcoal & Platinum Light Gray */
 :global(.dark) .tintBlue {
-  --tint-rgb: 245, 158, 11;
-  --tint-hex: #f59e0b;
-  --note-color: #f59e0b;
+  --tint-rgb: 214, 216, 222;
+  --tint-hex: #d6d8de;
+  --note-color: #d6d8de;
 }
 
-/* Urgent Issues: Muted Coral Red #F87171 */
 :global(.dark) .tintRed {
-  --tint-rgb: 248, 113, 113;
-  --tint-hex: #f87171;
-  --note-color: #f87171;
+  --tint-rgb: 184, 188, 199;
+  --tint-hex: #b8bcc7;
+  --note-color: #d6d8de;
 }
 
-/* Total Blockers: Muted Amber #FBBF24 */
 :global(.dark) .tintAmber {
-  --tint-rgb: 251, 191, 36;
-  --tint-hex: #fbbf24;
-  --note-color: #fbbf24;
+  --tint-rgb: 214, 216, 222;
+  --tint-hex: #d6d8de;
+  --note-color: #d6d8de;
 }
 
-/* Overdue Tasks: Muted Rose/Orange #FB923C */
 :global(.dark) .tintPink {
-  --tint-rgb: 251, 146, 60;
-  --tint-hex: #fb923c;
-  --note-color: #fb923c;
+  --tint-rgb: 184, 188, 199;
+  --tint-hex: #b8bcc7;
+  --note-color: #d6d8de;
 }
 
-/* Resolution Speed: Muted Emerald #34D399 */
 :global(.dark) .tintTeal {
-  --tint-rgb: 52, 211, 153;
-  --tint-hex: #34d399;
-  --note-color: #34d399;
+  --tint-rgb: 214, 216, 222;
+  --tint-hex: #d6d8de;
+  --note-color: #d6d8de;
 }
 
 :global(.dark) .tintEmerald {
-  --tint-rgb: 52, 211, 153;
-  --tint-hex: #34d399;
-  --note-color: #34d399;
+  --tint-rgb: 214, 216, 222;
+  --tint-hex: #d6d8de;
+  --note-color: #d6d8de;
 }
 
 :global(.dark) .tintIndigo {
-  --tint-rgb: 161, 161, 170;
-  --tint-hex: #a1a1aa;
-  --note-color: #a1a1aa;
+  --tint-rgb: 163, 166, 176;
+  --tint-hex: #a3a6b0;
+  --note-color: #a3a6b0;
 }
 
 :global(.dark) .tintSlate {
-  --tint-rgb: 161, 161, 170;
-  --tint-hex: #a1a1aa;
-  --note-color: #a1a1aa;
+  --tint-rgb: 163, 166, 176;
+  --tint-hex: #a3a6b0;
+  --note-color: #a3a6b0;
 }
 
 @media (max-width: 1023px) {
@@ -707,11 +773,11 @@
   }
 
   :global(.dark) .card {
-    background-color: #121212;
-    border: 1px solid #262626;
+    background-color: #131417;
+    border: 1px solid #2a2b30;
     box-shadow:
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.07),
-      0 4px 14px rgba(0, 0, 0, 0.3);
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.06),
+      0 4px 14px rgba(0, 0, 0, 0.36);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }

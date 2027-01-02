@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback, lazy, Suspense } from 'react';
 import {
   Loader2,
   BellRing,
@@ -22,70 +22,44 @@ import {
 } from './components/layout/AppSidebar';
 import { MobileGlassDock } from './components/layout/MobileGlassDock';
 import { LoginScreen } from './components/common/LoginScreen';
-import { NotificationsDrawer } from './components/common/NotificationsDrawer';
-import { SettingsModal } from './components/common/SettingsModal';
-import { ShareAppModal } from './components/common/ShareAppModal';
-import { UserProfileView } from './components/common/UserProfileView';
+import { isAdminAuthoredReport } from './components/common/SeenStatusBadge';
+import {
+  screenLoaders,
+  modalLoaders,
+  prefetchTab,
+  scheduleIdlePrefetch
+} from './utils/screenPrefetch';
 
-// Site User Views
-import { DailyReportForm } from './components/site/DailyReportForm';
-import { IssueReportForm } from './components/site/IssueReportForm';
-import { MySubmissionsView } from './components/site/MySubmissionsView';
-import { MyTasksView } from './components/site/MyTasksView';
+// Lazy-loaded drawers & modals (loaded only when opened)
+const NotificationsDrawer = lazy(modalLoaders.notifications);
+const SettingsModal = lazy(modalLoaders.settings);
+const ShareAppModal = lazy(modalLoaders.share);
 
-// Admin Views
-import { AdminDashboard } from './components/admin/AdminDashboard';
-import { AdminIssuesView } from './components/admin/AdminIssuesView';
-import { AdminTasksView } from './components/admin/AdminTasksView';
-import { AdminUsersView } from './components/admin/AdminUsersView';
+// Lazy-loaded role & shared views (code-split + prefetched on hover & idle)
+const DailyReportForm = lazy(screenLoaders['daily-report']);
+const IssueReportForm = lazy(screenLoaders['report-issue']);
+const MySubmissionsView = lazy(screenLoaders['my-submissions']);
+const MyTasksView = lazy(screenLoaders['my-tasks']);
 
-// Lazy-loaded heavy views (code-split)
-const ExecutedWorksView = lazy(() =>
-  import('./components/common/ExecutedWorksView').then((m) => ({ default: m.ExecutedWorksView }))
-);
-const SiteDeliverablesView = lazy(() =>
-  import('./components/common/SiteDeliverablesView').then((m) => ({ default: m.SiteDeliverablesView }))
-);
-const PersonalNotesView = lazy(() =>
-  import('./components/common/PersonalNotesView').then((m) => ({ default: m.PersonalNotesView }))
-);
-const MyExpensesView = lazy(() =>
-  import('./components/common/MyExpensesView').then((m) => ({ default: m.MyExpensesView }))
-);
-const AdminReportsView = lazy(() =>
-  import('./components/admin/AdminReportsView').then((m) => ({ default: m.AdminReportsView }))
-);
-const SubmittalTrackerView = lazy(() =>
-  import('./components/admin/SubmittalTrackerView').then((m) => ({ default: m.SubmittalTrackerView }))
-);
-const AdminProjectsView = lazy(() =>
-  import('./components/admin/AdminProjectsView').then((m) => ({ default: m.AdminProjectsView }))
-);
-const ExportCenterView = lazy(() =>
-  import('./components/admin/ExportCenterView').then((m) => ({ default: m.ExportCenterView }))
-);
-const AdminExcelLogsView = lazy(() =>
-  import('./components/admin/AdminExcelLogsView').then((m) => ({ default: m.AdminExcelLogsView }))
-);
-const ExcelLogsDashboardView = lazy(() =>
-  import('./components/admin/ExcelLogsDashboardView').then((m) => ({
-    default: m.ExcelLogsDashboardView
-  }))
-);
-const ExcelLogsUploadCenterView = lazy(() =>
-  import('./components/admin/ExcelLogsUploadCenterView').then((m) => ({
-    default: m.ExcelLogsUploadCenterView
-  }))
-);
-const ProjectReviewsView = lazy(() =>
-  import('./components/common/ProjectReviewsView').then((m) => ({ default: m.ProjectReviewsView }))
-);
-const ProjectArchiveView = lazy(() =>
-  import('./components/admin/ProjectArchiveView').then((m) => ({ default: m.ProjectArchiveView }))
-);
-const EducationHubView = lazy(() =>
-  import('./components/common/EducationHubView').then((m) => ({ default: m.EducationHubView }))
-);
+const AdminDashboard = lazy(screenLoaders.dashboard);
+const AdminIssuesView = lazy(screenLoaders.issues);
+const AdminTasksView = lazy(screenLoaders.tasks);
+const AdminUsersView = lazy(screenLoaders.users);
+const AdminReportsView = lazy(screenLoaders.reports);
+const SubmittalTrackerView = lazy(screenLoaders['submittal-tracker']);
+const AdminProjectsView = lazy(screenLoaders.projects);
+const ExportCenterView = lazy(screenLoaders['export-center']);
+const AdminExcelLogsView = lazy(screenLoaders['excel-logs']);
+const ExcelLogsDashboardView = lazy(screenLoaders['excel-logs-dashboard']);
+const ExcelLogsUploadCenterView = lazy(screenLoaders['excel-logs-upload-center']);
+const ProjectArchiveView = lazy(screenLoaders['project-archive']);
+
+const ExecutedWorksView = lazy(screenLoaders['executed-works']);
+const SiteDeliverablesView = lazy(screenLoaders['site-deliverables']);
+const PersonalNotesView = lazy(screenLoaders['personal-notes']);
+const MyExpensesView = lazy(screenLoaders['my-expenses']);
+const EducationHubView = lazy(screenLoaders.education);
+const UserProfileView = lazy(screenLoaders.profile);
 
 import { dataService } from './services/dataService';
 import {
@@ -103,11 +77,14 @@ import {
   getDefaultLandingTab,
   isArchivePilotProject,
   isProjectScopedTab,
-  isViewOnlyUser
+  isViewOnlyUser,
+  canExportPdf
 } from './utils/accessControl';
 import {
   showBrowserNotification,
-  playSubtleNotificationChime
+  initNotificationAudioUnlock,
+  playNotificationSoundForEvent,
+  resolveNotificationSoundKind
 } from './utils/browserNotifications';
 import { applyBrandColorToDocument } from './utils/brandTheme';
 import {
@@ -123,8 +100,6 @@ import {
   SiteDeliverable,
   PersonalNote,
   PersonalExpense,
-  ProjectReviewItem,
-  ReviewOnlyProject,
   SharedExcelLogFile
 } from './types';
 import { getTodayDateStr } from './seedData';
@@ -203,12 +178,6 @@ export default function App() {
   const [personalExpenses, setPersonalExpenses] = useState<PersonalExpense[]>(() =>
     dataService.getPersonalExpenses()
   );
-  const [reviewProjects, setReviewProjects] = useState<ReviewOnlyProject[]>(() =>
-    dataService.getReviewProjects()
-  );
-  const [projectReviews, setProjectReviews] = useState<ProjectReviewItem[]>(() =>
-    dataService.getProjectReviews()
-  );
   const [sharedLogs, setSharedLogs] = useState<SharedExcelLogFile[]>(() =>
     dataService.getSharedExcelLogs()
   );
@@ -232,7 +201,7 @@ export default function App() {
   const toastTimerRef = useRef<number | null>(null);
   const autoInitSiteProjectUidRef = useRef<string | null>(null);
 
-  // Sync dark mode class with HTML element
+  // Sync dark mode class with HTML element & keep brand/browser chrome synchronized
   useEffect(() => {
     if (darkMode) {
       document.documentElement.classList.add('dark');
@@ -249,12 +218,8 @@ export default function App() {
         // ignore storage errors
       }
     }
-  }, [darkMode]);
-
-  // Sync custom Brand Color CSS variables globally across buttons & menus
-  useEffect(() => {
     applyBrandColorToDocument(brandColor);
-  }, [brandColor]);
+  }, [darkMode, brandColor]);
 
   // Subscribe to global Firestore daily write quota exhaustion state
   useEffect(() => {
@@ -303,10 +268,12 @@ export default function App() {
           timeoutPromise
         ]);
         if (!active) return;
+        const landingTab = getDefaultLandingTab(resolvedProfile);
+        prefetchTab(landingTab);
         setAuthError(null);
         setAuthTimedOut(false);
         setCurrentUser(resolvedProfile);
-        setActiveTab(getDefaultLandingTab(resolvedProfile));
+        setActiveTab(landingTab);
       } catch (err) {
         if (!active) return;
         const code = err instanceof Error ? err.message : '';
@@ -375,8 +342,6 @@ export default function App() {
       setNotifications(dataService.getNotifications(activeUser));
       setPersonalNotes(dataService.getPersonalNotes(activeUser?.id));
       setPersonalExpenses(dataService.getPersonalExpenses(activeUser));
-      setReviewProjects(dataService.getReviewProjects());
-      setProjectReviews(dataService.getProjectReviews());
       setSharedLogs(dataService.getSharedExcelLogs());
       setStalledDays(dataService.getStalledDaysThreshold());
       setCutoffHour(dataService.getCutoffHour());
@@ -434,7 +399,7 @@ export default function App() {
           // ignore history errors in sandboxed iframes
         }
       }
-      if (isProjectScopedTab(nextTab) && !selectedProjectId) {
+      if (isProjectScopedTab(nextTab) && nextTab !== 'reports' && !selectedProjectId) {
         const accessible = projects
           .filter((p) => canAccessProject(currentUser, p.id))
           .sort((a, b) => {
@@ -448,13 +413,14 @@ export default function App() {
     }
   }, [currentUser, activeTab, projects, selectedProjectId]);
 
-  // Auto-select the first assigned project on initial login when landing on a project-scoped tab
+  // Auto-select the first assigned project on initial login when landing on a strictly project-scoped tab
   useEffect(() => {
     if (!currentUser) {
       autoInitSiteProjectUidRef.current = null;
       return;
     }
     if (autoInitSiteProjectUidRef.current === currentUser.id) return;
+    if (activeTab === 'reports') return;
     if (currentUser.role !== 'site' && !isProjectScopedTab(activeTab)) return;
     const accessible = projects
       .filter((p) => canAccessProject(currentUser, p.id))
@@ -467,28 +433,39 @@ export default function App() {
     setSelectedProjectId((prev) => prev || accessible[0].id);
   }, [currentUser, projects, activeTab]);
 
-  // Real-time live notifications (in-app toast + chime + Web Notification)
+  // Unlock Web Audio on first user interaction so live real-time alerts play reliably
+  useEffect(() => {
+    return initNotificationAudioUnlock();
+  }, []);
+
+  // Real-time live notifications (in-app toast + distinct instant audio + Web Notification)
   useEffect(() => {
     if (!currentUser) return;
     const unsubscribeLive = dataService.subscribeToLiveNotifications((notif) => {
+      const soundKind = playNotificationSoundForEvent(notif);
       setLiveToast(notif);
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
       }
+      const durationMs = soundKind === 'urgent_issue' ? 11000 : 7500;
       toastTimerRef.current = window.setTimeout(() => {
         setLiveToast(null);
         toastTimerRef.current = null;
-      }, 7000);
+      }, durationMs);
 
-      playSubtleNotificationChime();
-      showBrowserNotification(notif.title, notif.message, () => {
-        dataService.markNotificationAsRead(notif.id);
-        if (notif.linkTab) {
-          setActiveTab(notif.linkTab);
-        } else {
-          setIsNotificationsOpen(true);
-        }
-      });
+      showBrowserNotification(
+        notif.title,
+        notif.message,
+        () => {
+          dataService.markNotificationAsRead(notif.id);
+          if (notif.linkTab) {
+            setActiveTab(notif.linkTab);
+          } else {
+            setIsNotificationsOpen(true);
+          }
+        },
+        { requireInteraction: soundKind === 'urgent_issue' }
+      );
     });
 
     return () => {
@@ -500,7 +477,8 @@ export default function App() {
     };
   }, [currentUser?.id]);
 
-  // Preload shared Excel log metadata once per authenticated session so header search always covers uploaded logs
+  // Preload shared Excel log metadata after initial screen settles so header search covers uploaded logs
+  // without competing with critical startup rendering
   useEffect(() => {
     if (!currentUser) return;
     const canSeeLogs =
@@ -509,8 +487,100 @@ export default function App() {
       canAccessTab(currentUser, 'excel-logs-dashboard') ||
       canAccessTab(currentUser, 'excel-logs-upload-center');
     if (!canSeeLogs) return;
-    void dataService.fetchSharedExcelLogsFromFirestore().catch(() => undefined);
+    const timer = window.setTimeout(() => {
+      void dataService.fetchSharedExcelLogsFromFirestore().catch(() => undefined);
+    }, 1200);
+    return () => window.clearTimeout(timer);
   }, [currentUser?.id, currentUser?.role]);
+
+  // Smart idle background prefetch for the user's most-used next tabs
+  useEffect(() => {
+    if (!currentUser) return;
+    const candidateTabs =
+      currentUser.role === 'admin'
+        ? [
+            'reports',
+            'excel-logs-dashboard',
+            'excel-logs',
+            'tasks',
+            'issues',
+            'submittal-tracker'
+          ]
+        : [
+            'my-submissions',
+            'reports',
+            'my-tasks',
+            'site-deliverables',
+            'executed-works',
+            'excel-logs'
+          ];
+    const allowedTabs = candidateTabs.filter(
+      (tabId) => tabId !== activeTab && canAccessTab(currentUser, tabId)
+    );
+    return scheduleIdlePrefetch(allowedTabs, 1600);
+  }, [currentUser?.id, currentUser?.role]);
+
+  // Background delivery receipts (✓) when a site user has the app open and visible
+  useEffect(() => {
+    if (!currentUser || currentUser.role !== 'site') return;
+
+    const markVisibleDeliveries = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+
+      const undeliveredTaskIds = tasks
+        .filter(
+          (t) =>
+            canAccessProject(currentUser, t.projectId) &&
+            (!t.assignedToUserId || t.assignedToUserId === currentUser.id) &&
+            !t.seenBy?.[currentUser.id] &&
+            !t.deliveredBy?.[currentUser.id]
+        )
+        .map((t) => t.id);
+
+      if (undeliveredTaskIds.length > 0) {
+        void dataService.markTasksAsDelivered(undeliveredTaskIds, currentUser);
+      }
+
+      const undeliveredAdminReportIds = reports
+        .filter(
+          (r) =>
+            canAccessProject(currentUser, r.projectId) &&
+            isAdminAuthoredReport(r, users) &&
+            !r.seenBy?.[currentUser.id] &&
+            !r.deliveredBy?.[currentUser.id]
+        )
+        .map((r) => r.id);
+
+      if (undeliveredAdminReportIds.length > 0) {
+        void dataService.markReportsAsDelivered(undeliveredAdminReportIds, currentUser);
+      }
+
+      const announcementsList = dataService.getAnnouncements();
+      const undeliveredAnnouncementIds = announcementsList
+        .filter((a) => {
+          const targetsUser =
+            !Array.isArray(a.targetProjects) ||
+            a.targetProjects.length === 0 ||
+            a.targetProjects.some((pid) => canAccessProject(currentUser, pid));
+          return (
+            targetsUser &&
+            !a.seenBy?.[currentUser.id] &&
+            !a.deliveredBy?.[currentUser.id]
+          );
+        })
+        .map((a) => a.id);
+
+      if (undeliveredAnnouncementIds.length > 0) {
+        void dataService.markAnnouncementsAsDelivered(undeliveredAnnouncementIds, currentUser);
+      }
+    };
+
+    markVisibleDeliveries();
+    document.addEventListener('visibilitychange', markVisibleDeliveries);
+    return () => {
+      document.removeEventListener('visibilitychange', markVisibleDeliveries);
+    };
+  }, [currentUser, tasks, reports, users]);
 
   const handleLogout = async () => {
     setIsNotificationsOpen(false);
@@ -525,7 +595,7 @@ export default function App() {
     await signOutUser().catch(() => undefined);
   };
 
-  const handleToggleSidebarCollapse = () => {
+  const handleToggleSidebarCollapse = useCallback(() => {
     setIsSidebarCollapsed((prev) => {
       const next = !prev;
       try {
@@ -535,25 +605,35 @@ export default function App() {
       }
       return next;
     });
-  };
+  }, []);
 
-  const handleNavigateGlobalTab = (tabId: string) => {
-    if (currentUser && !canAccessTab(currentUser, tabId)) return;
-    setSelectedProjectId(null);
-    setProjectSelectionTick((prev) => prev + 1);
-    setActiveTab(tabId);
-  };
+  const handleNavigateGlobalTab = useCallback(
+    (tabId: string) => {
+      if (currentUser && !canAccessTab(currentUser, tabId)) return;
+      setSelectedProjectId(null);
+      setProjectSelectionTick((prev) => prev + 1);
+      setActiveTab(tabId);
+    },
+    [currentUser]
+  );
 
-  const handleSelectProjectTab = (projectId: string, tabId: ProjectScopedTabId) => {
-    if (currentUser && !canAccessTab(currentUser, tabId)) return;
-    if (tabId === 'project-archive') {
-      const targetProject = projects.find((p) => p.id === projectId) || null;
-      if (!canAccessProjectArchive(currentUser, targetProject)) return;
-    }
-    setSelectedProjectId(projectId);
-    setProjectSelectionTick((prev) => prev + 1);
-    setActiveTab(tabId);
-  };
+  const handleSelectProjectTab = useCallback(
+    (projectId: string, tabId: ProjectScopedTabId) => {
+      if (currentUser && !canAccessTab(currentUser, tabId)) return;
+      if (tabId === 'project-archive') {
+        const targetProject = projects.find((p) => p.id === projectId) || null;
+        if (!canAccessProjectArchive(currentUser, targetProject)) return;
+      }
+      setSelectedProjectId(projectId);
+      setProjectSelectionTick((prev) => prev + 1);
+      setActiveTab(tabId);
+    },
+    [currentUser, projects]
+  );
+
+  const handleCloseMobileSidebar = useCallback(() => {
+    setIsMobileSidebarOpen(false);
+  }, []);
 
   const handleSelectGlobalSearchResult = (target: GlobalSearchResultTarget) => {
     if (!currentUser || !canAccessTab(currentUser, target.tabId)) return;
@@ -627,10 +707,73 @@ export default function App() {
     return ok;
   };
 
+  // Memoized derived sidebar/badge counts so unrelated collection updates avoid recomputing & re-rendering
+  const urgentIssuesCount = useMemo(() => {
+    if (!currentUser) return 0;
+    return issues.filter(
+      (i) => i.priority === 'urgent' && i.status !== 'resolved' && canAccessProject(currentUser, i.projectId)
+    ).length;
+  }, [issues, currentUser]);
+
+  const userOpenTasksCount = useMemo(() => {
+    if (!currentUser) return 0;
+    return tasks.filter(
+      (t) =>
+        t.status !== 'done' &&
+        canAccessProject(currentUser, t.projectId) &&
+        (currentUser.role === 'admin' || !t.assignedToUserId || t.assignedToUserId === currentUser.id)
+    ).length;
+  }, [tasks, currentUser]);
+
+  const { pendingDeliverablesCount, pendingDeliverablesByProject } = useMemo(() => {
+    if (!currentUser) {
+      return {
+        pendingDeliverablesCount: 0,
+        pendingDeliverablesByProject: {} as Record<string, number>
+      };
+    }
+    let count = 0;
+    const byProject: Record<string, number> = {};
+    siteDeliverables.forEach((d) => {
+      if (
+        d.status === 'pending_receipt' &&
+        (d.senderId === currentUser.id || canAccessProject(currentUser, d.projectId))
+      ) {
+        count += 1;
+        byProject[d.projectId] = (byProject[d.projectId] || 0) + 1;
+      }
+    });
+    return { pendingDeliverablesCount: count, pendingDeliverablesByProject: byProject };
+  }, [siteDeliverables, currentUser]);
+
+  const personalNotesPendingCount = useMemo(() => {
+    if (!currentUser) return 0;
+    const todayDateStr = getTodayDateStr();
+    return personalNotes.filter(
+      (n) => n.userId === currentUser.id && !n.isCompleted && n.noteDate <= todayDateStr
+    ).length;
+  }, [personalNotes, currentUser]);
+
+  const sidebarProjects = useMemo(() => {
+    if (!currentUser) return [] as Project[];
+    return currentUser.role === 'admin'
+      ? projects
+      : projects.filter((p) => canAccessProject(currentUser, p.id));
+  }, [projects, currentUser]);
+
+  const handleOpenSubmittalTrackerProject = useCallback((projectId?: string) => {
+    if (projectId) {
+      setSelectedProjectId(projectId);
+      setProjectSelectionTick((t) => t + 1);
+    }
+    setActiveTab('submittal-tracker');
+    setIsMobileSidebarOpen(false);
+  }, []);
+
   // Loading Screen while resolving Firebase Auth session
   if (authChecking) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-[#E9EEF5] dark:bg-[#08090C] text-slate-800 dark:text-[#F4F4F5] p-4">
+      <div className="min-h-screen flex flex-col items-center justify-center bg-[#E9EEF5] dark:bg-[#0B0C0E] text-slate-800 dark:text-[#F4F4F6] p-4">
         <div className="flex flex-col items-center mb-5">
           <img
             src="/assets/aistudio/Generated_Image_December_25__2026_-_1_46PM_13d69df3.png"
@@ -644,13 +787,13 @@ export default function App() {
           />
           <span
             dir="ltr"
-            className="mt-2 font-mono text-[10px] sm:text-xs px-2.5 py-0.5 rounded-full font-bold tracking-wider bg-white text-blue-700 border border-[#D8E1EE] shadow-xs dark:bg-[#F59E0B]/10 dark:text-[#F59E0B] dark:border-[#F59E0B]/30 dark:shadow-none"
+            className="mt-2 font-mono text-[10px] sm:text-xs px-2.5 py-0.5 rounded-full font-bold tracking-wider bg-white text-blue-700 border border-[#D8E1EE] shadow-xs dark:bg-[#1E2027] dark:text-[#D6D8DE] dark:border-[#363944] dark:shadow-none"
           >
             DC DEPARTMENT
           </span>
         </div>
-        <div className="flex items-center gap-2.5 text-sm font-bold text-slate-700 dark:text-[#A1A1AA]">
-          <Loader2 className="w-4 h-4 animate-spin text-blue-600 dark:text-[#F59E0B]" />
+        <div className="flex items-center gap-2.5 text-sm font-bold text-slate-700 dark:text-[#A3A6B0]">
+          <Loader2 className="w-4 h-4 animate-spin text-blue-600 dark:text-[#D6D8DE]" />
           <span>جاري التحقق من جلسة الدخول والصلاحيات...</span>
         </div>
       </div>
@@ -661,9 +804,9 @@ export default function App() {
     <div
       role="status"
       aria-live="polite"
-      className="w-full bg-amber-50 dark:bg-amber-950/90 border-b border-amber-200 dark:border-amber-800 px-4 py-2 text-amber-900 dark:text-amber-200 text-xs sm:text-sm font-bold flex items-center justify-center gap-2"
+      className="w-full bg-violet-50 dark:bg-violet-950/90 border-b border-violet-200 dark:border-violet-800 px-4 py-2 text-violet-900 dark:text-violet-200 text-xs sm:text-sm font-bold flex items-center justify-center gap-2"
     >
-      <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
+      <AlertTriangle className="w-4 h-4 shrink-0 text-violet-600 dark:text-violet-400" />
       <span>قاعدة البيانات وصلت الحد اليومي للكتابة</span>
     </div>
   ) : null;
@@ -687,55 +830,15 @@ export default function App() {
     );
   }
 
-  // Urgent & task counts scoped by role and project access
-  const urgentIssuesCount = issues.filter(
-    (i) => i.priority === 'urgent' && i.status !== 'resolved' && canAccessProject(currentUser, i.projectId)
-  ).length;
-
-  const userOpenTasksCount = tasks.filter(
-    (t) =>
-      t.status !== 'done' &&
-      canAccessProject(currentUser, t.projectId) &&
-      (currentUser.role === 'admin' || !t.assignedToUserId || t.assignedToUserId === currentUser.id)
-  ).length;
-
-  const pendingDeliverablesCount = siteDeliverables.filter(
-    (d) =>
-      d.status === 'pending_receipt' &&
-      (d.senderId === currentUser.id || canAccessProject(currentUser, d.projectId))
-  ).length;
-
   const canAccessExecutedWorks = canAccessExecutedWorksTab(currentUser);
   const canAccessSiteDeliverables = canAccessSiteDeliverablesTab(currentUser);
   const isViewOnly = isViewOnlyUser(currentUser);
-
-  const todayDateStr = getTodayDateStr();
-  const personalNotesPendingCount = personalNotes.filter(
-    (n) => n.userId === currentUser.id && !n.isCompleted && n.noteDate <= todayDateStr
-  ).length;
-
-  // Projects visible in the sidebar (all for admin, assigned for site)
-  const sidebarProjects =
-    currentUser.role === 'admin'
-      ? projects
-      : projects.filter((p) => canAccessProject(currentUser, p.id));
 
   // Ensure selectedProjectId remains valid if projects update
   const activeSelectedProject = selectedProjectId
     ? projects.find((p) => p.id === selectedProjectId) || null
     : null;
   const effectiveProjectId = activeSelectedProject ? activeSelectedProject.id : null;
-
-  const pendingDeliverablesByProject: Record<string, number> = {};
-  siteDeliverables.forEach((d) => {
-    if (
-      d.status === 'pending_receipt' &&
-      (d.senderId === currentUser.id || canAccessProject(currentUser, d.projectId))
-    ) {
-      pendingDeliverablesByProject[d.projectId] =
-        (pendingDeliverablesByProject[d.projectId] || 0) + 1;
-    }
-  });
 
   const TAB_LABELS: Record<string, string> = {
     dashboard: 'المؤشرات',
@@ -747,7 +850,6 @@ export default function App() {
     'excel-logs-dashboard': 'لوحة تحليل اللوجات',
     'excel-logs-upload-center': 'مركز رفع اللوجات',
     'project-archive': 'أرشيف المشروع',
-    'project-reviews': 'المراجعة والتقارير',
     issues: 'المشكلات',
     tasks: 'المهام',
     projects: 'إدارة المشاريع',
@@ -768,7 +870,7 @@ export default function App() {
   ).find((t) => t.id === activeTab);
 
   return (
-    <div className="min-h-[100dvh] flex flex-col overflow-x-clip bg-[#E9EEF5] dark:bg-[#08090C] text-slate-800 dark:text-[#F4F4F5] transition-colors font-sans antialiased">
+    <div className="min-h-[100dvh] flex flex-col overflow-x-clip bg-[#E9EEF5] dark:bg-[#0B0C0E] text-slate-800 dark:text-[#F4F4F6] transition-colors font-sans antialiased">
       {/* Right Vertical Collapsible Sidebar (RTL) */}
       <AppSidebar
         currentUser={currentUser}
@@ -779,9 +881,10 @@ export default function App() {
         isCollapsed={isSidebarCollapsed}
         onToggleCollapse={handleToggleSidebarCollapse}
         isMobileOpen={isMobileSidebarOpen}
-        onCloseMobile={() => setIsMobileSidebarOpen(false)}
+        onCloseMobile={handleCloseMobileSidebar}
         onSelectTab={handleNavigateGlobalTab}
         onSelectProjectTab={handleSelectProjectTab}
+        onPrefetchTab={prefetchTab}
         urgentIssuesCount={urgentIssuesCount}
         openTasksCount={userOpenTasksCount}
         pendingDeliverablesCount={pendingDeliverablesCount}
@@ -833,27 +936,27 @@ export default function App() {
         <div
           className={`${
             activeSelectedProject && activeSubTabInfo ? 'block' : 'hidden lg:block'
-          } bg-white dark:bg-[#0F0F0F] border-b border-[#D8E1EE] dark:border-[#262626] shadow-[0_1px_4px_rgba(15,23,42,0.04)] dark:shadow-none px-2.5 sm:px-5 lg:px-6 py-2 sm:py-2.5`}
+          } bg-white dark:bg-[#0E0F12] border-b border-[#D8E1EE] dark:border-[#2A2B30] shadow-[0_1px_4px_rgba(15,23,42,0.04)] dark:shadow-none px-2.5 sm:px-5 lg:px-6 py-2 sm:py-2.5`}
         >
           <div className="w-full flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0 text-xs sm:text-sm">
               {activeSelectedProject && activeSubTabInfo ? (
                 <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
-                  <span className="text-slate-500 dark:text-[#A1A1AA] font-semibold">
+                  <span className="text-slate-500 dark:text-[#A3A6B0] font-semibold">
                     المشاريع
                   </span>
                   <ChevronLeft className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-blue-50 dark:bg-[#F59E0B]/10 text-blue-700 dark:text-[#F59E0B] border border-blue-200/80 dark:border-[#F59E0B]/30 font-extrabold truncate max-w-[200px] sm:max-w-xs">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-blue-50 dark:bg-[#1E2027] text-blue-700 dark:text-[#F4F4F6] border border-blue-200/80 dark:border-[#363944] font-extrabold truncate max-w-[200px] sm:max-w-xs">
                     <Building2 className="w-3.5 h-3.5 shrink-0" />
                     <span className="truncate">{activeSelectedProject.name}</span>
                   </span>
                   <ChevronLeft className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                  <span className="font-extrabold text-slate-900 dark:text-[#F4F4F5]">
+                  <span className="font-extrabold text-slate-900 dark:text-[#F4F4F6]">
                     {activeSubTabInfo.label}
                   </span>
                 </div>
               ) : (
-                <span className="font-extrabold text-slate-800 dark:text-[#F4F4F5] truncate">
+                <span className="font-extrabold text-slate-800 dark:text-[#F4F4F6] truncate">
                   {TAB_LABELS[activeTab] || activeTab}
                 </span>
               )}
@@ -866,7 +969,7 @@ export default function App() {
                   setSelectedProjectId(null);
                   setProjectSelectionTick((prev) => prev + 1);
                 }}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-[#1A1A1A] dark:hover:bg-[#262626] text-slate-700 dark:text-[#F4F4F5] text-xs font-bold cursor-pointer transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-[#1A1B1F] dark:hover:bg-[#2A2B30] text-slate-700 dark:text-[#F4F4F6] text-xs font-bold cursor-pointer transition-colors whitespace-nowrap"
               >
                 <X className="w-3.5 h-3.5" />
                 <span>عرض كافة المشاريع</span>
@@ -879,10 +982,10 @@ export default function App() {
         {isViewOnly && (
           <div
             role="status"
-            className="bg-amber-50/90 dark:bg-amber-950/50 border-b border-amber-200 dark:border-amber-800/80 px-2.5 sm:px-5 lg:px-6 py-2"
+            className="bg-violet-50/90 dark:bg-violet-950/50 border-b border-violet-200 dark:border-violet-800/80 px-2.5 sm:px-5 lg:px-6 py-2"
           >
-            <div className="w-full flex items-center gap-2 text-xs font-bold text-amber-900 dark:text-amber-200">
-              <Eye className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+            <div className="w-full flex items-center gap-2 text-xs font-bold text-violet-900 dark:text-violet-200">
+              <Eye className="w-4 h-4 text-violet-600 dark:text-violet-400 shrink-0" />
               <span>
                 وضع القراءة فقط (VIEW) — يمكنك استعراض وتصفية وتصدير كافة التقارير والبيانات المصرح بها دون إمكانية الإضافة أو التعديل أو الحذف.
               </span>
@@ -1000,6 +1103,7 @@ export default function App() {
                   projects={sidebarProjects}
                   stalledDaysThreshold={stalledDays}
                   canEdit={!isViewOnly}
+                  canExportPdf={canExportPdf(currentUser)}
                   onOpenReport={
                     canAccessTab(currentUser, 'reports')
                       ? (reportId, projectId, submittalNumber) => {
@@ -1099,14 +1203,7 @@ export default function App() {
                   tasks={tasks}
                   stalledDaysThreshold={stalledDays}
                   onNavigateTab={handleNavigateGlobalTab}
-                  onOpenSubmittalTrackerProject={(projectId) => {
-                    if (projectId) {
-                      setSelectedProjectId(projectId);
-                      setProjectSelectionTick((t) => t + 1);
-                    }
-                    setActiveTab('submittal-tracker');
-                    setIsMobileSidebarOpen(false);
-                  }}
+                  onOpenSubmittalTrackerProject={handleOpenSubmittalTrackerProject}
                 />
               )}
 
@@ -1180,6 +1277,7 @@ export default function App() {
                   stalledDaysThreshold={stalledDays}
                   onUpdateStalledDays={isViewOnly ? undefined : handleUpdateStalledDays}
                   canEdit={!isViewOnly}
+                  canExportPdf={canExportPdf(currentUser)}
                   onOpenReport={
                     canAccessTab(currentUser, 'reports')
                       ? (reportId, projectId, submittalNumber) => {
@@ -1298,7 +1396,6 @@ export default function App() {
                 <AdminUsersView
                   users={users}
                   projects={projects}
-                  reviewProjects={reviewProjects}
                   currentUser={currentUser}
                   initialSearchQuery={
                     pendingSearchTarget?.tabId === 'users'
@@ -1346,17 +1443,6 @@ export default function App() {
               />
             )}
 
-          {/* SHARED TOP-LEVEL REVIEWS & REPORTS WORKSPACE (MULTI-PROJECT + REVIEW-ONLY PROJECTS) */}
-          {activeTab === 'project-reviews' && canAccessTab(currentUser, 'project-reviews') && (
-            <ProjectReviewsView
-              currentUser={currentUser}
-              projects={projects}
-              reviewProjects={reviewProjects}
-              reviewItems={projectReviews}
-              users={users}
-            />
-          )}
-
           {/* SHARED PRIVATE PERSONAL NOTES SCREEN (FOR EVERY USER WITH ACCESS) */}
           {activeTab === 'personal-notes' && canAccessTab(currentUser, 'personal-notes') && (
             <PersonalNotesView
@@ -1393,33 +1479,41 @@ export default function App() {
         </main>
       </div>
 
-      {/* Global Drawers & Modals */}
-      <NotificationsDrawer
-        isOpen={isNotificationsOpen}
-        onClose={() => setIsNotificationsOpen(false)}
-        notifications={notifications}
-        onNavigateTab={handleNavigateGlobalTab}
-        onOpenPreferences={() => setIsSettingsOpen(true)}
-      />
+      {/* Global Drawers & Modals (lazy-loaded on first open) */}
+      <Suspense fallback={null}>
+        {isNotificationsOpen && (
+          <NotificationsDrawer
+            isOpen={isNotificationsOpen}
+            onClose={() => setIsNotificationsOpen(false)}
+            notifications={notifications}
+            onNavigateTab={handleNavigateGlobalTab}
+            onOpenPreferences={() => setIsSettingsOpen(true)}
+          />
+        )}
 
-      <SettingsModal
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-        currentUser={currentUser}
-        onUpdateNotificationPreferences={handleUpdateNotificationPreferences}
-        brandColor={brandColor}
-        onUpdateBrandColor={handleUpdateBrandColor}
-        stalledDays={stalledDays}
-        onUpdateStalledDays={handleUpdateStalledDays}
-        cutoffHour={cutoffHour}
-        onUpdateCutoffHour={handleUpdateCutoffHour}
-        onResetSeedData={handleResetSeedData}
-      />
+        {isSettingsOpen && (
+          <SettingsModal
+            isOpen={isSettingsOpen}
+            onClose={() => setIsSettingsOpen(false)}
+            currentUser={currentUser}
+            onUpdateNotificationPreferences={handleUpdateNotificationPreferences}
+            brandColor={brandColor}
+            onUpdateBrandColor={handleUpdateBrandColor}
+            stalledDays={stalledDays}
+            onUpdateStalledDays={handleUpdateStalledDays}
+            cutoffHour={cutoffHour}
+            onUpdateCutoffHour={handleUpdateCutoffHour}
+            onResetSeedData={handleResetSeedData}
+          />
+        )}
 
-      <ShareAppModal
-        isOpen={isShareOpen}
-        onClose={() => setIsShareOpen(false)}
-      />
+        {isShareOpen && (
+          <ShareAppModal
+            isOpen={isShareOpen}
+            onClose={() => setIsShareOpen(false)}
+          />
+        )}
+      </Suspense>
 
       {/* Mobile Floating Liquid Glass Bottom Navigation Dock */}
       <MobileGlassDock
@@ -1443,21 +1537,40 @@ export default function App() {
       />
 
       {/* Live Real-Time Notification Floating Toast */}
-      {liveToast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed bottom-24 lg:bottom-6 left-4 right-4 sm:right-auto sm:w-96 z-50 bg-white dark:bg-[#121212] border border-blue-200 dark:border-[#262626] rounded-2xl shadow-2xl dark:shadow-none p-3.5 flex items-start gap-3 animate-in slide-in-from-bottom-4 duration-200"
-        >
+      {liveToast && (() => {
+        const toastKind = resolveNotificationSoundKind(liveToast);
+        const toastBorderClass =
+          toastKind === 'urgent_issue'
+            ? 'border-red-300 dark:border-red-800/80'
+            : toastKind === 'issue_reported'
+              ? 'border-violet-300 dark:border-violet-800/80'
+              : toastKind === 'report_submitted'
+                ? 'border-emerald-300 dark:border-emerald-800/80'
+                : 'border-blue-200 dark:border-[#2A2B30]';
+        const toastIconBoxClass =
+          toastKind === 'urgent_issue'
+            ? 'bg-red-100 text-red-600 dark:bg-red-950/60 dark:text-red-400'
+            : toastKind === 'issue_reported'
+              ? 'bg-violet-100 text-violet-600 dark:bg-violet-950/60 dark:text-violet-400'
+              : toastKind === 'report_submitted'
+                ? 'bg-emerald-100 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400'
+                : 'bg-blue-100 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400';
+
+        return (
           <div
-            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-              liveToast.type === 'urgent_issue'
-                ? 'bg-red-100 text-red-600 dark:bg-red-950/60 dark:text-red-400'
-                : 'bg-blue-100 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400'
-            }`}
+            role={toastKind === 'urgent_issue' ? 'alert' : 'status'}
+            aria-live={toastKind === 'urgent_issue' ? 'assertive' : 'polite'}
+            className={`fixed bottom-24 lg:bottom-6 left-4 right-4 sm:right-auto sm:w-96 z-50 bg-white dark:bg-[#131417] border ${toastBorderClass} rounded-2xl shadow-2xl dark:shadow-none p-3.5 flex items-start gap-3 animate-in slide-in-from-bottom-4 duration-200`}
           >
-            <BellRing className="w-4 h-4" />
-          </div>
+            <div
+              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${toastIconBoxClass}`}
+            >
+              {toastKind === 'urgent_issue' || toastKind === 'issue_reported' ? (
+                <AlertTriangle className="w-4 h-4" />
+              ) : (
+                <BellRing className="w-4 h-4" />
+              )}
+            </div>
           <div className="flex-1 min-w-0">
             <div className="flex items-start justify-between gap-2">
               <h4 className="font-bold text-xs sm:text-sm text-slate-900 dark:text-white truncate">
@@ -1495,8 +1608,9 @@ export default function App() {
               </button>
             </div>
           </div>
-        </div>
-      )}
+          </div>
+        );
+      })()}
     </div>
   );
 }

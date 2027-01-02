@@ -6,7 +6,6 @@ export type R2StorageCategory =
   | 'reports'
   | 'executed-works'
   | 'expenses'
-  | 'project-reviews'
   | 'excel-logs';
 
 export interface R2UploadResult {

@@ -18,7 +18,6 @@ export const ALL_VALID_APP_TAB_IDS: readonly AppTabId[] = [
   'excel-logs',
   'excel-logs-dashboard',
   'excel-logs-upload-center',
-  'project-reviews',
   'dashboard',
   'issues',
   'report-issue',
@@ -54,7 +53,6 @@ export const ADMIN_TAB_OPTIONS: readonly TabPermissionOption[] = [
   { id: 'dashboard', label: 'المؤشرات', group: 'general' },
   { id: 'excel-logs-dashboard', label: 'لوحة تحليل اللوجات', group: 'general' },
   { id: 'excel-logs-upload-center', label: 'مركز رفع اللوجات', group: 'general' },
-  { id: 'project-reviews', label: 'المراجعة والتقارير', group: 'general' },
   { id: 'issues', label: 'المشكلات', group: 'general' },
   { id: 'tasks', label: 'المهام', group: 'general' },
   { id: 'personal-notes', label: 'مهامي الشخصية', group: 'general' },
@@ -76,7 +74,6 @@ export const SITE_TAB_OPTIONS: readonly TabPermissionOption[] = [
   // General tabs
   { id: 'excel-logs-dashboard', label: 'لوحة تحليل اللوجات', group: 'general' },
   { id: 'excel-logs-upload-center', label: 'مركز رفع اللوجات', group: 'general' },
-  { id: 'project-reviews', label: 'المراجعة والتقارير', group: 'general' },
   { id: 'report-issue', label: 'إبلاغ عن عائق', group: 'general', editOnly: true },
   { id: 'my-tasks', label: 'المهام', group: 'general' },
   { id: 'personal-notes', label: 'مهامي الشخصية', group: 'general' },
@@ -97,26 +94,6 @@ export function getTabLabel(tabId: AppTabId): string {
 
 export function isProjectScopedTab(tabId: string): boolean {
   return (PROJECT_SCOPED_TAB_IDS as readonly string[]).includes(tabId);
-}
-
-/**
- * Matches the "درة الكرز" project (e.g. درة الكرز المرحلة الثانية) so that
- * Dorrat Al-Karaz-specific sub-tabs like "المراجعة والتقارير" appear exclusively under it.
- */
-export function isDorratAlKarazProject(project?: Pick<Project, 'name' | 'code'> | null): boolean {
-  if (!project) return false;
-  const normalizedName = (project.name || '')
-    .replace(/[أإآ]/g, 'ا')
-    .replace(/ة/g, 'ه')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .toLowerCase();
-  return (
-    normalizedName.includes('دره الكرز') ||
-    normalizedName.includes('درة الكرز') ||
-    normalizedName.includes('dorrat al-karaz') ||
-    normalizedName.includes('dorrat alkaraz')
-  );
 }
 
 /**
@@ -218,6 +195,15 @@ export function isViewOnlyUser(user?: UserProfile | null): boolean {
 }
 
 /**
+ * Returns true ONLY for System Admins (`role === 'admin'` or Super Admin).
+ * PDF export controls across all screens are hidden for non-admin accounts.
+ */
+export function canExportPdf(user?: UserProfile | null): boolean {
+  if (!user || user.status === 'disabled') return false;
+  return user.role === 'admin' || isSuperAdminEmail(user.email);
+}
+
+/**
  * Returns true if the user is allowed to edit submitted daily reports.
  * Active EDIT users default to true unless explicitly revoked via `canEditDailyReports: false`.
  */
@@ -293,47 +279,6 @@ export function canAccessProject(
 }
 
 /**
- * Checks if a user has unrestricted access to ALL projects (regular + review-only)
- * inside the independent "المراجعة والتقارير" tab.
- */
-export function hasAllReviewProjectsAccess(user?: UserProfile | null): boolean {
-  if (!user || user.status === 'disabled') return false;
-  return (
-    user.role === 'admin' ||
-    isSuperAdminEmail(user.email) ||
-    user.reviewAllProjects === true
-  );
-}
-
-/**
- * Checks whether a user is allowed to access a specific project ID inside the
- * independent "المراجعة والتقارير" tab.
- */
-export function canAccessReviewProject(
-  user: UserProfile | null | undefined,
-  projectId?: string | null
-): boolean {
-  if (!user || user.status === 'disabled' || !projectId) return false;
-  if (hasAllReviewProjectsAccess(user)) return true;
-  const assigned = Array.isArray(user.reviewAssignedProjects) ? user.reviewAssignedProjects : [];
-  return assigned.includes(projectId);
-}
-
-/**
- * Filters a combined list of regular & review-only projects down to those
- * permitted for the user inside "المراجعة والتقارير".
- */
-export function getAccessibleReviewProjects<T extends { id: string }>(
-  user: UserProfile | null | undefined,
-  candidates: T[]
-): T[] {
-  if (!user || user.status === 'disabled') return [];
-  if (hasAllReviewProjectsAccess(user)) return candidates;
-  const assigned = Array.isArray(user.reviewAssignedProjects) ? user.reviewAssignedProjects : [];
-  return candidates.filter((p) => assigned.includes(p.id));
-}
-
-/**
  * Checks whether a user is allowed to view/navigate to a specific general or project sub-tab.
  * - `profile` is always allowed for active users.
  * - Super Admin always has full access to all tabs.
@@ -403,7 +348,6 @@ export function getDefaultLandingTab(user: UserProfile | null | undefined): stri
           'dashboard',
           'excel-logs-dashboard',
           'excel-logs-upload-center',
-          'project-reviews',
           'reports',
           'excel-logs',
           'submittal-tracker',
@@ -423,7 +367,6 @@ export function getDefaultLandingTab(user: UserProfile | null | undefined): stri
           'reports',
           'excel-logs-dashboard',
           'excel-logs-upload-center',
-          'project-reviews',
           'excel-logs',
           'executed-works',
           'site-deliverables',

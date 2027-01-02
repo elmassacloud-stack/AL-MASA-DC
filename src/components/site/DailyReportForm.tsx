@@ -716,8 +716,8 @@ export const DailyReportForm: React.FC<Props> = ({
   if (!canEdit) {
     return (
       <div className="max-w-3xl mx-auto py-10">
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 sm:p-8 border border-amber-200 dark:border-amber-800/80 shadow-xs text-center space-y-3">
-          <div className="w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 flex items-center justify-center mx-auto">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 sm:p-8 border border-violet-200 dark:border-violet-800/80 shadow-xs text-center space-y-3">
+          <div className="w-12 h-12 rounded-2xl bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300 flex items-center justify-center mx-auto">
             <AlertCircle className="w-6 h-6" />
           </div>
           <h2 className="text-lg font-bold text-slate-900 dark:text-white">
@@ -827,9 +827,9 @@ export const DailyReportForm: React.FC<Props> = ({
           <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300">
-                <History className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                <History className="w-4 h-4 text-violet-600 dark:text-violet-400 shrink-0" />
                 <span>تعديل التقارير اليومية المرسلة لهذا المشروع</span>
-                <span className="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 font-mono text-[11px]">
+                <span className="px-2 py-0.5 rounded-full bg-violet-100 dark:bg-violet-950/80 text-violet-800 dark:text-violet-300 font-mono text-[11px]">
                   {editableProjectReports.length}
                 </span>
               </div>
@@ -838,7 +838,7 @@ export const DailyReportForm: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={() => setEditingTargetReport(existingReportForDate)}
-                    className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+                    className="px-3 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
                   >
                     <Pencil className="w-3.5 h-3.5" />
                     <span>تعديل تقرير {reportDate}</span>
@@ -849,11 +849,11 @@ export const DailyReportForm: React.FC<Props> = ({
                   onClick={() => setIsPreviousReportsOpen((prev) => !prev)}
                   className={`px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border transition-colors cursor-pointer ${
                     isPreviousReportsOpen
-                      ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 border-amber-300 dark:border-amber-700'
-                      : 'bg-slate-50 hover:bg-amber-50/80 dark:bg-slate-800/80 dark:hover:bg-amber-950/40 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                      ? 'bg-violet-50 dark:bg-violet-950/60 text-violet-800 dark:text-violet-200 border-violet-300 dark:border-violet-700'
+                      : 'bg-slate-50 hover:bg-violet-50/80 dark:bg-slate-800/80 dark:hover:bg-violet-950/40 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
                   }`}
                 >
-                  <Pencil className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                  <Pencil className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400" />
                   <span>{isPreviousReportsOpen ? 'إخفاء قائمة التقارير' : 'تعديل تقرير سابق'}</span>
                   <ChevronDown
                     className={`w-3.5 h-3.5 transition-transform ${
@@ -874,7 +874,7 @@ export const DailyReportForm: React.FC<Props> = ({
                       value={previousReportsSearch}
                       onChange={(e) => setPreviousReportsSearch(e.target.value)}
                       placeholder="ابحث بالتاريخ أو رقم التقديم أو وصف البند أو المرسل..."
-                      className="w-full h-9 pr-9 pl-3 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-amber-500 focus:outline-none dark:text-white"
+                      className="w-full h-9 pr-9 pl-3 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-violet-500 focus:outline-none dark:text-white"
                     />
                   </div>
                 )}
@@ -895,7 +895,7 @@ export const DailyReportForm: React.FC<Props> = ({
                           key={rep.id}
                           className={`p-2.5 sm:px-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 transition-colors ${
                             isCurrentSelectedDate
-                              ? 'bg-amber-50/60 dark:bg-amber-950/20'
+                              ? 'bg-violet-50/60 dark:bg-violet-950/20'
                               : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
                           }`}
                         >
@@ -914,7 +914,7 @@ export const DailyReportForm: React.FC<Props> = ({
                                 className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
                                   rep.status === 'reviewed'
                                     ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
-                                    : 'bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300'
+                                    : 'bg-violet-100 dark:bg-violet-950/70 text-violet-700 dark:text-violet-300'
                                 }`}
                               >
                                 {rep.status === 'reviewed' ? 'تمت المراجعة' : 'قيد المراجعة'}
@@ -948,7 +948,7 @@ export const DailyReportForm: React.FC<Props> = ({
                           <button
                             type="button"
                             onClick={() => setEditingTargetReport(rep)}
-                            className="px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/70 dark:hover:bg-amber-900/70 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+                            className="px-3 py-1.5 rounded-lg bg-violet-50 hover:bg-violet-100 dark:bg-violet-950/70 dark:hover:bg-violet-900/70 text-violet-800 dark:text-violet-200 border border-violet-200 dark:border-violet-800 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-colors"
                           >
                             <Pencil className="w-3.5 h-3.5" />
                             <span>تعديل التقرير</span>
@@ -968,7 +968,7 @@ export const DailyReportForm: React.FC<Props> = ({
 
       {/* Empty Assigned Projects Warning */}
       {accessibleProjects.length === 0 && (
-        <div className="p-4 bg-amber-50 dark:bg-amber-950/70 border border-amber-300 dark:border-amber-800 rounded-xl text-amber-800 dark:text-amber-300 text-sm flex items-center gap-2.5">
+        <div className="p-4 bg-violet-50 dark:bg-violet-950/70 border border-violet-300 dark:border-violet-800 rounded-xl text-violet-800 dark:text-violet-300 text-sm flex items-center gap-2.5">
           <AlertCircle className="w-5 h-5 shrink-0" />
           <span>لم يتم تعيين أي مشاريع أو مواقع لحسابك حتى الآن. يرجى التواصل مع مسؤول النظام لإسناد المشاريع المصرح بها.</span>
         </div>
@@ -976,9 +976,9 @@ export const DailyReportForm: React.FC<Props> = ({
 
 
       {existingReportForDate && (
-        <div className="p-4 bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800 rounded-2xl text-amber-900 dark:text-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="p-4 bg-violet-50 dark:bg-violet-950/60 border border-violet-300 dark:border-violet-800 rounded-2xl text-violet-900 dark:text-violet-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-2.5 text-xs sm:text-sm">
-            <AlertCircle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+            <AlertCircle className="w-5 h-5 text-violet-600 dark:text-violet-400 shrink-0 mt-0.5" />
             <div>
               <p className="font-bold">تم إرسال التقرير اليومي لهذا المشروع في هذا التاريخ بالفعل.</p>
               <p className="text-xs opacity-90 mt-0.5">
@@ -990,7 +990,7 @@ export const DailyReportForm: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => setEditingTargetReport(existingReportForDate)}
-              className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs sm:text-sm rounded-xl shadow-xs flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+              className="px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white font-bold text-xs sm:text-sm rounded-xl shadow-xs flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-colors"
             >
               <Pencil className="w-4 h-4" />
               <span>تعديل وحفظ التقرير المرسل</span>
@@ -1187,15 +1187,16 @@ export const DailyReportForm: React.FC<Props> = ({
                           الموقف (Status)
                         </label>
                         <select
+                          dir="ltr"
                           value={row.status}
                           onChange={(e) => updateSubmittedRow(index, 'status', e.target.value as SubmittalStatusCode)}
-                          className={`w-full h-10 px-2 text-xs font-semibold rounded-lg border focus:ring-2 focus:ring-blue-500 focus:outline-none ${
+                          className={`w-full h-10 px-2 text-xs font-mono font-bold text-center rounded-lg border focus:ring-2 focus:ring-blue-500 focus:outline-none ${
                             SUBMITTAL_STATUS_CONFIG[row.status]?.badgeClass || ''
                           }`}
                         >
                           {statusOptions.map((code) => (
-                            <option key={code} value={code} className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white">
-                              {code} - {SUBMITTAL_STATUS_CONFIG[code].labelAr}
+                            <option key={code} value={code} className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white font-mono font-bold">
+                              {code}
                             </option>
                           ))}
                         </select>
@@ -1316,15 +1317,16 @@ export const DailyReportForm: React.FC<Props> = ({
                     {/* الموقف (Status dropdown with color badge) */}
                     <td className="py-2 px-3 text-center">
                       <select
+                        dir="ltr"
                         value={row.status}
                         onChange={(e) => updateSubmittedRow(index, 'status', e.target.value as SubmittalStatusCode)}
-                        className={`w-full py-1.5 px-2 text-xs font-semibold rounded-lg border focus:ring-2 focus:ring-blue-500 focus:outline-none transition-colors ${
+                        className={`w-full py-1.5 px-2 text-xs font-mono font-bold text-center rounded-lg border focus:ring-2 focus:ring-blue-500 focus:outline-none transition-colors ${
                           SUBMITTAL_STATUS_CONFIG[row.status]?.badgeClass || ''
                         }`}
                       >
                         {statusOptions.map((code) => (
-                          <option key={code} value={code} className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white">
-                            {code} - {SUBMITTAL_STATUS_CONFIG[code].labelAr}
+                          <option key={code} value={code} className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white font-mono font-bold">
+                            {code}
                           </option>
                         ))}
                       </select>
@@ -1513,15 +1515,16 @@ export const DailyReportForm: React.FC<Props> = ({
                           الموقف (Status)
                         </label>
                         <select
+                          dir="ltr"
                           value={row.status}
                           onChange={(e) => updateReceivedRow(index, 'status', e.target.value as SubmittalStatusCode)}
-                          className={`w-full h-10 px-2 text-xs font-semibold rounded-lg border focus:ring-2 focus:ring-emerald-500 focus:outline-none ${
+                          className={`w-full h-10 px-2 text-xs font-mono font-bold text-center rounded-lg border focus:ring-2 focus:ring-emerald-500 focus:outline-none ${
                             SUBMITTAL_STATUS_CONFIG[row.status]?.badgeClass || ''
                           }`}
                         >
                           {statusOptions.map((code) => (
-                            <option key={code} value={code} className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white">
-                              {code} - {SUBMITTAL_STATUS_CONFIG[code].labelAr}
+                            <option key={code} value={code} className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white font-mono font-bold">
+                              {code}
                             </option>
                           ))}
                         </select>
@@ -1642,15 +1645,16 @@ export const DailyReportForm: React.FC<Props> = ({
                     {/* الموقف (Status dropdown with color badge) */}
                     <td className="py-2 px-3 text-center">
                       <select
+                        dir="ltr"
                         value={row.status}
                         onChange={(e) => updateReceivedRow(index, 'status', e.target.value as SubmittalStatusCode)}
-                        className={`w-full py-1.5 px-2 text-xs font-semibold rounded-lg border focus:ring-2 focus:ring-emerald-500 focus:outline-none transition-colors ${
+                        className={`w-full py-1.5 px-2 text-xs font-mono font-bold text-center rounded-lg border focus:ring-2 focus:ring-emerald-500 focus:outline-none transition-colors ${
                           SUBMITTAL_STATUS_CONFIG[row.status]?.badgeClass || ''
                         }`}
                       >
                         {statusOptions.map((code) => (
-                          <option key={code} value={code} className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white">
-                            {code} - {SUBMITTAL_STATUS_CONFIG[code].labelAr}
+                          <option key={code} value={code} className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white font-mono font-bold">
+                            {code}
                           </option>
                         ))}
                       </select>
@@ -1810,7 +1814,7 @@ export const DailyReportForm: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => setEditingTargetReport(existingReportForDate)}
-              className="w-full sm:w-auto px-8 py-3.5 bg-amber-600 hover:bg-amber-700 active:bg-amber-800 text-white font-bold text-sm sm:text-base rounded-xl shadow-md shadow-amber-500/25 flex items-center justify-center gap-2 cursor-pointer transition-all touch-manipulation"
+              className="w-full sm:w-auto px-8 py-3.5 bg-violet-600 hover:bg-violet-700 active:bg-violet-800 text-white font-bold text-sm sm:text-base rounded-xl shadow-md shadow-violet-500/25 flex items-center justify-center gap-2 cursor-pointer transition-all touch-manipulation"
             >
               <Pencil className="w-5 h-5" />
               <span>تعديل التقرير المرسل وحفظ التغييرات</span>
@@ -1928,7 +1932,7 @@ export const DailyReportForm: React.FC<Props> = ({
               </div>
 
               {pasteClipboardError && (
-                <div className="px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-xs font-semibold flex items-center gap-2">
+                <div className="px-3 py-2 rounded-xl bg-violet-50 dark:bg-violet-950/60 border border-violet-200 dark:border-violet-800 text-violet-800 dark:text-violet-300 text-xs font-semibold flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   <span>{pasteClipboardError}</span>
                 </div>
@@ -2016,7 +2020,7 @@ export const DailyReportForm: React.FC<Props> = ({
                             </td>
                             <td className="py-1.5 px-2.5 text-left font-mono text-slate-800 dark:text-slate-200" dir="ltr">
                               {item.submittalNumber || (
-                                <span className="text-amber-600 dark:text-amber-400">—</span>
+                                <span className="text-violet-600 dark:text-violet-400">—</span>
                               )}
                             </td>
                             <td className="py-1.5 px-2.5 text-center font-mono text-slate-700 dark:text-slate-300">

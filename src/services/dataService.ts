@@ -50,9 +50,7 @@ import {
   ActivityEntityType,
   ActivityActionType,
   SharedExcelLogFile,
-  ProjectReviewItem,
-  ProjectReviewExecutionStatus,
-  ReviewOnlyProject
+  SeenReceipt
 } from '../types';
 import {
   SEED_PROJECTS,
@@ -104,8 +102,6 @@ export {
 };
 import {
   hasAllProjectsAccess,
-  hasAllReviewProjectsAccess,
-  canAccessReviewProject,
   canAccessTab,
   canAccessExecutedWorksTab,
   canAccessSiteDeliverablesTab,
@@ -149,7 +145,6 @@ import * as notificationsDomain from './data/notifications';
 import * as deliverablesDomain from './data/deliverables';
 import * as excelLogsDomain from './data/excelLogs';
 import * as expensesDomain from './data/expenses';
-import * as projectReviewsDomain from './data/projectReviews';
 import {
   clearFreshDeviceLogin,
   clearLocalDeviceSessionNonce,
@@ -192,12 +187,14 @@ class DataService {
   private liveNotificationListeners: Set<(notif: AppNotification) => void> = new Set();
   private seenNotificationIds: Set<string> = new Set();
   private notificationsInitialized = false;
-  private syncGroupUnsubs: Map<'core' | 'projectScoped' | 'executedWorks' | 'deliverables' | 'projectReviews' | 'excelLogs', Unsubscribe[]> = new Map();
-  private syncGroupSignatures: Map<'core' | 'projectScoped' | 'executedWorks' | 'deliverables' | 'projectReviews' | 'excelLogs', string> = new Map();
+  private syncGroupUnsubs: Map<'core' | 'projectScoped' | 'executedWorks' | 'deliverables' | 'excelLogs', Unsubscribe[]> = new Map();
+  private syncGroupSignatures: Map<'core' | 'projectScoped' | 'executedWorks' | 'deliverables' | 'excelLogs', string> = new Map();
   private currentSyncSignature: string | null = null;
   private autoIdentitySyncRunning = false;
   private autoIdentitySyncTimer: ReturnType<typeof setTimeout> | null = null;
   private attemptedAutoSyncKeys: Set<string> = new Set();
+  private seenWriteInFlight: Set<string> = new Set();
+  private seenAttemptedSession: Set<string> = new Set();
   private olderLoadedByCollection: Map<string, Map<string, unknown>> = new Map();
   private syncWindowCutoffIso: string | null = null;
   private collectionCutoffIsoMap: Partial<
@@ -257,7 +254,14 @@ class DataService {
     });
   }
 
-  private notify() {
+  private notifyTimer: ReturnType<typeof setTimeout> | null = null;
+  private cachedPersonalNotesKey = '';
+  private cachedPersonalNotesResult: PersonalNote[] = [];
+  private cachedPersonalExpensesKey = '';
+  private cachedPersonalExpensesResult: PersonalExpense[] = [];
+
+  private flushNotify() {
+    this.notifyTimer = null;
     this.listeners.forEach((cb) => {
       try {
         cb();
@@ -267,22 +271,23 @@ class DataService {
     });
   }
 
+  private notify() {
+    if (this.notifyTimer !== null) return;
+    this.notifyTimer = setTimeout(() => {
+      this.flushNotify();
+    }, 16);
+  }
+
   // --- Session & Auth Profile Resolution ---
   public getCurrentUser(): UserProfile | null {
-    try {
-      const stored = localStorage.getItem(STORAGE_KEYS.CURRENT_USER);
-      if (stored) return JSON.parse(stored);
-    } catch (e) {
-      console.warn('Failed parsing current user:', e);
-    }
-    return null;
+    return safeStorage.getJson<UserProfile | null>(STORAGE_KEYS.CURRENT_USER, null);
   }
 
   public setCurrentUser(user: UserProfile | null) {
     if (!user) {
       localStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
     } else {
-      localStorage.setItem(STORAGE_KEYS.CURRENT_USER, JSON.stringify(user));
+      safeStorage.setJson(STORAGE_KEYS.CURRENT_USER, user);
     }
     this.notify();
   }
@@ -341,8 +346,6 @@ class DataService {
     localStorage.removeItem(STORAGE_KEYS.NOTIFICATIONS);
     localStorage.removeItem(STORAGE_KEYS.PERSONAL_NOTES);
     safeStorage.removeItem(STORAGE_KEYS.PERSONAL_EXPENSES);
-    safeStorage.removeItem(STORAGE_KEYS.REVIEW_PROJECTS);
-    safeStorage.removeItem(STORAGE_KEYS.PROJECT_REVIEWS);
     localStorage.removeItem(STORAGE_KEYS.ACTIVITY_LOGS);
     localStorage.removeItem(STORAGE_KEYS.EXCEL_LOGS);
     this.notify();
@@ -575,7 +578,7 @@ class DataService {
   }
 
   private registerGroupUnsub(
-    group: 'core' | 'projectScoped' | 'executedWorks' | 'deliverables' | 'projectReviews' | 'excelLogs',
+    group: 'core' | 'projectScoped' | 'executedWorks' | 'deliverables' | 'excelLogs',
     unsub: Unsubscribe
   ): void {
     let list = this.syncGroupUnsubs.get(group);
@@ -587,7 +590,7 @@ class DataService {
   }
 
   private disposeSyncGroup(
-    group: 'core' | 'projectScoped' | 'executedWorks' | 'deliverables' | 'projectReviews' | 'excelLogs'
+    group: 'core' | 'projectScoped' | 'executedWorks' | 'deliverables' | 'excelLogs'
   ): void {
     const list = this.syncGroupUnsubs.get(group);
     if (list) {
@@ -608,7 +611,7 @@ class DataService {
     fallbackQuery: Query<DocumentData> | null,
     onNext: (snap: QuerySnapshot<DocumentData>) => void,
     path: string,
-    group: 'core' | 'projectScoped' | 'executedWorks' | 'deliverables' | 'projectReviews' | 'excelLogs' = 'core'
+    group: 'core' | 'projectScoped' | 'executedWorks' | 'deliverables' | 'excelLogs' = 'core'
   ): void {
     let activeUnsub: Unsubscribe | null = null;
     let disposed = false;
@@ -657,7 +660,7 @@ class DataService {
       cutoffIso?: string;
       orderByField?: string;
       maxDocs?: number;
-      group?: 'core' | 'projectScoped' | 'executedWorks' | 'deliverables' | 'projectReviews' | 'excelLogs';
+      group?: 'core' | 'projectScoped' | 'executedWorks' | 'deliverables' | 'excelLogs';
     }
   ) {
     const group = options?.group ?? 'projectScoped';
@@ -756,13 +759,10 @@ class DataService {
   private buildSyncSignature(user: UserProfile): string {
     const canExecWorks = canAccessExecutedWorksTab(user);
     const canDeliverables = canAccessSiteDeliverablesTab(user);
-    const canReviews = canAccessTab(user, 'project-reviews');
     const canExcelLogs = canAccessTab(user, 'excel-logs');
     const assigned = normalizeAssignedProjectsList(user.assignedProjects);
     const allProjAccess = hasAllProjectsAccess(user);
-    const reviewAllAccess = hasAllReviewProjectsAccess(user);
-    const reviewAssigned = normalizeAssignedProjectsList(user.reviewAssignedProjects);
-    return `${user.id}:${user.role}:${allProjAccess ? 'all' : assigned.join(',')}:${canExecWorks ? '1' : '0'}:${canDeliverables ? '1' : '0'}:${canReviews ? '1' : '0'}:${canExcelLogs ? '1' : '0'}:${reviewAllAccess ? 'rall' : reviewAssigned.join(',')}`;
+    return `${user.id}:${user.role}:${allProjAccess ? 'all' : assigned.join(',')}:${canExecWorks ? '1' : '0'}:${canDeliverables ? '1' : '0'}:${canExcelLogs ? '1' : '0'}`;
   }
 
   public startRealtimeSync(user: UserProfile) {
@@ -770,11 +770,8 @@ class DataService {
     const allProjAccess = hasAllProjectsAccess(user);
     const canExecWorks = canAccessExecutedWorksTab(user);
     const canDeliverables = canAccessSiteDeliverablesTab(user);
-    const canReviews = canAccessTab(user, 'project-reviews') || isAdmin;
     const canExcelLogs = canAccessTab(user, 'excel-logs') || isAdmin;
     const assigned = normalizeAssignedProjectsList(user.assignedProjects);
-    const reviewAllAccess = hasAllReviewProjectsAccess(user);
-    const reviewAssigned = normalizeAssignedProjectsList(user.reviewAssignedProjects);
     const signature = this.buildSyncSignature(user);
 
     const hasActiveListeners = Array.from(this.syncGroupUnsubs.values()).some(
@@ -789,8 +786,6 @@ class DataService {
     const projectScopedSig = `${user.id}:${projectScopeKey}`;
     const executedWorksSig = `${user.id}:${canExecWorks ? projectScopeKey : 'off'}`;
     const deliverablesSig = `${user.id}:${canDeliverables ? projectScopeKey : 'off'}`;
-    const reviewScopeKey = reviewAllAccess ? 'all' : reviewAssigned.join(',');
-    const projectReviewsSig = `${user.id}:${canReviews ? reviewScopeKey : 'off'}`;
     const excelLogsSig = `${user.id}:${canExcelLogs ? projectScopeKey : 'off'}`;
 
     const prevCoreSig = this.syncGroupSignatures.get('core');
@@ -1171,60 +1166,6 @@ class DataService {
         (a, b) => b.createdAt.localeCompare(a.createdAt),
         { cutoffIso: cutoffIso45d, orderByField: 'createdAt', maxDocs: 50, group: 'projectScoped' }
       );
-    }
-
-    // =========================================================================
-    // GROUP 2B: PROJECT REVIEWS & REVIEW-ONLY PROJECTS (Independent permissions)
-    // Driven exclusively by reviewAllProjects / reviewAssignedProjects (and Admin).
-    // =========================================================================
-    if (this.syncGroupSignatures.get('projectReviews') !== projectReviewsSig) {
-      this.disposeSyncGroup('projectReviews');
-      this.syncGroupSignatures.set('projectReviews', projectReviewsSig);
-
-      if (!canReviews) {
-        safeStorage.setJson(STORAGE_KEYS.REVIEW_PROJECTS, []);
-        safeStorage.setJson(STORAGE_KEYS.PROJECT_REVIEWS, []);
-        this.notify();
-      } else {
-        this.subscribeToScopedCollection<ReviewOnlyProject>(
-          'reviewProjects',
-          'id',
-          reviewAllAccess,
-          reviewAssigned,
-          STORAGE_KEYS.REVIEW_PROJECTS,
-          (list) => {
-            safeStorage.setJson(
-              STORAGE_KEYS.REVIEW_PROJECTS,
-              list.map((p) => ({ ...p, isReviewOnly: true }))
-            );
-            this.notify();
-          },
-          (a, b) => {
-            if (a.status !== b.status) return a.status === 'active' ? -1 : 1;
-            return (a.name || '').localeCompare(b.name || '', 'ar');
-          },
-          { maxDocs: 100, group: 'projectReviews' }
-        );
-
-        this.subscribeToScopedCollection<ProjectReviewItem>(
-          'projectReviews',
-          'projectId',
-          reviewAllAccess,
-          reviewAssigned,
-          STORAGE_KEYS.PROJECT_REVIEWS,
-          (list) => {
-            safeStorage.setJson(STORAGE_KEYS.PROJECT_REVIEWS, list);
-            this.notify();
-          },
-          (a, b) => {
-            const ordA = typeof a.sortOrder === 'number' ? a.sortOrder : Number.MAX_SAFE_INTEGER;
-            const ordB = typeof b.sortOrder === 'number' ? b.sortOrder : Number.MAX_SAFE_INTEGER;
-            if (ordA !== ordB) return ordA - ordB;
-            return (a.createdAt || '').localeCompare(b.createdAt || '');
-          },
-          { maxDocs: 500, group: 'projectReviews' }
-        );
-      }
     }
 
     // =========================================================================
@@ -1628,7 +1569,6 @@ class DataService {
     this.disposeSyncGroup('projectScoped');
     this.disposeSyncGroup('executedWorks');
     this.disposeSyncGroup('deliverables');
-    this.disposeSyncGroup('projectReviews');
     this.disposeSyncGroup('excelLogs');
     this.syncGroupUnsubs.clear();
     this.syncGroupSignatures.clear();
@@ -1651,13 +1591,16 @@ class DataService {
   }
 
   // --- Projects ---
+  private readonly emptyProjects: Project[] = [];
+  private readonly emptyExecutedWorks: ExecutedWork[] = [];
+  private readonly emptyBoqItems: BoqWorkItem[] = [];
+  private readonly emptyAnnouncements: Announcement[] = [];
+  private readonly emptyPersonalNotes: PersonalNote[] = [];
+  private readonly emptyPersonalExpenses: PersonalExpense[] = [];
+
   public getProjects(): Project[] {
-    try {
-      const data = localStorage.getItem(STORAGE_KEYS.PROJECTS);
-      return data ? JSON.parse(data) : [];
-    } catch {
-      return [];
-    }
+    const parsed = safeStorage.getJson<Project[]>(STORAGE_KEYS.PROJECTS, this.emptyProjects);
+    return Array.isArray(parsed) ? parsed : this.emptyProjects;
   }
 
   public async addProject(
@@ -1825,28 +1768,19 @@ class DataService {
       handleFirestoreError(error, OperationType.DELETE, `projects/${projectId}`);
     }
 
-    // Remove deleted projectId from any user's assignedProjects & reviewAssignedProjects lists
+    // Remove deleted projectId from any user's assignedProjects list
     const users = this.getUsers();
     const now = new Date().toISOString();
     const updatedUsers = users.map((u) => {
-      const hasInAssigned = u.assignedProjects?.includes(projectId);
-      const hasInReview = u.reviewAssignedProjects?.includes(projectId);
-      if (hasInAssigned || hasInReview) {
-        const nextAssigned = hasInAssigned
-          ? u.assignedProjects.filter((id) => id !== projectId)
-          : u.assignedProjects;
-        const nextReviewAssigned = hasInReview
-          ? (u.reviewAssignedProjects || []).filter((id) => id !== projectId)
-          : u.reviewAssignedProjects;
+      if (u.assignedProjects?.includes(projectId)) {
+        const nextAssigned = u.assignedProjects.filter((id) => id !== projectId);
         updateDoc(doc(db, 'users', u.id), stripUndefined({
           assignedProjects: nextAssigned,
-          reviewAssignedProjects: nextReviewAssigned,
           updatedAt: now
         })).catch(() => undefined);
         return {
           ...u,
           assignedProjects: nextAssigned,
-          reviewAssignedProjects: nextReviewAssigned,
           updatedAt: now
         };
       }
@@ -1860,22 +1794,17 @@ class DataService {
 
   // --- Executed Works (الأعمال المنفذة بالموقع) ---
   public getExecutedWorks(): ExecutedWork[] {
-    try {
-      const data = localStorage.getItem(STORAGE_KEYS.EXECUTED_WORKS);
-      return data ? JSON.parse(data) : [];
-    } catch {
-      return [];
-    }
+    const parsed = safeStorage.getJson<ExecutedWork[]>(
+      STORAGE_KEYS.EXECUTED_WORKS,
+      this.emptyExecutedWorks
+    );
+    return Array.isArray(parsed) ? parsed : this.emptyExecutedWorks;
   }
 
   // --- BOQ Progress Items (جدول الحصر والإنجاز) ---
   public getBoqItems(): BoqWorkItem[] {
-    try {
-      const data = localStorage.getItem(STORAGE_KEYS.BOQ_ITEMS);
-      return data ? JSON.parse(data) : [];
-    } catch {
-      return [];
-    }
+    const parsed = safeStorage.getJson<BoqWorkItem[]>(STORAGE_KEYS.BOQ_ITEMS, this.emptyBoqItems);
+    return Array.isArray(parsed) ? parsed : this.emptyBoqItems;
   }
 
   public async addBoqItem(
@@ -3064,6 +2993,7 @@ class DataService {
       .trim()
       .slice(0, 150);
 
+    const activeSubmitter = this.getCurrentUser();
     const newReport: DailyReport = stripUndefined({
       ...reportData,
       projectName: (reportData.projectName || '').trim().slice(0, 200),
@@ -3071,6 +3001,7 @@ class DataService {
       senderId: (auth.currentUser?.uid || reportData.senderId || '').trim().slice(0, 128),
       senderEmail: normalizedSenderEmail,
       senderName: normalizedSenderName,
+      senderRole: reportData.senderRole || activeSubmitter?.role || 'site',
       originalSenderName: normalizedSenderName,
       originalSenderEmail: normalizedSenderEmail,
       submittedWorks: sanitizeRows(reportData.submittedWorks),
@@ -3115,6 +3046,8 @@ class DataService {
             notes: newReport.notes,
             attachments: mergedAttachments,
             status: 'submitted' as const,
+            deliveredBy: {},
+            seenBy: {},
             updatedAt: now
           });
           tx.update(reportDocRef, updatePayload);
@@ -3335,6 +3268,8 @@ class DataService {
       notes: nextNotes || undefined,
       attachments: nextAttachments,
       status: 'submitted',
+      deliveredBy: {},
+      seenBy: {},
       updatedAt
     });
 
@@ -3348,6 +3283,8 @@ class DataService {
       notes: nextNotes,
       attachments: nextAttachments,
       status: 'submitted' as const,
+      deliveredBy: {},
+      seenBy: {},
       updatedAt
     });
 
@@ -3402,6 +3339,8 @@ class DataService {
               attachments: nextAttachments,
               status: 'submitted' as const,
               adminFeedback: sanitizedAdminFeedback,
+              deliveredBy: {},
+              seenBy: {},
               createdAt: existing.createdAt || updatedAt,
               updatedAt
             })
@@ -3655,6 +3594,10 @@ class DataService {
       linkTab: 'my-submissions'
     });
 
+    if (adminUser?.role === 'admin') {
+      void this.markReportAsSeen(reportId, adminUser);
+    }
+
     this.recordActivityLog({
       entityType: 'report',
       action: 'report_reviewed',
@@ -3798,7 +3741,357 @@ class DataService {
     issueId: string,
     updates: Partial<Pick<IssueReport, 'status' | 'adminComment' | 'resolvedAt'>>
   ): Promise<boolean> {
-    return issuesDomain.updateIssue(issueId, updates, () => this.notify());
+    const ok = await issuesDomain.updateIssue(issueId, updates, () => this.notify());
+    if (ok) {
+      const activeUser = this.getCurrentUser();
+      if (activeUser?.role === 'admin') {
+        void this.markIssueAsSeen(issueId, activeUser);
+      }
+    }
+    return ok;
+  }
+
+  private async markEntityAsSeen<T extends { id: string; seenBy?: Record<string, SeenReceipt> }>(
+    collectionName: 'reports' | 'issues' | 'tasks',
+    storageKey: string,
+    entityId: string,
+    expectedRole: UserRole,
+    viewer?: UserProfile | null
+  ): Promise<boolean> {
+    if (!entityId || isFirestoreQuotaExhausted()) return false;
+    const activeUser = viewer || this.getCurrentUser();
+    const authUid = auth.currentUser?.uid;
+    if (!activeUser || !authUid || activeUser.role !== expectedRole) return false;
+
+    const flightKey = `${collectionName}:${entityId}:${authUid}`;
+    if (this.seenWriteInFlight.has(flightKey)) return false;
+
+    let list: T[] = [];
+    try {
+      const raw = localStorage.getItem(storageKey);
+      list = raw ? (JSON.parse(raw) as T[]) : [];
+    } catch {
+      return false;
+    }
+
+    const idx = list.findIndex((item) => item.id === entityId);
+    if (idx === -1) return false;
+
+    const existingSeenBy = list[idx].seenBy || {};
+    if (existingSeenBy[authUid]) return false;
+    if (Object.keys(existingSeenBy).length >= 50) return false;
+
+    const receipt: SeenReceipt = {
+      userId: authUid,
+      userName: (activeUser.displayName || activeUser.email || (expectedRole === 'admin' ? 'مدير النظام' : 'مهندس الموقع'))
+        .trim()
+        .slice(0, 150),
+      role: expectedRole,
+      seenAt: new Date().toISOString()
+    };
+
+    const previousSeenBy = list[idx].seenBy;
+    list[idx] = {
+      ...list[idx],
+      seenBy: {
+        ...existingSeenBy,
+        [authUid]: receipt
+      }
+    };
+    localStorage.setItem(storageKey, JSON.stringify(list));
+    this.notify();
+
+    this.seenWriteInFlight.add(flightKey);
+    try {
+      await updateDoc(doc(db, collectionName, entityId), {
+        [`seenBy.${authUid}`]: receipt
+      });
+      return true;
+    } catch (error) {
+      // Revert optimistic local update silently so opening a card never breaks UX
+      try {
+        const currentRaw = localStorage.getItem(storageKey);
+        const currentList = currentRaw ? (JSON.parse(currentRaw) as T[]) : [];
+        const currentIdx = currentList.findIndex((item) => item.id === entityId);
+        if (currentIdx !== -1) {
+          currentList[currentIdx] = {
+            ...currentList[currentIdx],
+            seenBy: previousSeenBy
+          };
+          localStorage.setItem(storageKey, JSON.stringify(currentList));
+          this.notify();
+        }
+      } catch {
+        // Ignore cache revert error
+      }
+      console.warn(`Failed recording seen receipt on ${collectionName}/${entityId}:`, error);
+      return false;
+    } finally {
+      this.seenWriteInFlight.delete(flightKey);
+    }
+  }
+
+  private async markEntitiesReceiptBatch<
+    T extends {
+      id: string;
+      seenBy?: Record<string, SeenReceipt>;
+      deliveredBy?: Record<string, SeenReceipt>;
+      updatedAt?: string;
+    }
+  >(
+    collectionName: 'reports' | 'issues' | 'tasks' | 'announcements',
+    storageKey: string,
+    entityIds: string[],
+    fieldName: 'seenBy' | 'deliveredBy',
+    expectedRole: UserRole,
+    viewer?: UserProfile | null
+  ): Promise<number> {
+    if (!entityIds.length || isFirestoreQuotaExhausted()) return 0;
+    const activeUser = viewer || this.getCurrentUser();
+    const authUid = auth.currentUser?.uid;
+    if (!activeUser || !authUid || activeUser.role !== expectedRole) return 0;
+
+    let list: T[] = [];
+    try {
+      const raw = localStorage.getItem(storageKey);
+      list = raw ? (JSON.parse(raw) as T[]) : [];
+    } catch {
+      return 0;
+    }
+
+    const indexById = new Map<string, number>();
+    list.forEach((item, index) => indexById.set(item.id, index));
+
+    const uniqueIds = Array.from(new Set(entityIds.filter(Boolean)));
+    const targets: {
+      id: string;
+      index: number;
+      flightKey: string;
+      attemptKey: string;
+      previousMap?: Record<string, SeenReceipt>;
+    }[] = [];
+
+    for (const id of uniqueIds) {
+      const idx = indexById.get(id);
+      if (idx === undefined) continue;
+      const item = list[idx];
+      // Skip delivery write if user has already seen the item
+      if (fieldName === 'deliveredBy' && item.seenBy?.[authUid]) continue;
+      const existingMap = (item[fieldName] || {}) as Record<string, SeenReceipt>;
+      if (existingMap[authUid]) continue;
+      if (Object.keys(existingMap).length >= 50) continue;
+
+      const flightKey = `${collectionName}:${fieldName}:${id}:${authUid}`;
+      const attemptKey = `${flightKey}:${item.updatedAt || ''}`;
+      if (this.seenWriteInFlight.has(flightKey) || this.seenAttemptedSession.has(attemptKey)) {
+        continue;
+      }
+      targets.push({ id, index: idx, flightKey, attemptKey, previousMap: item[fieldName] });
+    }
+
+    if (targets.length === 0) return 0;
+
+    const receipt: SeenReceipt = {
+      userId: authUid,
+      userName: (activeUser.displayName || activeUser.email || (expectedRole === 'admin' ? 'مدير النظام' : 'مهندس الموقع'))
+        .trim()
+        .slice(0, 150),
+      role: expectedRole,
+      seenAt: new Date().toISOString()
+    };
+
+    for (const target of targets) {
+      this.seenWriteInFlight.add(target.flightKey);
+      this.seenAttemptedSession.add(target.attemptKey);
+      const existingMap = (list[target.index][fieldName] || {}) as Record<string, SeenReceipt>;
+      list[target.index] = {
+        ...list[target.index],
+        [fieldName]: {
+          ...existingMap,
+          [authUid]: receipt
+        }
+      };
+    }
+
+    localStorage.setItem(storageKey, JSON.stringify(list));
+    this.notify();
+
+    const failedTargets: { id: string; previousMap?: Record<string, SeenReceipt> }[] = [];
+    let succeeded = 0;
+    const CHUNK_SIZE = 6;
+
+    try {
+      for (let i = 0; i < targets.length; i += CHUNK_SIZE) {
+        if (isFirestoreQuotaExhausted()) {
+          failedTargets.push(...targets.slice(i));
+          break;
+        }
+        const chunk = targets.slice(i, i + CHUNK_SIZE);
+        const results = await Promise.allSettled(
+          chunk.map((target) =>
+            updateDoc(doc(db, collectionName, target.id), {
+              [`${fieldName}.${authUid}`]: receipt
+            })
+          )
+        );
+        results.forEach((res, idx) => {
+          if (res.status === 'fulfilled') {
+            succeeded += 1;
+          } else {
+            failedTargets.push(chunk[idx]);
+            console.warn(
+              `Failed recording ${fieldName} receipt on ${collectionName}/${chunk[idx].id}:`,
+              res.reason
+            );
+          }
+        });
+      }
+    } finally {
+      for (const target of targets) {
+        this.seenWriteInFlight.delete(target.flightKey);
+      }
+    }
+
+    if (failedTargets.length > 0) {
+      try {
+        const currentRaw = localStorage.getItem(storageKey);
+        const currentList = currentRaw ? (JSON.parse(currentRaw) as T[]) : [];
+        const failedMap = new Map(failedTargets.map((f) => [f.id, f.previousMap]));
+        let mutated = false;
+        for (let i = 0; i < currentList.length; i += 1) {
+          if (failedMap.has(currentList[i].id)) {
+            currentList[i] = {
+              ...currentList[i],
+              [fieldName]: failedMap.get(currentList[i].id)
+            };
+            mutated = true;
+          }
+        }
+        if (mutated) {
+          localStorage.setItem(storageKey, JSON.stringify(currentList));
+          this.notify();
+        }
+      } catch {
+        // Ignore cache revert error
+      }
+    }
+
+    return succeeded;
+  }
+
+  public async markReportAsSeen(reportId: string, viewer?: UserProfile | null): Promise<boolean> {
+    return this.markEntityAsSeen<DailyReport>('reports', STORAGE_KEYS.REPORTS, reportId, 'admin', viewer);
+  }
+
+  public async markReportsAsSeen(reportIds: string[], viewer?: UserProfile | null): Promise<number> {
+    return this.markEntitiesReceiptBatch<DailyReport>(
+      'reports',
+      STORAGE_KEYS.REPORTS,
+      reportIds,
+      'seenBy',
+      'admin',
+      viewer
+    );
+  }
+
+  public async markAdminReportsAsSeenBySite(
+    reportIds: string[],
+    viewer?: UserProfile | null
+  ): Promise<number> {
+    return this.markEntitiesReceiptBatch<DailyReport>(
+      'reports',
+      STORAGE_KEYS.REPORTS,
+      reportIds,
+      'seenBy',
+      'site',
+      viewer
+    );
+  }
+
+  public async markReportsAsDelivered(
+    reportIds: string[],
+    viewer?: UserProfile | null
+  ): Promise<number> {
+    return this.markEntitiesReceiptBatch<DailyReport>(
+      'reports',
+      STORAGE_KEYS.REPORTS,
+      reportIds,
+      'deliveredBy',
+      'site',
+      viewer
+    );
+  }
+
+  public async markIssueAsSeen(issueId: string, viewer?: UserProfile | null): Promise<boolean> {
+    return this.markEntityAsSeen<IssueReport>('issues', STORAGE_KEYS.ISSUES, issueId, 'admin', viewer);
+  }
+
+  public async markIssuesAsSeen(issueIds: string[], viewer?: UserProfile | null): Promise<number> {
+    return this.markEntitiesReceiptBatch<IssueReport>(
+      'issues',
+      STORAGE_KEYS.ISSUES,
+      issueIds,
+      'seenBy',
+      'admin',
+      viewer
+    );
+  }
+
+  public async markTaskAsSeen(taskId: string, viewer?: UserProfile | null): Promise<boolean> {
+    return this.markEntityAsSeen<ProjectTask>('tasks', STORAGE_KEYS.TASKS, taskId, 'site', viewer);
+  }
+
+  public async markTasksAsSeen(taskIds: string[], viewer?: UserProfile | null): Promise<number> {
+    return this.markEntitiesReceiptBatch<ProjectTask>(
+      'tasks',
+      STORAGE_KEYS.TASKS,
+      taskIds,
+      'seenBy',
+      'site',
+      viewer
+    );
+  }
+
+  public async markTasksAsDelivered(
+    taskIds: string[],
+    viewer?: UserProfile | null
+  ): Promise<number> {
+    return this.markEntitiesReceiptBatch<ProjectTask>(
+      'tasks',
+      STORAGE_KEYS.TASKS,
+      taskIds,
+      'deliveredBy',
+      'site',
+      viewer
+    );
+  }
+
+  public async markAnnouncementsAsDelivered(
+    announcementIds: string[],
+    viewer?: UserProfile | null
+  ): Promise<number> {
+    return this.markEntitiesReceiptBatch<Announcement>(
+      'announcements',
+      STORAGE_KEYS.ANNOUNCEMENTS,
+      announcementIds,
+      'deliveredBy',
+      'site',
+      viewer
+    );
+  }
+
+  public async markAnnouncementsAsSeen(
+    announcementIds: string[],
+    viewer?: UserProfile | null
+  ): Promise<number> {
+    return this.markEntitiesReceiptBatch<Announcement>(
+      'announcements',
+      STORAGE_KEYS.ANNOUNCEMENTS,
+      announcementIds,
+      'seenBy',
+      'site',
+      viewer
+    );
   }
 
   // --- Tasks ---
@@ -4331,18 +4624,21 @@ class DataService {
       details: proofNote ? `ملاحظة الإنجاز: ${proofNote}` : undefined
     });
 
+    if (activeUser?.role === 'site') {
+      void this.markTaskAsSeen(taskId, activeUser);
+    }
+
     this.notify();
     return true;
   }
 
   // --- Announcements ---
   public getAnnouncements(): Announcement[] {
-    try {
-      const data = localStorage.getItem(STORAGE_KEYS.ANNOUNCEMENTS);
-      return data ? JSON.parse(data) : [];
-    } catch {
-      return [];
-    }
+    const parsed = safeStorage.getJson<Announcement[]>(
+      STORAGE_KEYS.ANNOUNCEMENTS,
+      this.emptyAnnouncements
+    );
+    return Array.isArray(parsed) ? parsed : this.emptyAnnouncements;
   }
 
   public async addAnnouncement(
@@ -4389,14 +4685,38 @@ class DataService {
     const idx = items.findIndex((a) => a.id === announcementId);
     if (idx === -1) return false;
 
-    if (!items[idx].readBy.includes(userId)) {
-      items[idx].readBy = [...items[idx].readBy, userId];
+    const activeUser = this.getCurrentUser();
+    const authUid = auth.currentUser?.uid;
+    const shouldWriteSeen =
+      Boolean(activeUser && authUid && activeUser.role === 'site' && !items[idx].seenBy?.[authUid]);
+    const shouldWriteReadBy = !items[idx].readBy.includes(userId);
+
+    if (shouldWriteReadBy || shouldWriteSeen) {
+      const payload: Record<string, unknown> = {};
+      if (shouldWriteReadBy) {
+        items[idx].readBy = [...items[idx].readBy, userId];
+        payload.readBy = arrayUnion(userId);
+      }
+      if (shouldWriteSeen && authUid && activeUser) {
+        const receipt: SeenReceipt = {
+          userId: authUid,
+          userName: (activeUser.displayName || activeUser.email || 'مهندس الموقع')
+            .trim()
+            .slice(0, 150),
+          role: 'site',
+          seenAt: new Date().toISOString()
+        };
+        items[idx].seenBy = {
+          ...(items[idx].seenBy || {}),
+          [authUid]: receipt
+        };
+        payload[`seenBy.${authUid}`] = receipt;
+      }
+
       safeStorage.setJson(STORAGE_KEYS.ANNOUNCEMENTS, items);
 
-      if (!isFirestoreQuotaExhausted()) {
-        updateDoc(doc(db, 'announcements', announcementId), {
-          readBy: arrayUnion(userId)
-        }).catch((error) => {
+      if (!isFirestoreQuotaExhausted() && Object.keys(payload).length > 0) {
+        updateDoc(doc(db, 'announcements', announcementId), payload).catch((error) => {
           if (getFirestoreErrorCode(error) === 'resource-exhausted') {
             markFirestoreQuotaExhausted();
           }
@@ -4443,7 +4763,6 @@ class DataService {
       sanitizedUpdates.accessMode = 'edit';
       sanitizedUpdates.status = 'active';
       sanitizedUpdates.allProjects = true;
-      sanitizedUpdates.reviewAllProjects = true;
       sanitizedUpdates.canAccessExecutedWorks = true;
       sanitizedUpdates.canAccessSiteDeliverables = true;
       sanitizedUpdates.canEditDailyReports = true;
@@ -5305,15 +5624,22 @@ class DataService {
 
   // --- Personal Daily Notes & Tasks (Strictly Private Per User) ---
   public getPersonalNotes(userId?: string): PersonalNote[] {
-    try {
-      const data = localStorage.getItem(STORAGE_KEYS.PERSONAL_NOTES);
-      const parsed: PersonalNote[] = data ? JSON.parse(data) : [];
-      const activeUid = userId || this.getCurrentUser()?.id;
-      if (!activeUid) return [];
-      return parsed.filter((n) => n.userId === activeUid);
-    } catch {
-      return [];
+    const activeUid = userId || this.getCurrentUser()?.id;
+    if (!activeUid) return this.emptyPersonalNotes;
+    const key = `${safeStorage.getVersion(STORAGE_KEYS.PERSONAL_NOTES)}|${activeUid}`;
+    if (this.cachedPersonalNotesKey === key) {
+      return this.cachedPersonalNotesResult;
     }
+    const parsed = safeStorage.getJson<PersonalNote[]>(
+      STORAGE_KEYS.PERSONAL_NOTES,
+      this.emptyPersonalNotes
+    );
+    const filtered = Array.isArray(parsed)
+      ? parsed.filter((n) => n.userId === activeUid)
+      : this.emptyPersonalNotes;
+    this.cachedPersonalNotesKey = key;
+    this.cachedPersonalNotesResult = filtered;
+    return filtered;
   }
 
   public async addPersonalNote(
@@ -5609,13 +5935,20 @@ class DataService {
 
   // --- Personal Expenses (مصاريفي) ---
   public getPersonalExpenses(user?: UserProfile | null): PersonalExpense[] {
-    const all = expensesDomain.getPersonalExpenses();
     const active = user ?? this.getCurrentUser();
-    if (!active) return [];
+    if (!active) return this.emptyPersonalExpenses;
+    const all = expensesDomain.getPersonalExpenses();
     if (active.role === 'admin' || isSuperAdminEmail(active.email)) {
       return all;
     }
-    return all.filter((e) => e.userId === active.id);
+    const key = `${safeStorage.getVersion(STORAGE_KEYS.PERSONAL_EXPENSES)}|${active.id}`;
+    if (this.cachedPersonalExpensesKey === key) {
+      return this.cachedPersonalExpensesResult;
+    }
+    const filtered = all.filter((e) => e.userId === active.id);
+    this.cachedPersonalExpensesKey = key;
+    this.cachedPersonalExpensesResult = filtered;
+    return filtered;
   }
 
   public async addPersonalExpense(
@@ -6215,486 +6548,6 @@ class DataService {
     }
 
     this.notify();
-  }
-
-  // --- Review-Only Projects (مشاريع خاصة بتبويب المراجعة والتقارير فقط — يُديرها الأدمن فقط) ---
-
-  public getReviewProjects(): ReviewOnlyProject[] {
-    return projectReviewsDomain.getReviewProjects();
-  }
-
-  public async createReviewProject(payload: {
-    name: string;
-    code?: string;
-    description?: string;
-    location?: string;
-    clientName?: string;
-  }): Promise<ReviewOnlyProject> {
-    assertFirestoreWriteAvailable();
-    const user = this.getCurrentUser();
-    if (!user || user.role !== 'admin' || !canUserEdit(user)) {
-      throw new Error('إضافة مشاريع خاصة بتبويب المراجعة والتقارير متاحة لمدير النظام فقط.');
-    }
-
-    const cleanName = payload.name.trim().slice(0, 200);
-    if (!cleanName) {
-      throw new Error('يرجى إدخال اسم المشروع.');
-    }
-
-    const existing = this.getReviewProjects();
-    const fallbackCode = `REV-${String(existing.length + 1).padStart(3, '0')}`;
-    const cleanCode = (payload.code || '').trim().slice(0, 80) || fallbackCode;
-    const now = new Date().toISOString();
-    const id = `revproj-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 6)}`;
-
-    const newProject: ReviewOnlyProject = stripUndefined({
-      id,
-      name: cleanName,
-      code: cleanCode,
-      description: payload.description?.trim().slice(0, 1000) || undefined,
-      location: payload.location?.trim().slice(0, 200) || undefined,
-      clientName: payload.clientName?.trim().slice(0, 200) || undefined,
-      status: 'active',
-      isReviewOnly: true,
-      createdBy: user.id,
-      createdByName: (user.displayName || user.email || 'مدير النظام').slice(0, 150),
-      createdAt: now,
-      updatedAt: now
-    });
-
-    try {
-      await setDoc(doc(db, 'reviewProjects', id), newProject);
-    } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, `reviewProjects/${id}`);
-      throw error;
-    }
-
-    const nextList = [...existing, newProject].sort((a, b) => {
-      if (a.status !== b.status) return a.status === 'active' ? -1 : 1;
-      return a.name.localeCompare(b.name, 'ar');
-    });
-    safeStorage.setJson(STORAGE_KEYS.REVIEW_PROJECTS, nextList);
-    this.notify();
-    return newProject;
-  }
-
-  public async updateReviewProject(
-    projectId: string,
-    updates: {
-      name?: string;
-      code?: string;
-      description?: string;
-      location?: string;
-      clientName?: string;
-      status?: 'active' | 'completed';
-    }
-  ): Promise<ReviewOnlyProject> {
-    assertFirestoreWriteAvailable();
-    const user = this.getCurrentUser();
-    if (!user || user.role !== 'admin' || !canUserEdit(user)) {
-      throw new Error('تعديل مشاريع المراجعة الخاصة متاح لمدير النظام فقط.');
-    }
-
-    const list = this.getReviewProjects();
-    const existing = list.find((p) => p.id === projectId);
-    if (!existing) {
-      throw new Error('لم يتم العثور على مشروع المراجعة المطلوب.');
-    }
-
-    const cleanName = (updates.name !== undefined ? updates.name : existing.name).trim().slice(0, 200);
-    const cleanCode = (updates.code !== undefined ? updates.code : existing.code).trim().slice(0, 80);
-    if (!cleanName) throw new Error('يرجى إدخال اسم المشروع.');
-    if (!cleanCode) throw new Error('يرجى إدخال كود المشروع.');
-
-    const now = new Date().toISOString();
-    const updatedProject: ReviewOnlyProject = stripUndefined({
-      ...existing,
-      name: cleanName,
-      code: cleanCode,
-      description:
-        updates.description !== undefined
-          ? updates.description.trim().slice(0, 1000) || undefined
-          : existing.description,
-      location:
-        updates.location !== undefined
-          ? updates.location.trim().slice(0, 200) || undefined
-          : existing.location,
-      clientName:
-        updates.clientName !== undefined
-          ? updates.clientName.trim().slice(0, 200) || undefined
-          : existing.clientName,
-      status: updates.status || existing.status,
-      isReviewOnly: true,
-      updatedAt: now
-    });
-
-    try {
-      await setDoc(doc(db, 'reviewProjects', projectId), updatedProject);
-    } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, `reviewProjects/${projectId}`);
-      throw error;
-    }
-
-    const nextList = list
-      .map((p) => (p.id === projectId ? updatedProject : p))
-      .sort((a, b) => {
-        if (a.status !== b.status) return a.status === 'active' ? -1 : 1;
-        return a.name.localeCompare(b.name, 'ar');
-      });
-    safeStorage.setJson(STORAGE_KEYS.REVIEW_PROJECTS, nextList);
-    this.notify();
-    return updatedProject;
-  }
-
-  public async deleteReviewProject(projectId: string): Promise<void> {
-    assertFirestoreWriteAvailable();
-    const user = this.getCurrentUser();
-    if (!user || user.role !== 'admin' || !canUserEdit(user)) {
-      throw new Error('حذف مشاريع المراجعة الخاصة متاح لمدير النظام فقط.');
-    }
-
-    // 1. Delete all review items & their attachment chunks belonging to this review-only project
-    const relatedItems = projectReviewsDomain
-      .getProjectReviews()
-      .filter((item) => item.projectId === projectId);
-    for (const item of relatedItems) {
-      if (item.reportAttachment?.id || item.reportAttachment?.r2Key) {
-        await projectReviewsDomain.deleteProjectReviewAttachmentChunks(
-          item.id,
-          item.reportAttachment.id || '',
-          item.reportAttachment.chunkCount,
-          item.reportAttachment.r2Key
-        );
-      }
-      await deleteDoc(doc(db, 'projectReviews', item.id)).catch(() => undefined);
-    }
-
-    // 2. Delete the review project document itself
-    try {
-      await deleteDoc(doc(db, 'reviewProjects', projectId));
-    } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, `reviewProjects/${projectId}`);
-      throw error;
-    }
-
-    // 3. Remove deleted review project ID from any user's reviewAssignedProjects list
-    const users = this.getUsers();
-    const now = new Date().toISOString();
-    const updatedUsers = users.map((u) => {
-      if (u.reviewAssignedProjects?.includes(projectId)) {
-        const nextReviewAssigned = u.reviewAssignedProjects.filter((id) => id !== projectId);
-        updateDoc(doc(db, 'users', u.id), {
-          reviewAssignedProjects: nextReviewAssigned,
-          updatedAt: now
-        }).catch(() => undefined);
-        return { ...u, reviewAssignedProjects: nextReviewAssigned, updatedAt: now };
-      }
-      return u;
-    });
-    localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(updatedUsers));
-
-    // 4. Update local caches
-    const remainingReviewProjects = this.getReviewProjects().filter((p) => p.id !== projectId);
-    safeStorage.setJson(STORAGE_KEYS.REVIEW_PROJECTS, remainingReviewProjects);
-    const remainingReviewItems = projectReviewsDomain
-      .getProjectReviews()
-      .filter((item) => item.projectId !== projectId);
-    safeStorage.setJson(STORAGE_KEYS.PROJECT_REVIEWS, remainingReviewItems);
-    this.notify();
-  }
-
-  // --- Project Reviews & Reports (المراجعة والتقارير — سجل متابعة البنود والموقف التنفيذي) ---
-
-  public getProjectReviews(projectId?: string): ProjectReviewItem[] {
-    const all = projectReviewsDomain.getProjectReviews();
-    if (!projectId) return all;
-    return all.filter((item) => item.projectId === projectId);
-  }
-
-  public async upsertProjectReviewItem(
-    payload: {
-      id?: string;
-      defaultKey?: string;
-      isCustom: boolean;
-      projectId: string;
-      projectName: string;
-      category: string;
-      itemName: string;
-      sortOrder?: number;
-      executionStatus?: ProjectReviewExecutionStatus | 'auto';
-      currentStatus: string;
-      actionRequired: string;
-      startDate: string;
-      endDate: string;
-      newReportFile?: PreparedReportAttachment;
-      removeReportAttachment?: boolean;
-    },
-    onProgress?: (percent: number, meta?: R2UploadProgressMeta) => void,
-    signal?: AbortSignal
-  ): Promise<ProjectReviewItem> {
-    assertFirestoreWriteAvailable();
-    const user = this.getCurrentUser();
-    if (!user || !canUserEdit(user)) {
-      throw new Error('ليس لديك صلاحية إضافة أو تعديل بنود المراجعة والتقارير.');
-    }
-    if (!canAccessReviewProject(user, payload.projectId)) {
-      throw new Error('ليس لديك صلاحية الوصول لهذا المشروع داخل تبويب المراجعة والتقارير.');
-    }
-    const isAdminUser = user.role === 'admin';
-
-    const cleanCategory = payload.category.trim().slice(0, 120);
-    const cleanItemName = payload.itemName.trim().slice(0, 200);
-    const cleanProjectName = payload.projectName.trim().slice(0, 200);
-    if (!cleanCategory) {
-      throw new Error('يرجى تحديد النوع / التصنيف.');
-    }
-    if (!cleanItemName) {
-      throw new Error('يرجى كتابة اسم البند.');
-    }
-    if (!payload.projectId) {
-      throw new Error('يرجى تحديد المشروع.');
-    }
-
-    const cleanStatus = payload.currentStatus.trim().slice(0, 2000);
-    const cleanAction = payload.actionRequired.trim().slice(0, 2000);
-    const cleanStartDate = /^\d{4}-\d{2}-\d{2}$/.test(payload.startDate.trim())
-      ? payload.startDate.trim()
-      : '';
-    const cleanEndDate = /^\d{4}-\d{2}-\d{2}$/.test(payload.endDate.trim())
-      ? payload.endDate.trim()
-      : '';
-
-    const newFile = payload.newReportFile;
-    if (newFile && newFile.kind !== 'pdf' && newFile.kind !== 'excel') {
-      throw new Error('يُسمح بإرفاق ملفات PDF أو Excel فقط في عمود التقرير.');
-    }
-
-    const allExisting = projectReviewsDomain.getProjectReviews();
-    const targetId =
-      payload.id ||
-      (payload.defaultKey
-        ? projectReviewsDomain.buildDefaultReviewDocId(payload.projectId, payload.defaultKey)
-        : `rev-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 7)}`);
-
-    const existing = allExisting.find((item) => item.id === targetId);
-    const now = new Date().toISOString();
-
-    let nextAttachment: ReportAttachment | undefined = existing?.reportAttachment;
-    let uploadedReportKey: string | undefined;
-
-    if (newFile) {
-      if (newFile.size <= 0 || newFile.size > MAX_REPORT_ATTACHMENT_SIZE_BYTES) {
-        throw new Error('حجم ملف التقرير يتجاوز الحد المسموح به (50 ميجابايت).');
-      }
-      onProgress?.(10);
-      const uploaded = await projectReviewsDomain.uploadProjectReviewReportToR2(
-        targetId,
-        newFile,
-        onProgress,
-        signal
-      );
-      uploadedReportKey = uploaded.r2Key;
-      nextAttachment = {
-        id: newFile.attachmentId,
-        name: newFile.name.slice(0, 260),
-        url: '',
-        size: newFile.size,
-        type: uploaded.contentType || newFile.type,
-        chunkCount: 0,
-        storageMode: 'r2',
-        r2Key: uploaded.r2Key,
-        uploadedAt: now
-      };
-    } else if (payload.removeReportAttachment) {
-      nextAttachment = undefined;
-    }
-
-    const isExplicitExecStatus = (
-      val: unknown
-    ): val is ProjectReviewExecutionStatus =>
-      val === 'not_started' ||
-      val === 'in_progress' ||
-      val === 'under_review' ||
-      val === 'completed';
-
-    if (!existing) {
-      // CREATE new Firestore document (first write for a built-in item or new custom item)
-      const defaultOrder =
-        typeof payload.sortOrder === 'number'
-          ? payload.sortOrder
-          : allExisting
-              .filter((r) => r.projectId === payload.projectId)
-              .reduce((max, r) => Math.max(max, r.sortOrder || 0), 400) + 10;
-
-      // Only Admin can explicitly store executionStatus; non-admin writes leave it omitted
-      // so the status is computed automatically from startDate / endDate.
-      const createExecStatus: ProjectReviewExecutionStatus | undefined =
-        isAdminUser && isExplicitExecStatus(payload.executionStatus)
-          ? payload.executionStatus
-          : undefined;
-
-      const newDoc: ProjectReviewItem = stripUndefined({
-        id: targetId,
-        projectId: payload.projectId,
-        projectName: cleanProjectName,
-        category: cleanCategory,
-        itemName: cleanItemName,
-        defaultKey: payload.defaultKey,
-        isCustom: payload.isCustom,
-        sortOrder: Math.max(0, Math.min(100000, defaultOrder)),
-        executionStatus: createExecStatus,
-        currentStatus: cleanStatus,
-        actionRequired: cleanAction,
-        startDate: cleanStartDate,
-        endDate: cleanEndDate,
-        reportAttachment: nextAttachment,
-        updatedBy: user.id,
-        updatedByName: (user.displayName || user.email || 'مستخدم').slice(0, 150),
-        createdAt: now,
-        updatedAt: now
-      });
-
-      onProgress?.(95);
-      try {
-        await setDoc(doc(db, 'projectReviews', targetId), newDoc);
-      } catch (error) {
-        if (uploadedReportKey) {
-          await deleteR2Object(uploadedReportKey).catch(() => false);
-        }
-        handleFirestoreError(error, OperationType.CREATE, `projectReviews/${targetId}`);
-        throw error;
-      }
-
-      onProgress?.(100);
-      const nextList = allExisting.filter((item) => item.id !== targetId);
-      nextList.push(newDoc);
-      nextList.sort((a, b) => (a.sortOrder - b.sortOrder) || a.createdAt.localeCompare(b.createdAt));
-      safeStorage.setJson(STORAGE_KEYS.PROJECT_REVIEWS, nextList);
-      this.notify();
-      return newDoc;
-    }
-
-    // UPDATE existing Firestore document
-    const firestorePatch: Record<string, unknown> = {
-      projectName: cleanProjectName,
-      category: cleanCategory,
-      itemName: cleanItemName,
-      sortOrder:
-        typeof payload.sortOrder === 'number'
-          ? Math.max(0, Math.min(100000, payload.sortOrder))
-          : existing.sortOrder,
-      currentStatus: cleanStatus,
-      actionRequired: cleanAction,
-      startDate: cleanStartDate,
-      endDate: cleanEndDate,
-      updatedBy: user.id,
-      updatedByName: (user.displayName || user.email || 'مستخدم').slice(0, 150),
-      updatedAt: now
-    };
-
-    let nextLocalExecStatus: ProjectReviewExecutionStatus | undefined = existing.executionStatus;
-    if (isAdminUser && payload.executionStatus !== undefined) {
-      if (payload.executionStatus === 'auto') {
-        firestorePatch.executionStatus = deleteField();
-        nextLocalExecStatus = undefined;
-      } else if (isExplicitExecStatus(payload.executionStatus)) {
-        firestorePatch.executionStatus = payload.executionStatus;
-        nextLocalExecStatus = payload.executionStatus;
-      }
-    }
-
-    if (newFile && nextAttachment) {
-      firestorePatch.reportAttachment = nextAttachment;
-    } else if (payload.removeReportAttachment) {
-      firestorePatch.reportAttachment = deleteField();
-    }
-
-    try {
-      await updateDoc(doc(db, 'projectReviews', targetId), firestorePatch);
-    } catch (error) {
-      if (uploadedReportKey) {
-        await deleteR2Object(uploadedReportKey).catch(() => false);
-      }
-      handleFirestoreError(error, OperationType.UPDATE, `projectReviews/${targetId}`);
-      throw error;
-    }
-
-    if (
-      (newFile || payload.removeReportAttachment) &&
-      (existing.reportAttachment?.id || existing.reportAttachment?.r2Key)
-    ) {
-      void projectReviewsDomain.deleteProjectReviewAttachmentChunks(
-        targetId,
-        existing.reportAttachment.id || '',
-        existing.reportAttachment.chunkCount,
-        existing.reportAttachment.r2Key
-      );
-    }
-
-    onProgress?.(100);
-    const updatedItem: ProjectReviewItem = stripUndefined({
-      ...existing,
-      projectName: cleanProjectName,
-      category: cleanCategory,
-      itemName: cleanItemName,
-      sortOrder:
-        typeof payload.sortOrder === 'number'
-          ? Math.max(0, Math.min(100000, payload.sortOrder))
-          : existing.sortOrder,
-      executionStatus: nextLocalExecStatus,
-      currentStatus: cleanStatus,
-      actionRequired: cleanAction,
-      startDate: cleanStartDate,
-      endDate: cleanEndDate,
-      reportAttachment: nextAttachment,
-      updatedBy: user.id,
-      updatedByName: (user.displayName || user.email || 'مستخدم').slice(0, 150),
-      updatedAt: now
-    });
-
-    const nextList = allExisting.map((item) => (item.id === targetId ? updatedItem : item));
-    nextList.sort((a, b) => (a.sortOrder - b.sortOrder) || a.createdAt.localeCompare(b.createdAt));
-    safeStorage.setJson(STORAGE_KEYS.PROJECT_REVIEWS, nextList);
-    this.notify();
-    return updatedItem;
-  }
-
-  public async deleteProjectReviewItem(reviewId: string): Promise<void> {
-    assertFirestoreWriteAvailable();
-    const user = this.getCurrentUser();
-    if (!user || !canUserEdit(user)) {
-      throw new Error('ليس لديك صلاحية حذف بنود المراجعة والتقارير.');
-    }
-
-    const list = projectReviewsDomain.getProjectReviews();
-    const existing = list.find((item) => item.id === reviewId);
-
-    if (existing?.reportAttachment?.id || existing?.reportAttachment?.r2Key) {
-      await projectReviewsDomain.deleteProjectReviewAttachmentChunks(
-        reviewId,
-        existing.reportAttachment.id || '',
-        existing.reportAttachment.chunkCount,
-        existing.reportAttachment.r2Key
-      );
-    }
-
-    try {
-      await deleteDoc(doc(db, 'projectReviews', reviewId));
-    } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, `projectReviews/${reviewId}`);
-      throw error;
-    }
-
-    const nextList = list.filter((item) => item.id !== reviewId);
-    safeStorage.setJson(STORAGE_KEYS.PROJECT_REVIEWS, nextList);
-    this.notify();
-  }
-
-  public async fetchProjectReviewReportUrl(
-    reviewId: string,
-    attachment: ReportAttachment
-  ): Promise<string> {
-    return projectReviewsDomain.fetchProjectReviewReportUrl(reviewId, attachment);
   }
 
   // Export full JSON backup of all application data

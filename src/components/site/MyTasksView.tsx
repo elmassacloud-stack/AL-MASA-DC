@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   CheckSquare,
   Clock,
@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { UserProfile, ProjectTask, TaskAttachment } from '../../types';
 import { dataService, formatFirestoreError } from '../../services/dataService';
-import { canAccessProject, canUserEdit } from '../../utils/accessControl';
+import { canAccessProject, canUserEdit, canExportPdf } from '../../utils/accessControl';
 import {
   formatFileSize,
   parseExcelPreviewFromBlobUrl,
@@ -45,6 +45,7 @@ export const MyTasksView: React.FC<Props> = ({
   highlightTick
 }) => {
   const canEdit = canUserEdit(currentUser);
+  const allowPdfExport = canExportPdf(currentUser);
   const [highlightedTaskId, setHighlightedTaskId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -91,6 +92,27 @@ export const MyTasksView: React.FC<Props> = ({
 
   const todayStr = new Date().toISOString().split('T')[0];
 
+  const unseenTaskIdsKey = useMemo(() => {
+    if (currentUser.role !== 'site') return '';
+    return myTasks
+      .filter((t) => !t.seenBy?.[currentUser.id])
+      .map((t) => t.id)
+      .join(',');
+  }, [myTasks, currentUser.id, currentUser.role]);
+
+  useEffect(() => {
+    if (currentUser.role !== 'site' || !unseenTaskIdsKey) return;
+    const ids = unseenTaskIdsKey.split(',').filter(Boolean);
+    if (ids.length === 0) return;
+    void dataService.markTasksAsSeen(ids, currentUser);
+  }, [unseenTaskIdsKey, currentUser]);
+
+  const handleMarkTaskSeen = (task: ProjectTask) => {
+    if (currentUser.role !== 'site') return;
+    if (task.seenBy?.[currentUser.id]) return;
+    void dataService.markTaskAsSeen(task.id, currentUser);
+  };
+
   const handleCompleteSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canEdit || !completingTask || isCompleting) return;
@@ -115,7 +137,9 @@ export const MyTasksView: React.FC<Props> = ({
     }
   };
 
-  const handlePreviewAttachment = async (taskId: string, attachment: TaskAttachment) => {
+  const handlePreviewAttachment = async (task: ProjectTask, attachment: TaskAttachment) => {
+    handleMarkTaskSeen(task);
+    const taskId = task.id;
     const key = `${taskId}:${attachment.id}`;
     setAttachmentError(null);
     setPreviewLoadingKey(key);
@@ -136,7 +160,9 @@ export const MyTasksView: React.FC<Props> = ({
     }
   };
 
-  const handleDownloadAttachment = async (taskId: string, attachment: TaskAttachment) => {
+  const handleDownloadAttachment = async (task: ProjectTask, attachment: TaskAttachment) => {
+    handleMarkTaskSeen(task);
+    const taskId = task.id;
     const key = `${taskId}:${attachment.id}`;
     setAttachmentError(null);
     setDownloadingKey(key);
@@ -212,7 +238,10 @@ export const MyTasksView: React.FC<Props> = ({
                     <button
                       type="button"
                       disabled={previewLoadingKey === itemKey}
-                      onClick={() => handlePreviewAttachment(task.id, att)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void handlePreviewAttachment(task, att);
+                      }}
                       className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:hover:bg-blue-900/70 dark:text-blue-300 font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
                     >
                       {previewLoadingKey === itemKey ? (
@@ -226,7 +255,10 @@ export const MyTasksView: React.FC<Props> = ({
                   <button
                     type="button"
                     disabled={downloadingKey === itemKey}
-                    onClick={() => handleDownloadAttachment(task.id, att)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleDownloadAttachment(task, att);
+                    }}
                     className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
                   >
                     {downloadingKey === itemKey ? (
@@ -369,19 +401,21 @@ export const MyTasksView: React.FC<Props> = ({
           <span className="text-xs px-3 py-1.5 bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300 font-bold rounded-full border border-blue-200 dark:border-blue-800 whitespace-nowrap">
             {pendingTasks.length} قيد التنفيذ
           </span>
-          <button
-            type="button"
-            disabled={myTasks.length === 0 || isExportingPdf}
-            onClick={() => void handleExportPdf()}
-            className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
-          >
-            {isExportingPdf ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <FileDown className="w-4 h-4" />
-            )}
-            <span>{isExportingPdf ? 'جاري التصدير...' : `تصدير PDF (${myTasks.length})`}</span>
-          </button>
+          {allowPdfExport && (
+            <button
+              type="button"
+              disabled={myTasks.length === 0 || isExportingPdf}
+              onClick={() => void handleExportPdf()}
+              className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
+            >
+              {isExportingPdf ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <FileDown className="w-4 h-4" />
+              )}
+              <span>{isExportingPdf ? 'جاري التصدير...' : `تصدير PDF (${myTasks.length})`}</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -476,9 +510,13 @@ export const MyTasksView: React.FC<Props> = ({
                 {renderTaskAttachmentsBlock(task)}
 
                 {canEdit && (
-                  <div className="flex justify-end pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <div className="flex justify-end pt-2.5 border-t border-slate-100 dark:border-slate-800">
                     <button
-                      onClick={() => setCompletingTask(task)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleMarkTaskSeen(task);
+                        setCompletingTask(task);
+                      }}
                       className="w-full sm:w-auto min-h-[42px] px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold rounded-xl shadow-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
                     >
                       <CheckSquare className="w-4 h-4" />
@@ -501,31 +539,33 @@ export const MyTasksView: React.FC<Props> = ({
           </h3>
 
           {doneTasks.map((task) => (
-            <div
-              key={task.id}
-              id={`my-task-${task.id}`}
-              className={`bg-white/70 dark:bg-slate-900/60 rounded-2xl p-4 border opacity-90 space-y-2 text-xs transition-all ${
-                highlightedTaskId === task.id
-                  ? 'border-blue-500 ring-2 ring-blue-500/35 opacity-100'
-                  : 'border-slate-200 dark:border-slate-800'
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-800 dark:text-slate-200">
-                  {task.title} ({task.projectName})
-                </span>
-                <span className="text-emerald-600 dark:text-emerald-400 font-bold bg-emerald-50 dark:bg-emerald-950 px-2 py-0.5 rounded-md">
-                  تم الإنجاز {task.completedAt ? new Date(task.completedAt).toLocaleDateString('ar-EG') : ''}
-                </span>
-              </div>
-              {renderTaskAttachmentsBlock(task)}
-              {task.proofNote && (
-                <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300">
-                  <span className="font-bold block">إثبات الإنجاز:</span>
-                  <p>{task.proofNote}</p>
+              <div
+                key={task.id}
+                id={`my-task-${task.id}`}
+                className={`bg-white/70 dark:bg-slate-900/60 rounded-2xl p-4 border opacity-90 space-y-2 text-xs transition-all ${
+                  highlightedTaskId === task.id
+                    ? 'border-blue-500 ring-2 ring-blue-500/35 opacity-100'
+                    : 'border-slate-200 dark:border-slate-800'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="font-bold text-slate-800 dark:text-slate-200">
+                    {task.title} ({task.projectName})
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-emerald-600 dark:text-emerald-400 font-bold bg-emerald-50 dark:bg-emerald-950 px-2 py-0.5 rounded-md">
+                      تم الإنجاز {task.completedAt ? new Date(task.completedAt).toLocaleDateString('ar-EG') : ''}
+                    </span>
+                  </div>
                 </div>
-              )}
-            </div>
+                {renderTaskAttachmentsBlock(task)}
+                {task.proofNote && (
+                  <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300">
+                    <span className="font-bold block">إثبات الإنجاز:</span>
+                    <p>{task.proofNote}</p>
+                  </div>
+                )}
+              </div>
           ))}
         </div>
       )}
@@ -719,7 +759,7 @@ export const MyTasksView: React.FC<Props> = ({
                         </tbody>
                       </table>
                       {excelSheets[activeSheetIdx].truncated && (
-                        <p className="text-[11px] text-amber-700 dark:text-amber-300 font-bold mt-2">
+                        <p className="text-[11px] text-violet-700 dark:text-violet-300 font-bold mt-2">
                           يتم عرض أول 250 صفاً فقط في المعاينة؛ قم بتحميل الملف لعرض كامل البيانات ({excelSheets[activeSheetIdx].totalRows} صف).
                         </p>
                       )}

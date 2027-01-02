@@ -19,17 +19,15 @@ export interface UsersDomainContext {
   notify: () => void;
 }
 
+const EMPTY_USERS: UserProfile[] = [];
+
 export function getUsers(): UserProfile[] {
-  try {
-    const data = safeStorage.getItem(STORAGE_KEYS.USERS);
-    return data ? JSON.parse(data) : [];
-  } catch {
-    return [];
-  }
+  const parsed = safeStorage.getJson<UserProfile[]>(STORAGE_KEYS.USERS, EMPTY_USERS);
+  return Array.isArray(parsed) ? parsed : EMPTY_USERS;
 }
 
 export function upsertLocalUser(user: UserProfile): void {
-  const users = getUsers();
+  const users = [...getUsers()];
   const idx = users.findIndex(
     (u) => u.id === user.id || u.email.toLowerCase() === user.email.toLowerCase()
   );
@@ -79,12 +77,6 @@ export async function createUserWithAuth(
       isAdminUser || payload.allProjects
         ? ctx.getProjects().map((p) => p.id)
         : payload.assignedProjects,
-    reviewAllProjects: isAdminUser ? true : Boolean(payload.reviewAllProjects),
-    reviewAssignedProjects: isAdminUser
-      ? []
-      : Array.isArray(payload.reviewAssignedProjects)
-        ? Array.from(new Set(payload.reviewAssignedProjects.filter((id) => typeof id === 'string' && id.trim().length > 0)))
-        : [],
     status: 'active',
     phone: payload.phone?.trim() || undefined,
     createdAt: now,

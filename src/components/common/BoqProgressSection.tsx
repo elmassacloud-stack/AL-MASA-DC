@@ -48,6 +48,7 @@ import {
   generateTabularSectionPdfBlob,
   triggerPdfDownload
 } from '../../utils/pdfReportExporter';
+import { canExportPdf } from '../../utils/accessControl';
 
 interface BoqProgressSectionProps {
   currentUser: UserProfile;
@@ -127,6 +128,7 @@ export const BoqProgressSection: React.FC<BoqProgressSectionProps> = ({
   onViewLinkedEntries
 }) => {
   const isAdmin = currentUser.role === 'admin';
+  const allowPdfExport = canExportPdf(currentUser);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [filterDiscipline, setFilterDiscipline] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
@@ -1058,19 +1060,21 @@ export const BoqProgressSection: React.FC<BoqProgressSectionProps> = ({
               <span>تصدير Excel</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => void handleExportPdf()}
-              disabled={filteredRows.length === 0 || isExportingPdf}
-              className="min-h-[38px] px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-            >
-              {isExportingPdf ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <FileDown className="w-3.5 h-3.5" />
-              )}
-              <span>تصدير PDF</span>
-            </button>
+            {allowPdfExport && (
+              <button
+                type="button"
+                onClick={() => void handleExportPdf()}
+                disabled={filteredRows.length === 0 || isExportingPdf}
+                className="min-h-[38px] px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                {isExportingPdf ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <FileDown className="w-3.5 h-3.5" />
+                )}
+                <span>تصدير PDF</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -1502,7 +1506,7 @@ export const BoqProgressSection: React.FC<BoqProgressSectionProps> = ({
                       ? 'from-emerald-500/85 to-emerald-200/30 dark:from-emerald-500/60 dark:to-emerald-500/15'
                       : completionPercent >= 50
                         ? 'from-blue-500/80 to-blue-200/25 dark:from-blue-500/55 dark:to-blue-500/15'
-                        : 'from-amber-400/80 to-amber-200/25 dark:from-amber-500/55 dark:to-amber-500/15';
+                        : 'from-violet-400/80 to-violet-200/25 dark:from-violet-500/55 dark:to-violet-500/15';
 
                   return (
                     <tr
@@ -1690,7 +1694,7 @@ export const BoqProgressSection: React.FC<BoqProgressSectionProps> = ({
                                   (isActivityFilterActive ? periodAddedQuantity : thisWeekExecuted) >=
                                   item.weeklyTarget
                                     ? 'text-emerald-600 dark:text-emerald-400'
-                                    : 'text-amber-600 dark:text-amber-400'
+                                    : 'text-violet-600 dark:text-violet-400'
                                 }`}
                               >
                                 {formatQty(
@@ -1707,8 +1711,8 @@ export const BoqProgressSection: React.FC<BoqProgressSectionProps> = ({
                       {/* المعوقات */}
                       <td className="py-3 px-3 text-right border-l border-slate-100 dark:border-slate-800">
                         {item.obstacles?.trim() ? (
-                          <div className="inline-flex items-start gap-1.5 px-2 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-900 text-amber-900 dark:text-amber-200 text-[11px] leading-relaxed">
-                            <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                          <div className="inline-flex items-start gap-1.5 px-2 py-1 rounded-lg bg-violet-50 dark:bg-violet-950/40 border border-violet-200/80 dark:border-violet-900 text-violet-900 dark:text-violet-200 text-[11px] leading-relaxed">
+                            <AlertTriangle className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400 shrink-0 mt-0.5" />
                             <span>{item.obstacles}</span>
                           </div>
                         ) : (
@@ -1745,7 +1749,7 @@ export const BoqProgressSection: React.FC<BoqProgressSectionProps> = ({
                               type="button"
                               onClick={() => openEditModal(item)}
                               title="تعديل البند / المستهدف / المعوقات"
-                              className="p-1.5 rounded-lg text-slate-500 hover:text-amber-700 hover:bg-amber-50 dark:text-slate-400 dark:hover:text-amber-300 dark:hover:bg-amber-950/50 cursor-pointer transition-colors"
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-violet-700 hover:bg-violet-50 dark:text-slate-400 dark:hover:text-violet-300 dark:hover:bg-violet-950/50 cursor-pointer transition-colors"
                             >
                               <Edit2 className="w-3.5 h-3.5" />
                             </button>
@@ -1974,7 +1978,7 @@ export const BoqProgressSection: React.FC<BoqProgressSectionProps> = ({
                       className={`px-3 py-2 rounded-xl border text-[11px] font-bold flex items-center gap-2 ${
                         delta > 0
                           ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
-                          : 'bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200'
+                          : 'bg-violet-50 dark:bg-violet-950/50 border-violet-200 dark:border-violet-800 text-violet-800 dark:text-violet-200'
                       }`}
                     >
                       <ArrowUpRight className="w-4 h-4 shrink-0" />
@@ -2301,7 +2305,7 @@ export const BoqProgressSection: React.FC<BoqProgressSectionProps> = ({
                       ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800'
                       : ev.changeType === 'executed_adjusted'
                         ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-                        : 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800';
+                        : 'bg-violet-50 dark:bg-violet-950/60 text-violet-800 dark:text-violet-300 border-violet-200 dark:border-violet-800';
 
                   return (
                     <div

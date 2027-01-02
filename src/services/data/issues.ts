@@ -14,13 +14,11 @@ export interface IssueDomainCallbacks {
   notify: () => void;
 }
 
+const EMPTY_ISSUES: IssueReport[] = [];
+
 export function getIssues(): IssueReport[] {
-  try {
-    const data = safeStorage.getItem(STORAGE_KEYS.ISSUES);
-    return data ? JSON.parse(data) : [];
-  } catch {
-    return [];
-  }
+  const parsed = safeStorage.getJson<IssueReport[]>(STORAGE_KEYS.ISSUES, EMPTY_ISSUES);
+  return Array.isArray(parsed) ? parsed : EMPTY_ISSUES;
 }
 
 export async function addIssue(

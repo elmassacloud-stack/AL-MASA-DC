@@ -20,13 +20,11 @@ import {
 } from '../../utils/attachmentBlobCache';
 import { deleteR2Object, fetchR2FileBlob, uploadBlobToR2 } from '../r2Storage';
 
+const EMPTY_TASKS: ProjectTask[] = [];
+
 export function getTasksRaw(): ProjectTask[] {
-  try {
-    const data = safeStorage.getItem(STORAGE_KEYS.TASKS);
-    return data ? JSON.parse(data) : [];
-  } catch {
-    return [];
-  }
+  const parsed = safeStorage.getJson<ProjectTask[]>(STORAGE_KEYS.TASKS, EMPTY_TASKS);
+  return Array.isArray(parsed) ? parsed : EMPTY_TASKS;
 }
 
 export function getTasks(): ProjectTask[] {

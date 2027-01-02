@@ -92,24 +92,24 @@ export const LoginScreen: React.FC<Props> = ({
   };
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-[#E9EEF5] dark:bg-[#0B1018] text-slate-900 dark:text-slate-100 transition-colors relative overflow-hidden px-5 py-10">
+    <div className="min-h-screen flex flex-col items-center justify-center bg-[#E9EEF5] dark:bg-[#0B0C0E] text-slate-900 dark:text-[#F4F4F6] transition-colors relative overflow-hidden px-5 py-10">
       {/* Subtle Ambient Glow */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_top,rgba(37,99,235,0.08),transparent_55%)] dark:bg-[radial-gradient(ellipse_at_top,rgba(37,99,235,0.12),transparent_55%)]"
+        className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_top,rgba(37,99,235,0.08),transparent_55%)] dark:bg-[radial-gradient(ellipse_at_top,rgba(214,216,222,0.07),transparent_55%)]"
       />
 
       {/* Minimal Top-Left Theme Toggle */}
       <button
         type="button"
         onClick={onToggleDarkMode}
-        className="fixed top-5 left-5 z-20 inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-[#D8E1EE] shadow-xs text-xs font-semibold text-slate-700 dark:bg-[#131A26]/90 dark:hover:bg-[#1A2333] dark:border-slate-800 dark:text-slate-200 dark:shadow-none transition-colors cursor-pointer whitespace-nowrap shrink-0"
+        className="fixed top-5 left-5 z-20 inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-[#D8E1EE] shadow-xs text-xs font-semibold text-slate-700 dark:bg-[#131417]/95 dark:hover:bg-[#1A1B1F] dark:border-[#2A2B30] dark:text-[#E8E9ED] dark:shadow-none transition-colors cursor-pointer whitespace-nowrap shrink-0"
         aria-label={darkMode ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
         title={darkMode ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
       >
         {darkMode ? (
           <>
-            <Sun className="w-4 h-4 text-amber-400" />
+            <Sun className="w-4 h-4 text-[#D6D8DE]" />
             <span>الوضع النهاري</span>
           </>
         ) : (
@@ -121,7 +121,7 @@ export const LoginScreen: React.FC<Props> = ({
       </button>
 
       {/* Centered Minimal Login Container */}
-      <main className="relative z-10 w-full max-w-[420px] flex flex-col items-center">
+      <main className="relative z-10 w-full max-w-[420px] flex flex-col items-center dark:bg-[#131417]/95 dark:border dark:border-[#2A2B30] dark:rounded-3xl dark:p-6 dark:sm:p-8 dark:shadow-[0_24px_64px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,255,255,0.06)]">
         {/* Brand Logo & Subtitle */}
         <div className="flex flex-col items-center text-center mb-9">
           <img
@@ -187,9 +187,9 @@ export const LoginScreen: React.FC<Props> = ({
                     placeholder="name@almasa.com"
                     value={forgotEmail}
                     onChange={(e) => setForgotEmail(e.target.value)}
-                    className="w-full h-12 pr-11 pl-4 bg-white dark:bg-[#131A26] border border-[#CBD5E1] dark:border-slate-700/80 rounded-xl focus:ring-2 focus:ring-blue-500/35 focus:border-blue-500 focus:outline-none text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 font-mono text-right text-sm shadow-xs dark:shadow-none transition-colors"
+                    className="w-full h-12 pr-11 pl-4 bg-white dark:bg-[#1A1B1F] border border-[#CBD5E1] dark:border-[#2A2B30] rounded-xl focus:ring-2 focus:ring-blue-500/35 dark:focus:ring-[#555A69]/40 focus:border-blue-500 dark:focus:border-[#555A69] focus:outline-none text-slate-900 dark:text-[#F4F4F6] placeholder:text-slate-400 dark:placeholder:text-[#7A7D87] font-mono text-right text-sm shadow-xs dark:shadow-none transition-colors"
                   />
-                  <Mail className="w-[18px] h-[18px] text-slate-400 dark:text-slate-500 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Mail className="w-[18px] h-[18px] text-slate-400 dark:text-[#7A7D87] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 </div>
               </div>
             )}
@@ -198,7 +198,7 @@ export const LoginScreen: React.FC<Props> = ({
               <button
                 type="submit"
                 disabled={isLoading}
-                className="w-full h-12 bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white font-bold rounded-xl text-[15px] shadow-lg shadow-blue-600/25 dark:shadow-blue-600/30 flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-60"
+                className="dc-gold-cta w-full h-12 bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white font-bold rounded-xl text-[15px] shadow-lg shadow-blue-600/25 dark:shadow-black/40 flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-60"
               >
                 {isLoading && <Loader2 className="w-4 h-4 animate-spin" />}
                 <span>إرسال رابط الاستعادة</span>
@@ -213,7 +213,7 @@ export const LoginScreen: React.FC<Props> = ({
                   setForgotSentMsg(false);
                   setErrorMsg(null);
                 }}
-                className="text-xs sm:text-sm font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                className="text-xs sm:text-sm font-semibold text-blue-600 dark:text-[#D6D8DE] hover:underline cursor-pointer"
               >
                 العودة لتسجيل الدخول
               </button>
@@ -235,9 +235,9 @@ export const LoginScreen: React.FC<Props> = ({
                   placeholder="name@almasa.com"
                   value={emailInput}
                   onChange={(e) => setEmailInput(e.target.value)}
-                  className="w-full h-12 pr-11 pl-4 bg-white dark:bg-[#131A26] border border-[#CBD5E1] dark:border-slate-700/80 rounded-xl focus:ring-2 focus:ring-blue-500/35 focus:border-blue-500 focus:outline-none text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 font-mono text-right text-sm shadow-xs dark:shadow-none transition-colors"
+                  className="w-full h-12 pr-11 pl-4 bg-white dark:bg-[#1A1B1F] border border-[#CBD5E1] dark:border-[#2A2B30] rounded-xl focus:ring-2 focus:ring-blue-500/35 dark:focus:ring-[#555A69]/40 focus:border-blue-500 dark:focus:border-[#555A69] focus:outline-none text-slate-900 dark:text-[#F4F4F6] placeholder:text-slate-400 dark:placeholder:text-[#7A7D87] font-mono text-right text-sm shadow-xs dark:shadow-none transition-colors"
                 />
-                <Mail className="w-[18px] h-[18px] text-slate-400 dark:text-slate-500 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Mail className="w-[18px] h-[18px] text-slate-400 dark:text-[#7A7D87] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
             </div>
 
@@ -254,7 +254,7 @@ export const LoginScreen: React.FC<Props> = ({
                     setErrorMsg(null);
                     setForgotEmail(emailInput);
                   }}
-                  className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 hover:underline cursor-pointer"
+                  className="text-xs font-semibold text-blue-600 dark:text-[#D6D8DE] hover:text-blue-700 dark:hover:text-[#F8F9FA] hover:underline cursor-pointer"
                 >
                   نسيت كلمة المرور؟
                 </button>
@@ -268,14 +268,14 @@ export const LoginScreen: React.FC<Props> = ({
                   placeholder="••••••••"
                   value={passwordInput}
                   onChange={(e) => setPasswordInput(e.target.value)}
-                  className="w-full h-12 pr-11 pl-11 bg-white dark:bg-[#131A26] border border-[#CBD5E1] dark:border-slate-700/80 rounded-xl focus:ring-2 focus:ring-blue-500/35 focus:border-blue-500 focus:outline-none text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 font-mono text-right text-sm shadow-xs dark:shadow-none transition-colors"
+                  className="w-full h-12 pr-11 pl-11 bg-white dark:bg-[#1A1B1F] border border-[#CBD5E1] dark:border-[#2A2B30] rounded-xl focus:ring-2 focus:ring-blue-500/35 dark:focus:ring-[#555A69]/40 focus:border-blue-500 dark:focus:border-[#555A69] focus:outline-none text-slate-900 dark:text-[#F4F4F6] placeholder:text-slate-400 dark:placeholder:text-[#7A7D87] font-mono text-right text-sm shadow-xs dark:shadow-none transition-colors"
                 />
-                <Lock className="w-[18px] h-[18px] text-slate-400 dark:text-slate-500 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Lock className="w-[18px] h-[18px] text-slate-400 dark:text-[#7A7D87] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
                   aria-label={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200 cursor-pointer transition-colors"
+                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:text-[#7A7D87] dark:hover:text-[#F4F4F6] cursor-pointer transition-colors"
                 >
                   {showPassword ? (
                     <EyeOff className="w-[18px] h-[18px]" />
@@ -290,7 +290,7 @@ export const LoginScreen: React.FC<Props> = ({
             <button
               type="submit"
               disabled={isLoading}
-              className="w-full h-12 mt-1 bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white font-bold rounded-xl text-[15px] shadow-lg shadow-blue-600/25 dark:shadow-blue-600/30 flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-60"
+              className="dc-gold-cta w-full h-12 mt-1 bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white font-bold rounded-xl text-[15px] shadow-lg shadow-blue-600/25 dark:shadow-black/40 flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-60"
             >
               {isLoading ? (
                 <>
@@ -308,8 +308,8 @@ export const LoginScreen: React.FC<Props> = ({
         )}
 
         {/* Quiet Bottom Security Line */}
-        <div className="mt-7 flex items-center justify-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400 text-center">
-          <ShieldCheck className="w-4 h-4 text-amber-500 shrink-0" />
+        <div className="mt-7 flex items-center justify-center gap-2 text-xs font-medium text-slate-500 dark:text-[#A3A6B0] text-center">
+          <ShieldCheck className="w-4 h-4 text-blue-600 dark:text-[#D6D8DE] shrink-0" />
           <span>الدخول مقتصر على الحسابات المعتمدة من الإدارة فقط</span>
         </div>
       </main>

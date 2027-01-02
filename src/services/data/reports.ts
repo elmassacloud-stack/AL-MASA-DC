@@ -29,13 +29,11 @@ import {
 } from '../../utils/attachmentBlobCache';
 import { deleteR2Object, fetchR2FileBlob, uploadBlobToR2 } from '../r2Storage';
 
+const EMPTY_REPORTS: DailyReport[] = [];
+
 export function getReports(): DailyReport[] {
-  try {
-    const data = safeStorage.getItem(STORAGE_KEYS.REPORTS);
-    return data ? JSON.parse(data) : [];
-  } catch {
-    return [];
-  }
+  const parsed = safeStorage.getJson<DailyReport[]>(STORAGE_KEYS.REPORTS, EMPTY_REPORTS);
+  return Array.isArray(parsed) ? parsed : EMPTY_REPORTS;
 }
 
 export function getReportById(id: string): DailyReport | undefined {
