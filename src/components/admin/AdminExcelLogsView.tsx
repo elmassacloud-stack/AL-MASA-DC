@@ -18,6 +18,7 @@ import {
   Check,
   Hash,
   ArrowLeft,
+  ArrowRight,
   BarChart3,
   PieChart as PieChartIcon,
   LayoutGrid,
@@ -115,11 +116,19 @@ import {
 import {
   getAccessibleProjects,
   canAccessProject,
+  canAccessTab,
   canUserEdit,
   canAccessProjectArchive,
   resolveArchiveProjectCode,
   canExportPdf
 } from '../../utils/accessControl';
+import {
+  buildStandaloneProjectsFromLogs,
+  classifyLogSheetCategory,
+  doesSheetMatchItemFilter,
+  ExcelLogNavigationIntent,
+  isStandaloneLogProjectId
+} from '../../utils/excelLogAnalytics';
 import {
   buildLinkedPdfFileName,
   indexArchiveFilesForLogMatching,
@@ -153,6 +162,9 @@ interface Props {
   initialTargetSheetName?: string;
   initialSearchQuery?: string;
   searchNavigationTick?: number;
+  dashboardNavIntent?: ExcelLogNavigationIntent | null;
+  onOpenDashboard?: () => void;
+  onDismissDashboardContext?: () => void;
 }
 
 interface UploadedExcelWorkbook {
@@ -494,10 +506,14 @@ export const AdminExcelLogsView: React.FC<Props> = ({
   initialTargetSheetIndex,
   initialTargetSheetName,
   initialSearchQuery,
-  searchNavigationTick
+  searchNavigationTick,
+  dashboardNavIntent,
+  onOpenDashboard,
+  onDismissDashboardContext
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const consumedSearchNavTickRef = useRef<number | null>(null);
+  const consumedDashboardNonceRef = useRef<number | null>(null);
   const uploadTargetProjectIdRef = useRef<string | null>(null);
   const uploadReplaceLogIdRef = useRef<string | null>(null);
   const uploadedFilesRef = useRef<UploadedExcelWorkbook[]>([]);
@@ -509,18 +525,46 @@ export const AdminExcelLogsView: React.FC<Props> = ({
   const isAdmin = currentUser.role === 'admin';
   const canEdit = canUserEdit(currentUser);
   const allowPdfExport = canExportPdf(currentUser);
+  const canViewStandaloneLogs =
+    isAdmin ||
+    canAccessTab(currentUser, 'excel-logs-dashboard') ||
+    canAccessTab(currentUser, 'excel-logs-upload-center');
 
-  // Projects strictly scoped to the user's authorized projects (active first, then completed)
+  const canAccessLogProject = (projectId?: string | null): boolean => {
+    if (!projectId) return false;
+    if (canAccessProject(currentUser, projectId)) return true;
+    return canViewStandaloneLogs && isStandaloneLogProjectId(projectId);
+  };
+
+  // Cloud-synced Firestore metadata + hydrated parsed workbooks (Cloudflare R2 + IndexedDB cache)
+  const [cloudLogs, setCloudLogs] = useState<SharedExcelLogFile[]>(() =>
+    dataService.getSharedExcelLogs()
+  );
+
+  // Projects strictly scoped to the user's authorized projects + standalone Upload Center log projects
   const sortedProjects = useMemo(() => {
-    const accessible = getAccessibleProjects(currentUser, projects);
-    return [...accessible].sort((a, b) => {
+    const accessible = getAccessibleProjects(currentUser, projects).sort((a, b) => {
       if (a.status !== b.status) return a.status === 'active' ? -1 : 1;
       return a.name.localeCompare(b.name, 'ar');
     });
-  }, [currentUser, projects]);
+    if (!canViewStandaloneLogs) return accessible;
+    const accessibleIds = new Set(accessible.map((p) => p.id));
+    const standalone = buildStandaloneProjectsFromLogs(cloudLogs, accessibleIds);
+    if (
+      dashboardNavIntent?.standaloneProject &&
+      !accessibleIds.has(dashboardNavIntent.standaloneProject.id) &&
+      !standalone.some((p) => p.id === dashboardNavIntent.standaloneProject?.id)
+    ) {
+      standalone.push(dashboardNavIntent.standaloneProject);
+    }
+    return [...accessible, ...standalone];
+  }, [currentUser, projects, cloudLogs, canViewStandaloneLogs, dashboardNavIntent?.standaloneProject]);
 
   // Selected project tab: 'all' (accessible sites overview) or a specific authorized Project ID
   const [selectedProjectTab, setSelectedProjectTab] = useState<string>(() => {
+    if (dashboardNavIntent?.projectId) {
+      return dashboardNavIntent.projectId;
+    }
     if (selectedProjectId && sortedProjects.some((p) => p.id === selectedProjectId)) {
       return selectedProjectId;
     }
@@ -528,11 +572,6 @@ export const AdminExcelLogsView: React.FC<Props> = ({
   });
   const [projectTabSearch, setProjectTabSearch] = useState<string>('');
   const [activeFileByProject, setActiveFileByProject] = useState<Record<string, string>>({});
-
-  // Cloud-synced Firestore metadata + hydrated parsed workbooks (Cloudflare R2 + IndexedDB cache)
-  const [cloudLogs, setCloudLogs] = useState<SharedExcelLogFile[]>(() =>
-    dataService.getSharedExcelLogs()
-  );
   const [cloudSyncedReady, setCloudSyncedReady] = useState<boolean>(false);
   const [uploadedFiles, setUploadedFiles] = useState<UploadedExcelWorkbook[]>([]);
   const [isHydratingSaved, setIsHydratingSaved] = useState<boolean>(true);
@@ -705,14 +744,15 @@ export const AdminExcelLogsView: React.FC<Props> = ({
     }
   };
 
-  // Cloud logs strictly scoped to the user's authorized projects (sorted newest updatedAt first)
+  // Cloud logs strictly scoped to the user's authorized projects + standalone logs (sorted newest updatedAt first)
   const accessibleCloudLogs = useMemo(() => {
     return [...cloudLogs]
-      .filter((log) => canAccessProject(currentUser, log.projectId))
+      .filter((log) => canAccessLogProject(log.projectId))
       .sort((a, b) =>
         (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || '')
       );
-  }, [cloudLogs, currentUser]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cloudLogs, currentUser, canViewStandaloneLogs]);
 
   // Hydrate IndexedDB cache + automatically load the active project's latest Excel log(s) from Firestore + R2
   useEffect(() => {
@@ -726,7 +766,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
           storedCacheLoadedRef.current = true;
           const cacheMap = new Map<string, StoredProjectExcelFile>();
           for (const rec of stored) {
-            if (canAccessProject(currentUser, rec.projectId)) {
+            if (canAccessLogProject(rec.projectId)) {
               cacheMap.set(rec.id, rec);
             }
           }
@@ -1010,6 +1050,9 @@ export const AdminExcelLogsView: React.FC<Props> = ({
       didMountProjectSyncRef.current = true;
       return;
     }
+    if (dashboardNavIntent && consumedDashboardNonceRef.current !== dashboardNavIntent.nonce) {
+      return;
+    }
     const targetTab =
       selectedProjectId && sortedProjects.some((p) => p.id === selectedProjectId)
         ? selectedProjectId
@@ -1017,6 +1060,108 @@ export const AdminExcelLogsView: React.FC<Props> = ({
     selectProjectTab(targetTab);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedProjectId, projectSelectionTick]);
+
+  // Contextual drill-down from "لوحة تحليل اللوجات" (ExcelLogsDashboardView)
+  useEffect(() => {
+    if (!dashboardNavIntent) return;
+    if (consumedDashboardNonceRef.current === dashboardNavIntent.nonce) return;
+
+    // Immediately switch to target project so cloud hydration fetches its workbook right away
+    if (selectedProjectTab !== dashboardNavIntent.projectId) {
+      setSelectedProjectTab(dashboardNavIntent.projectId);
+    }
+
+    const projectWorkbooks = uploadedFiles.filter(
+      (f) => f.projectId === dashboardNavIntent.projectId
+    );
+    const targetEntry = projectWorkbooks[0];
+
+    if (!targetEntry) {
+      // Wait for cloud hydration unless cloud sync finished and project has zero logs
+      const hasCloudForProject = accessibleCloudLogs.some(
+        (l) => l.projectId === dashboardNavIntent.projectId
+      );
+      if (cloudSyncedReady && !hasCloudForProject) {
+        consumedDashboardNonceRef.current = dashboardNavIntent.nonce;
+        setActiveFileId(null);
+        setActiveView('overview');
+        setSelectedSheetIndices(new Set());
+        resetSheetFilters();
+        resetOverviewFilters();
+      }
+      return;
+    }
+
+    consumedDashboardNonceRef.current = dashboardNavIntent.nonce;
+    setSelectedProjectTab(targetEntry.projectId);
+    setActiveFileId(targetEntry.id);
+    setActiveFileByProject((prev) => ({ ...prev, [targetEntry.projectId]: targetEntry.id }));
+    setUploadError(null);
+    setInspectRow(null);
+
+    const sheets = targetEntry.workbook.sheets;
+    const visibleSheetIndices = sheets
+      .map((_, i) => i)
+      .filter((i) => !targetEntry.excludedSheetIndices.includes(i));
+
+    // 1. Direct sheet jump (e.g. from Bottlenecks Radar)
+    if (dashboardNavIntent.sheetName) {
+      const targetNameNorm = dashboardNavIntent.sheetName.trim().toLowerCase();
+      const matchedIdx = sheets.findIndex(
+        (s, idx) =>
+          !targetEntry.excludedSheetIndices.includes(idx) &&
+          s.name.trim().toLowerCase() === targetNameNorm
+      );
+      if (matchedIdx !== -1) {
+        setSelectedSheetIndices(new Set());
+        resetOverviewFilters();
+        openSheetTab(matchedIdx, {
+          status: dashboardNavIntent.statusFilter
+        });
+        return;
+      }
+    }
+
+    // 2. Category and/or active hierarchical item filter carry-over -> pre-filter sheets in Overview
+    const itemIdSet =
+      dashboardNavIntent.itemFilterIds && dashboardNavIntent.itemFilterIds.length > 0
+        ? new Set(dashboardNavIntent.itemFilterIds)
+        : null;
+    const categoryUpper = dashboardNavIntent.categoryCode?.trim().toUpperCase() || null;
+
+    const matchedSheetIndices = new Set<number>();
+    if (itemIdSet || categoryUpper) {
+      for (const idx of visibleSheetIndices) {
+        const sName = sheets[idx]?.name || '';
+        const matchesCat = categoryUpper
+          ? classifyLogSheetCategory(sName).code.toUpperCase() === categoryUpper
+          : true;
+        const matchesItem = itemIdSet
+          ? doesSheetMatchItemFilter(sName, itemIdSet)
+          : true;
+        if (matchesCat && matchesItem) {
+          matchedSheetIndices.add(idx);
+        }
+      }
+    }
+
+    resetSheetFilters();
+    resetOverviewFilters();
+    setSelectedSheetIndices(
+      matchedSheetIndices.size > 0 && matchedSheetIndices.size < visibleSheetIndices.length
+        ? matchedSheetIndices
+        : new Set()
+    );
+    if (dashboardNavIntent.statusFilter) {
+      setOverviewFilterStatus(dashboardNavIntent.statusFilter);
+    }
+    setActiveView(
+      matchedSheetIndices.size === 1 && !dashboardNavIntent.statusFilter
+        ? Array.from(matchedSheetIndices)[0]
+        : 'overview'
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dashboardNavIntent, uploadedFiles, accessibleCloudLogs, cloudSyncedReady]);
 
   // Deep-link from Header Global Search directly into a specific workbook, sheet tab, and filtered row code
   useEffect(() => {
@@ -1105,7 +1250,7 @@ export const AdminExcelLogsView: React.FC<Props> = ({
       (selectedProjectTab !== 'all'
         ? selectedProjectTab
         : sortedProjects[0]?.id || '');
-    if (!resolvedTarget || !canAccessProject(currentUser, resolvedTarget)) {
+    if (!resolvedTarget || !canAccessLogProject(resolvedTarget)) {
       setUploadError('ليس لديك صلاحية رفع شيتات على هذا المشروع.');
       return;
     }
@@ -1182,10 +1327,11 @@ export const AdminExcelLogsView: React.FC<Props> = ({
     return map;
   }, [siteDeliverables, reports, currentUser]);
 
-  // Uploaded files strictly restricted to projects the current user can access
+  // Uploaded files strictly restricted to projects the current user can access (including standalone logs when permitted)
   const accessibleUploadedFiles = useMemo(() => {
-    return uploadedFiles.filter((f) => canAccessProject(currentUser, f.projectId));
-  }, [uploadedFiles, currentUser]);
+    return uploadedFiles.filter((f) => canAccessLogProject(f.projectId));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uploadedFiles, currentUser, canViewStandaloneLogs]);
 
   const activeProject = useMemo(
     () =>
@@ -2451,7 +2597,11 @@ export const AdminExcelLogsView: React.FC<Props> = ({
         : activeSheetAnalytics.allRows;
     const pq = prepareSmartSearchQuery(tableSearch);
     return sourceRows.filter((row) => {
-      if (filterStatus !== 'all' && row.statusCode !== filterStatus) return false;
+      if (filterStatus === 'REJECTED') {
+        if (row.statusCode !== 'C' && row.statusCode !== 'D') return false;
+      } else if (filterStatus !== 'all' && row.statusCode !== filterStatus) {
+        return false;
+      }
       if (filterDiscipline !== 'all' && row.discipline !== filterDiscipline) return false;
       if (pq.norm) {
         const matched = matchesSmartSearch(pq, [
@@ -2676,7 +2826,11 @@ export const AdminExcelLogsView: React.FC<Props> = ({
         matchesSmartSearch(pq, [s.sheetName, s.lastCode, s.nextSuggestedCode]);
 
       const matched = s.latestRows.filter((row) => {
-        if (overviewFilterStatus !== 'all' && row.statusCode !== overviewFilterStatus) {
+        if (overviewFilterStatus === 'REJECTED') {
+          if (row.statusCode !== 'C' && row.statusCode !== 'D') {
+            return false;
+          }
+        } else if (overviewFilterStatus !== 'all' && row.statusCode !== overviewFilterStatus) {
           return false;
         }
         if (overviewFilterDiscipline !== 'all' && row.discipline !== overviewFilterDiscipline) {
@@ -2880,7 +3034,11 @@ export const AdminExcelLogsView: React.FC<Props> = ({
     const parts: string[] = [];
     parts.push(revisionViewMode === 'latest' ? 'أحدث مراجعة (REV) فقط' : 'كافة المراجعات (بما فيها السابقة)');
     if (dateFilterActive) parts.push(`الفترة: ${activeDateFilterLabel}`);
-    if (filterStatus !== 'all') parts.push(`الموقف: ${filterStatus}`);
+    if (filterStatus !== 'all') {
+      parts.push(
+        `الموقف: ${filterStatus === 'REJECTED' ? 'مرفوض / إعادة تقديم (C+D)' : filterStatus}`
+      );
+    }
     if (filterDiscipline !== 'all') parts.push(`التخصص: ${filterDiscipline}`);
     if (tableSearch.trim()) parts.push(`بحث: «${tableSearch.trim()}»`);
     return parts.join('  ·  ');
@@ -2990,6 +3148,48 @@ export const AdminExcelLogsView: React.FC<Props> = ({
         />
       )}
 
+      {/* Contextual Return Banner when navigated from "لوحة تحليل اللوجات" */}
+      {dashboardNavIntent && onOpenDashboard && (
+        <div className="bg-[#EFF6FF] dark:bg-[#131417] border border-[#BFDBFE] dark:border-[#3F434F] dark:border-r-4 dark:border-r-[#F5B301] rounded-xl px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 shadow-2xs dark:shadow-none">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={onOpenDashboard}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] dark:bg-[#F5B301] dark:hover:bg-[#FACC15] text-white dark:text-[#0B0D11] text-xs font-extrabold transition-colors cursor-pointer shrink-0 shadow-2xs"
+            >
+              <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+              <span>العودة إلى لوحة تحليل اللوجات</span>
+            </button>
+            {dashboardNavIntent.sourceLabel && (
+              <div className="flex items-center gap-1.5 text-xs text-[#1E3A8A] dark:text-[#D6D8DE] min-w-0">
+                <span className="font-semibold text-[#64748B] dark:text-[#9699A4] shrink-0">
+                  تم الفتح من:
+                </span>
+                <span className="font-bold truncate">{dashboardNavIntent.sourceLabel}</span>
+                {dashboardNavIntent.statusFilter && (
+                  <span className="px-2 py-0.5 rounded-md bg-white/80 dark:bg-[#1E2027] border border-[#BFDBFE] dark:border-[#34353D] text-[10.5px] font-mono font-bold text-[#1D4ED8] dark:text-[#F5B301] shrink-0">
+                    {dashboardNavIntent.statusFilter === 'REJECTED'
+                      ? 'فلتر: C / D'
+                      : `فلتر: ${dashboardNavIntent.statusFilter}`}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+          {onDismissDashboardContext && (
+            <button
+              type="button"
+              onClick={onDismissDashboardContext}
+              title="إغلاق شريط العودة"
+              aria-label="إغلاق شريط العودة"
+              className="p-1 rounded-lg text-[#64748B] dark:text-[#A3A6B0] hover:text-[#0F172A] dark:hover:text-[#F8F9FA] hover:bg-white/70 dark:hover:bg-[#222329] transition-colors cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Page Header */}
       <div className="bg-white dark:bg-[#131417] rounded-xl sm:rounded-2xl p-2.5 sm:p-5 border border-[#E2E8F0] dark:border-[#2F3037] dark:border-r-4 dark:border-r-[#4A4E5C] shadow-sm dark:shadow-none flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
@@ -3006,70 +3206,83 @@ export const AdminExcelLogsView: React.FC<Props> = ({
           </div>
         </div>
 
-        {canEdit && (
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto shrink-0">
-            {isAdmin && (uploadedFiles.length > 0 || accessibleCloudLogs.length > 0) && (
-              <button
-                type="button"
-                disabled={isClearingAllLogs || isParsing}
-                onClick={() => setConfirmClearAllLogs(true)}
-                className="flex-1 sm:flex-none min-h-[38px] sm:min-h-[44px] px-2.5 sm:px-3.5 py-1.5 sm:py-2 bg-[#FEF2F2] hover:bg-red-100 dark:bg-[#1E2027] dark:hover:bg-[#2C2F38] border border-[#FECACA] dark:border-[#3F434F] disabled:opacity-50 text-[#DC2626] dark:text-[#D6D8DE] rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation"
-              >
-                {isClearingAllLogs ? (
-                  <Loader2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin" />
-                ) : (
-                  <Trash2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                )}
-                <span>حذف كل شيتات اللوج</span>
-              </button>
-            )}
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto shrink-0">
+          {onOpenDashboard && (
+            <button
+              type="button"
+              onClick={onOpenDashboard}
+              className="flex-1 sm:flex-none min-h-[38px] sm:min-h-[44px] px-2.5 sm:px-3.5 py-1.5 sm:py-2 bg-[#EFF6FF] hover:bg-[#DBEAFE] dark:bg-[#1E2027] dark:hover:bg-[#2C2F38] border border-[#BFDBFE] dark:border-[#3F434F] text-[#1D4ED8] dark:text-[#F4F4F6] rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation"
+            >
+              <BarChart3 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#2563EB] dark:text-[#F5B301]" />
+              <span>لوحة تحليل اللوجات</span>
+            </button>
+          )}
 
-            {activeProject && (projectUploadedFiles.length > 0 || activeProjectCloudLogs.length > 0) ? (
-              <>
+          {canEdit && (
+            <>
+              {isAdmin && (uploadedFiles.length > 0 || accessibleCloudLogs.length > 0) && (
+                <button
+                  type="button"
+                  disabled={isClearingAllLogs || isParsing}
+                  onClick={() => setConfirmClearAllLogs(true)}
+                  className="flex-1 sm:flex-none min-h-[38px] sm:min-h-[44px] px-2.5 sm:px-3.5 py-1.5 sm:py-2 bg-[#FEF2F2] hover:bg-red-100 dark:bg-[#1E2027] dark:hover:bg-[#2C2F38] border border-[#FECACA] dark:border-[#3F434F] disabled:opacity-50 text-[#DC2626] dark:text-[#D6D8DE] rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation"
+                >
+                  {isClearingAllLogs ? (
+                    <Loader2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin" />
+                  ) : (
+                    <Trash2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                  )}
+                  <span>حذف كل شيتات اللوج</span>
+                </button>
+              )}
+
+              {activeProject && (projectUploadedFiles.length > 0 || activeProjectCloudLogs.length > 0) ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={isParsing || sortedProjects.length === 0}
+                    onClick={() => triggerReplaceUploadForProject(activeProject.id, activeEntry?.id)}
+                    className="flex-1 sm:flex-none min-h-[38px] sm:min-h-[44px] px-2.5 sm:px-4 py-1.5 sm:py-2 bg-[#2563EB] hover:bg-[#1D4ED8] active:bg-[#1E40AF] dark:bg-[#24262D] dark:border dark:border-[#3F434F] dark:hover:bg-[#2C2F38] dark:hover:border-[#555A69] dark:active:bg-[#333742] disabled:opacity-50 disabled:cursor-not-allowed text-white dark:text-[#F8F9FA] rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation shadow-sm dark:shadow-none"
+                  >
+                    {isParsing ? (
+                      <Loader2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin" />
+                    ) : (
+                      <RefreshCw className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                    )}
+                    <span>رفع نسخة محدّثة</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isParsing || sortedProjects.length === 0}
+                    onClick={() => triggerUploadForProject(activeProject.id, null)}
+                    className="flex-1 sm:flex-none min-h-[38px] sm:min-h-[44px] px-2.5 sm:px-3.5 py-1.5 sm:py-2 bg-[#F1F5F9] hover:bg-[#E2E8F0] dark:bg-[#1A1B1F] dark:hover:bg-[#2A2B30] border border-[#E2E8F0] dark:border-[#2A2B30] disabled:opacity-50 disabled:cursor-not-allowed text-[#475569] dark:text-[#F4F4F6] rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation"
+                  >
+                    <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                    <span>إضافة ملف آخر</span>
+                  </button>
+                </>
+              ) : (
                 <button
                   type="button"
                   disabled={isParsing || sortedProjects.length === 0}
-                  onClick={() => triggerReplaceUploadForProject(activeProject.id, activeEntry?.id)}
-                  className="flex-1 sm:flex-none min-h-[38px] sm:min-h-[44px] px-2.5 sm:px-4 py-1.5 sm:py-2 bg-[#2563EB] hover:bg-[#1D4ED8] active:bg-[#1E40AF] dark:bg-[#24262D] dark:border dark:border-[#3F434F] dark:hover:bg-[#2C2F38] dark:hover:border-[#555A69] dark:active:bg-[#333742] disabled:opacity-50 disabled:cursor-not-allowed text-white dark:text-[#F8F9FA] rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation shadow-sm dark:shadow-none"
+                  onClick={() => triggerUploadForProject(undefined, null)}
+                  className="flex-1 sm:flex-none min-h-[38px] sm:min-h-[44px] px-3 sm:px-4 py-1.5 sm:py-2 bg-[#2563EB] hover:bg-[#1D4ED8] active:bg-[#1E40AF] dark:bg-[#24262D] dark:border dark:border-[#3F434F] dark:hover:bg-[#2C2F38] dark:hover:border-[#555A69] dark:active:bg-[#333742] disabled:opacity-50 disabled:cursor-not-allowed text-white dark:text-[#F8F9FA] rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation shadow-sm dark:shadow-none"
                 >
                   {isParsing ? (
                     <Loader2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin" />
                   ) : (
-                    <RefreshCw className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                    <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                   )}
-                  <span>رفع نسخة محدّثة</span>
+                  <span>
+                    {activeProject
+                      ? `رفع Excel لـ «${activeProject.name.length > 22 ? activeProject.name.slice(0, 21) + '…' : activeProject.name}»`
+                      : 'رفع ملف Excel من الجهاز'}
+                  </span>
                 </button>
-                <button
-                  type="button"
-                  disabled={isParsing || sortedProjects.length === 0}
-                  onClick={() => triggerUploadForProject(activeProject.id, null)}
-                  className="flex-1 sm:flex-none min-h-[38px] sm:min-h-[44px] px-2.5 sm:px-3.5 py-1.5 sm:py-2 bg-[#F1F5F9] hover:bg-[#E2E8F0] dark:bg-[#1A1B1F] dark:hover:bg-[#2A2B30] border border-[#E2E8F0] dark:border-[#2A2B30] disabled:opacity-50 disabled:cursor-not-allowed text-[#475569] dark:text-[#F4F4F6] rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation"
-                >
-                  <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                  <span>إضافة ملف آخر</span>
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                disabled={isParsing || sortedProjects.length === 0}
-                onClick={() => triggerUploadForProject(undefined, null)}
-                className="flex-1 sm:flex-none min-h-[38px] sm:min-h-[44px] px-3 sm:px-4 py-1.5 sm:py-2 bg-[#2563EB] hover:bg-[#1D4ED8] active:bg-[#1E40AF] dark:bg-[#24262D] dark:border dark:border-[#3F434F] dark:hover:bg-[#2C2F38] dark:hover:border-[#555A69] dark:active:bg-[#333742] disabled:opacity-50 disabled:cursor-not-allowed text-white dark:text-[#F8F9FA] rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap touch-manipulation shadow-sm dark:shadow-none"
-              >
-                {isParsing ? (
-                  <Loader2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin" />
-                ) : (
-                  <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                )}
-                <span>
-                  {activeProject
-                    ? `رفع Excel لـ «${activeProject.name.length > 22 ? activeProject.name.slice(0, 21) + '…' : activeProject.name}»`
-                    : 'رفع ملف Excel من الجهاز'}
-                </span>
-              </button>
-            )}
-          </div>
-        )}
+              )}
+            </>
+          )}
+        </div>
       </div>
 
       {/* =====================================================================
@@ -3163,6 +3376,17 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                 }`}
               >
                 <span className="max-w-[200px] truncate">{project.name}</span>
+                {isStandaloneLogProjectId(project.id) && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold shrink-0 ${
+                      isSelected
+                        ? 'bg-white/20 text-white dark:bg-[#333742] dark:text-[#F5B301]'
+                        : 'bg-[#EFF6FF] dark:bg-[#24262D] text-[#1D4ED8] dark:text-[#D6D8DE]'
+                    }`}
+                  >
+                    مستقل
+                  </span>
+                )}
                 <span
                   className={`font-mono tabular-nums text-[11px] ${
                     isSelected
@@ -5775,6 +5999,9 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                       <option value="W">
                         W — تحت المراجعة ({workbookAnalysis.totals.statusCounts.W})
                       </option>
+                      <option value="REJECTED">
+                        C + D — مرفوض / إعادة تقديم ({workbookAnalysis.totals.rejectedCount})
+                      </option>
                       <option value="C">
                         C — يُعاد التقديم ({workbookAnalysis.totals.statusCounts.C})
                       </option>
@@ -6940,6 +7167,12 @@ export const AdminExcelLogsView: React.FC<Props> = ({
                     </option>
                     <option value="W">
                       W — تحت المراجعة ({activeSheetSerialSummary?.statusCounts.W ?? activeSheetAnalytics.statusCounts.W})
+                    </option>
+                    <option value="REJECTED">
+                      C + D — مرفوض / إعادة تقديم (
+                      {(activeSheetSerialSummary?.statusCounts.C ?? activeSheetAnalytics.statusCounts.C) +
+                        (activeSheetSerialSummary?.statusCounts.D ?? activeSheetAnalytics.statusCounts.D)}
+                      )
                     </option>
                     <option value="C">
                       C — يُعاد التقديم ({activeSheetSerialSummary?.statusCounts.C ?? activeSheetAnalytics.statusCounts.C})

@@ -447,6 +447,25 @@ export function buildStandaloneProjectsFromLogs(
     .sort((a, b) => a.name.localeCompare(b.name, 'ar'));
 }
 
+export interface ExcelLogNavigationIntent {
+  projectId: string;
+  projectName?: string;
+  isStandalone?: boolean;
+  standaloneProject?: Project;
+  /** Optional internal sheet name to open directly (e.g. from Bottlenecks Radar) */
+  sheetName?: string;
+  /** Optional row status filter ('REJECTED' covers both C and D) */
+  statusFilter?: 'A' | 'B' | 'W' | 'C' | 'D' | 'H' | 'REJECTED';
+  /** Optional hierarchical item filter child IDs carried over from Dashboard */
+  itemFilterIds?: string[];
+  /** Optional category code (e.g. 'IR', 'SD', 'MS', 'NCR') from Category cards */
+  categoryCode?: string;
+  /** Human-readable Arabic context label shown in the return banner */
+  sourceLabel?: string;
+  /** Monotonic tick so repeated navigations re-trigger cleanly */
+  nonce: number;
+}
+
 export interface ProjectLogAnalyticsRow {
   project: Project;
   isStandalone: boolean;

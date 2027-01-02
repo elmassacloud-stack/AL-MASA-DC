@@ -25,6 +25,7 @@ import {
   Mail,
   PackageCheck,
   RefreshCw,
+  Search,
   ShieldAlert,
   SlidersHorizontal,
   UploadCloud,
@@ -52,11 +53,13 @@ import {
   buildExcelLogsDashboardModel,
   buildStandaloneProjectsFromLogs,
   computeLogItemFilterCounts,
+  ExcelLogNavigationIntent,
   formatRelativeDaysAr,
   formatShortArabicDate,
   isStandaloneLogProjectId,
   LogItemFilterGroup
 } from '../../utils/excelLogAnalytics';
+import { matchesSmartSearch, prepareSmartSearchQuery } from '../../utils/smartSearch';
 import {
   generateTabularSectionPdfBlob,
   TabularPdfSection,
@@ -71,7 +74,7 @@ import {
 interface ExcelLogsDashboardViewProps {
   currentUser: UserProfile;
   projects: Project[];
-  onOpenProjectExcelLog?: (projectId: string) => void;
+  onOpenProjectExcelLog?: (intent: ExcelLogNavigationIntent) => void;
   onOpenUploadCenter?: () => void;
 }
 
@@ -157,6 +160,16 @@ function saveExcludedIds(userId: string, ids: Set<string>): void {
   }
 }
 
+interface SavedDashboardViewState {
+  sourceScope: ProjectSourceScope;
+  selectedItemIds: string[];
+  expandedCategoryCode: string | null;
+  categoryFilterMode: CategoryFilterMode;
+  bottleneckMode: BottleneckMode;
+}
+
+const DASHBOARD_VIEW_STATE_CACHE = new Map<string, SavedDashboardViewState>();
+
 function formatCardUpdatedAgoAr(iso?: string | null): string {
   if (!iso) return '—';
   const ts = new Date(iso).getTime();
@@ -212,8 +225,13 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
 
+  // Restore per-user dashboard filter state when returning from Excel Log screen
+  const savedViewState = DASHBOARD_VIEW_STATE_CACHE.get(currentUser.id);
+
   // Source scope filter (All vs App Projects vs Standalone Upload Center Projects)
-  const [sourceScope, setSourceScope] = useState<ProjectSourceScope>('all');
+  const [sourceScope, setSourceScope] = useState<ProjectSourceScope>(
+    () => savedViewState?.sourceScope ?? 'all'
+  );
 
   // Excluded projects filter (persisted per user)
   const [excludedIds, setExcludedIds] = useState<Set<string>>(() =>
@@ -222,8 +240,15 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
   const [isExcludeMenuOpen, setIsExcludeMenuOpen] = useState<boolean>(false);
   const excludeMenuRef = useRef<HTMLDivElement | null>(null);
 
+  // Quick Switcher ("فتح شيت لوج") popover state
+  const [isQuickSwitchOpen, setIsQuickSwitchOpen] = useState<boolean>(false);
+  const [quickSwitchSearch, setQuickSwitchSearch] = useState<string>('');
+  const quickSwitchRef = useRef<HTMLDivElement | null>(null);
+
   // Hierarchical item / discipline filter (AND-combined with project scope)
-  const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(() => new Set());
+  const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(
+    () => new Set(savedViewState?.selectedItemIds ?? [])
+  );
 
   // Stale threshold for freshness & coverage alerts
   const [staleDaysThreshold] = useState<number>(() => {
@@ -237,29 +262,71 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
   });
 
   // Interactive category drilldown, filter & bottleneck switch
-  const [expandedCategoryCode, setExpandedCategoryCode] = useState<string | null>(null);
-  const [categoryFilterMode, setCategoryFilterMode] = useState<CategoryFilterMode>('all');
-  const [bottleneckMode, setBottleneckMode] = useState<BottleneckMode>('rejected');
+  const [expandedCategoryCode, setExpandedCategoryCode] = useState<string | null>(
+    () => savedViewState?.expandedCategoryCode ?? null
+  );
+  const [categoryFilterMode, setCategoryFilterMode] = useState<CategoryFilterMode>(
+    () => savedViewState?.categoryFilterMode ?? 'all'
+  );
+  const [bottleneckMode, setBottleneckMode] = useState<BottleneckMode>(
+    () => savedViewState?.bottleneckMode ?? 'rejected'
+  );
+
+  // Persist current dashboard view state in memory per user so "Back to Dashboard" restores it seamlessly
+  useEffect(() => {
+    DASHBOARD_VIEW_STATE_CACHE.set(currentUser.id, {
+      sourceScope,
+      selectedItemIds: Array.from(selectedItemIds),
+      expandedCategoryCode,
+      categoryFilterMode,
+      bottleneckMode
+    });
+  }, [
+    currentUser.id,
+    sourceScope,
+    selectedItemIds,
+    expandedCategoryCode,
+    categoryFilterMode,
+    bottleneckMode
+  ]);
 
   // Re-load user-specific excluded IDs when user changes
   useEffect(() => {
     setExcludedIds(loadExcludedIds(currentUser.id));
   }, [currentUser.id]);
 
-  // Close exclusion popover on outside click
+  // Close popovers on outside click / Escape
   useEffect(() => {
-    if (!isExcludeMenuOpen) return;
+    if (!isExcludeMenuOpen && !isQuickSwitchOpen) return;
     const handleClickOutside = (event: MouseEvent) => {
       if (
+        isExcludeMenuOpen &&
         excludeMenuRef.current &&
         !excludeMenuRef.current.contains(event.target as Node)
       ) {
         setIsExcludeMenuOpen(false);
       }
+      if (
+        isQuickSwitchOpen &&
+        quickSwitchRef.current &&
+        !quickSwitchRef.current.contains(event.target as Node)
+      ) {
+        setIsQuickSwitchOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsExcludeMenuOpen(false);
+        setIsQuickSwitchOpen(false);
+      }
     };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [isExcludeMenuOpen]);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isExcludeMenuOpen, isQuickSwitchOpen]);
 
   // Keep synced with dataService updates
   useEffect(() => {
@@ -351,21 +418,72 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
     [dashboardProjects]
   );
 
+  const projectLookupMap = useMemo(() => {
+    const map = new Map<string, Project>();
+    for (const p of accessibleProjects) map.set(p.id, p);
+    for (const p of standaloneProjects) map.set(p.id, p);
+    return map;
+  }, [accessibleProjects, standaloneProjects]);
+
   const canOpenRowAction = useCallback(
-    (projectId: string) =>
-      isStandaloneLogProjectId(projectId) ? canOpenUploadCenter : canOpenProjectLog,
+    (projectId: string, options?: { preferUploadCenter?: boolean }) => {
+      if (options?.preferUploadCenter && isStandaloneLogProjectId(projectId)) {
+        return canOpenUploadCenter;
+      }
+      return canOpenProjectLog || (isStandaloneLogProjectId(projectId) && canOpenUploadCenter);
+    },
     [canOpenUploadCenter, canOpenProjectLog]
   );
 
   const handleOpenRowAction = useCallback(
-    (projectId: string) => {
-      if (isStandaloneLogProjectId(projectId)) {
-        onOpenUploadCenter?.();
-      } else {
-        onOpenProjectExcelLog?.(projectId);
+    (
+      projectId: string,
+      context?: {
+        sheetName?: string;
+        statusFilter?: ExcelLogNavigationIntent['statusFilter'];
+        categoryCode?: string;
+        carryActiveItems?: boolean;
+        sourceLabel?: string;
+        preferUploadCenter?: boolean;
       }
+    ) => {
+      const isStandalone = isStandaloneLogProjectId(projectId);
+      if (context?.preferUploadCenter && isStandalone) {
+        onOpenUploadCenter?.();
+        return;
+      }
+      if (!canOpenProjectLog) {
+        if (isStandalone && canOpenUploadCenter) {
+          onOpenUploadCenter?.();
+        }
+        return;
+      }
+      const proj = projectLookupMap.get(projectId);
+      const carryItems =
+        context?.carryActiveItems && selectedItemIds.size > 0
+          ? Array.from(selectedItemIds)
+          : undefined;
+      onOpenProjectExcelLog?.({
+        projectId,
+        projectName: proj?.name,
+        isStandalone,
+        standaloneProject: isStandalone ? proj : undefined,
+        sheetName: context?.sheetName,
+        statusFilter: context?.statusFilter,
+        categoryCode: context?.categoryCode,
+        itemFilterIds: carryItems,
+        sourceLabel: context?.sourceLabel,
+        nonce: Date.now()
+      });
     },
-    [onOpenUploadCenter, onOpenProjectExcelLog]
+    [
+      canOpenProjectLog,
+      canOpenUploadCenter,
+      onOpenProjectExcelLog,
+      onOpenUploadCenter,
+      projectLookupMap,
+      selectedItemIds
+    ]
   );
 
   const toggleItemChild = useCallback((childId: string) => {
@@ -431,6 +549,20 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
 
   const { kpis, includedProjectRows, allProjectRows, categories, topRejectedSheets, topPendingSheets, staleOrMissingProjects } =
     model;
+
+  // Quick Switcher filtered projects (sorted: projects with analyzed logs first)
+  const quickSwitchProjects = useMemo(() => {
+    const pq = prepareSmartSearchQuery(quickSwitchSearch);
+    const ordered = [...allProjectRows].sort((a, b) => {
+      if (a.hasLog !== b.hasLog) return a.hasLog ? -1 : 1;
+      if (a.isStandalone !== b.isStandalone) return a.isStandalone ? 1 : -1;
+      return a.project.name.localeCompare(b.project.name, 'ar');
+    });
+    if (!pq.norm) return ordered;
+    return ordered.filter((row) =>
+      matchesSmartSearch(pq, [row.project.name, row.project.code, row.latestLog?.fileName])
+    );
+  }, [allProjectRows, quickSwitchSearch]);
 
   // Per-project donut cards data for projects with analyzed logs
   const chartData = useMemo(
@@ -840,6 +972,105 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
               onClearAll={clearAllItems}
             />
 
+            {/* Quick Switcher: Open any project's Excel Log in 1 click */}
+            {canOpenProjectLog && allProjectRows.length > 0 && (
+              <div className="relative min-w-0" ref={quickSwitchRef}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsQuickSwitchOpen((prev) => !prev);
+                    setIsExcludeMenuOpen(false);
+                  }}
+                  className={`inline-flex items-center justify-center gap-1.5 h-8.5 sm:h-9 px-2.5 sm:px-3 rounded-lg border text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    isQuickSwitchOpen
+                      ? 'bg-[#EFF6FF] dark:bg-[#24262D] border-[#2563EB] dark:border-[#555A69] text-[#1D4ED8] dark:text-[#F8F9FA]'
+                      : 'bg-white dark:bg-[#1A1B1F] border-[#E2E8F0] dark:border-[#2A2B30] text-[#0F172A] dark:text-[#F4F4F6] hover:bg-[#EFF6FF] dark:hover:bg-[#222329] hover:border-[#BFDBFE] dark:hover:border-[#3F434F] hover:text-[#1D4ED8] dark:hover:text-[#F8F9FA]'
+                  }`}
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#F5B301] shrink-0" />
+                  <span>فتح شيت لوج</span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 transition-transform shrink-0 ${
+                      isQuickSwitchOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                {isQuickSwitchOpen && (
+                  <div className="fixed inset-x-3 top-20 sm:inset-auto sm:absolute sm:left-0 sm:top-full sm:mt-2 sm:w-80 z-40 bg-white dark:bg-[#131417] border border-[#E2E8F0] dark:border-[#2A2B30] rounded-xl shadow-xl dark:shadow-black/60 p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E2E8F0] dark:border-[#2A2B30]">
+                      <span className="text-xs font-extrabold text-[#0F172A] dark:text-[#F4F4F6] flex items-center gap-1.5">
+                        <FileSpreadsheet className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#F5B301]" />
+                        <span>انتقال سريع إلى شيت اللوج</span>
+                      </span>
+                      <span className="text-[10.5px] font-mono tabular-nums text-[#64748B] dark:text-[#A3A6B0]">
+                        {quickSwitchProjects.length} مشروع
+                      </span>
+                    </div>
+
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-[#94A3B8] dark:text-[#7A7D87] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={quickSwitchSearch}
+                        onChange={(e) => setQuickSwitchSearch(e.target.value)}
+                        placeholder="بحث باسم المشروع أو ملف اللوج..."
+                        autoFocus
+                        className="w-full h-8 pr-8 pl-2.5 rounded-lg bg-[#F8FAFC] dark:bg-[#1A1B1F] border border-[#E2E8F0] dark:border-[#2A2B30] text-xs text-[#0F172A] dark:text-[#F4F4F6] placeholder:text-[#94A3B8] dark:placeholder:text-[#7A7D87] outline-none focus:ring-2 focus:ring-[#2563EB]/30 dark:focus:ring-[#555A69]/40"
+                      />
+                    </div>
+
+                    <div className="max-h-64 overflow-y-auto space-y-1 pl-0.5">
+                      {quickSwitchProjects.length === 0 ? (
+                        <div className="py-5 text-center text-xs text-[#64748B] dark:text-[#A3A6B0]">
+                          لا توجد مشاريع مطابقة للبحث.
+                        </div>
+                      ) : (
+                        quickSwitchProjects.map((row) => (
+                          <button
+                            key={`qs-${row.project.id}`}
+                            type="button"
+                            onClick={() => {
+                              setIsQuickSwitchOpen(false);
+                              setQuickSwitchSearch('');
+                              handleOpenRowAction(row.project.id, {
+                                carryActiveItems: hasActiveItemFilter,
+                                sourceLabel: hasActiveItemFilter
+                                  ? 'الانتقال السريع (مع فلتر البنود النشط)'
+                                  : 'الانتقال السريع من لوحة تحليل اللوجات'
+                              });
+                            }}
+                            className="w-full text-right flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg hover:bg-[#EFF6FF] dark:hover:bg-[#1E2027] border border-transparent hover:border-[#BFDBFE] dark:hover:border-[#34353D] transition-colors cursor-pointer group"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="text-xs font-bold text-[#0F172A] dark:text-[#F4F4F6] group-hover:text-[#1D4ED8] dark:group-hover:text-[#F8F9FA] truncate">
+                                  {row.project.name}
+                                </span>
+                                {row.isStandalone && (
+                                  <span className="px-1.5 py-0.2 rounded bg-[#EFF6FF] dark:bg-[#24262D] text-[#1D4ED8] dark:text-[#D6D8DE] text-[9.5px] font-bold shrink-0">
+                                    مستقل
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[10.5px] text-[#64748B] dark:text-[#A3A6B0] truncate mt-0.5">
+                                {row.hasSummary
+                                  ? `${row.sheetsCount} شيت · ${row.totalRows.toLocaleString('en-US')} بند · اعتماد ${row.approvalRate}%`
+                                  : row.hasLog
+                                    ? row.latestLog?.fileName || 'ملف لوج مرفوع'
+                                    : 'لا يوجد شيت لوج مرفوع'}
+                              </div>
+                            </div>
+                            <ArrowUpLeft className="w-3.5 h-3.5 text-[#94A3B8] dark:text-[#7A7D87] group-hover:text-[#2563EB] dark:group-hover:text-[#F5B301] shrink-0 transition-colors" />
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             {canOpenUploadCenter && (
               <button
                 type="button"
@@ -1108,7 +1339,17 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                 return (
                   <article
                     key={`donut-card-${item.projectId}`}
-                    onClick={canOpen ? () => handleOpenRowAction(item.projectId) : undefined}
+                    onClick={
+                      canOpen
+                        ? () =>
+                            handleOpenRowAction(item.projectId, {
+                              carryActiveItems: hasActiveItemFilter,
+                              sourceLabel: hasActiveItemFilter
+                                ? `بطاقة المشروع · مع فلتر البنود النشط`
+                                : `بطاقة المشروع (${item.fullName})`
+                            })
+                        : undefined
+                    }
                     className={`bg-white dark:bg-[#131417] border border-[#E2E8F0] dark:border-[#2A2B30] shadow-xs dark:shadow-none rounded-2xl p-5 flex flex-col justify-between transition-all ${
                       canOpen
                         ? 'cursor-pointer hover:border-blue-300 dark:hover:border-[#3F434F] hover:shadow-sm dark:hover:shadow-none'
@@ -1543,14 +1784,16 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                                   {canOpenRowAction(contrib.projectId) && (
                                     <button
                                       type="button"
-                                      onClick={() => handleOpenRowAction(contrib.projectId)}
+                                      onClick={() =>
+                                        handleOpenRowAction(contrib.projectId, {
+                                          categoryCode: expandedCategory.code,
+                                          carryActiveItems: hasActiveItemFilter,
+                                          sourceLabel: `تصنيف ${expandedCategory.code} — ${expandedCategory.labelAr}`
+                                        })
+                                      }
                                       className="text-[#1D4ED8] dark:text-[#D6D8DE] hover:underline font-sans font-bold cursor-pointer inline-flex items-center gap-0.5"
                                     >
-                                      <span>
-                                        {isStandaloneLogProjectId(contrib.projectId)
-                                          ? 'مركز الرفع'
-                                          : 'فتح'}
-                                      </span>
+                                      <span>فتح اللوج</span>
                                       <ArrowUpLeft className="w-3 h-3" />
                                     </button>
                                   )}
@@ -1623,13 +1866,27 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                           ? Math.round((metricCount / item.totalRows) * 100)
                           : 0;
 
+                      const canOpenBottleneck = canOpenRowAction(item.projectId);
+                      const openBottleneckSheet = () =>
+                        handleOpenRowAction(item.projectId, {
+                          sheetName: item.sheetName,
+                          statusFilter: bottleneckMode === 'rejected' ? 'REJECTED' : 'W',
+                          sourceLabel:
+                            bottleneckMode === 'rejected'
+                              ? `رادار الاختناقات · الأعلى رفضاً (${item.sheetName})`
+                              : `رادار الاختناقات · الأعلى انتظاراً (${item.sheetName})`
+                        });
+
                       return (
                         <div
                           key={item.id}
-                          className="px-4 py-3 flex items-center justify-between gap-3 hover:bg-[#EFF6FF]/50 dark:hover:bg-[#1A1B1F] transition-colors"
+                          onClick={canOpenBottleneck ? openBottleneckSheet : undefined}
+                          className={`px-4 py-3 flex items-center justify-between gap-3 hover:bg-[#EFF6FF]/50 dark:hover:bg-[#1A1B1F] transition-colors ${
+                            canOpenBottleneck ? 'cursor-pointer group' : ''
+                          }`}
                         >
                           <div className="min-w-0">
-                            <div className="text-xs font-extrabold text-[#0F172A] dark:text-[#F4F4F6] truncate">
+                            <div className="text-xs font-extrabold text-[#0F172A] dark:text-[#F4F4F6] group-hover:text-[#1D4ED8] dark:group-hover:text-[#F8F9FA] truncate transition-colors">
                               {item.sheetName}
                             </div>
                             <div className="text-[11px] text-[#64748B] dark:text-[#A3A6B0] truncate mt-0.5">
@@ -1661,16 +1918,17 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                               </div>
                             </div>
 
-                            {canOpenRowAction(item.projectId) && (
+                            {canOpenBottleneck && (
                               <button
                                 type="button"
-                                onClick={() => handleOpenRowAction(item.projectId)}
-                                title={
-                                  isStandaloneLogProjectId(item.projectId)
-                                    ? `إدارة وتحديث لوج ${item.projectName} في مركز الرفع`
-                                    : `فتح شيت اللوج لمشروع ${item.projectName}`
-                                }
-                                className="w-7 h-7 rounded-lg border border-[#E2E8F0] dark:border-[#2A2B30] flex items-center justify-center text-[#64748B] dark:text-[#A3A6B0] hover:text-[#1D4ED8] dark:hover:text-[#F8F9FA] hover:border-[#BFDBFE] dark:hover:border-[#555A69] hover:bg-[#EFF6FF] dark:hover:bg-[#2C2F38] transition-colors cursor-pointer"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openBottleneckSheet();
+                                }}
+                                title={`فتح ورقة «${item.sheetName}» مفلترة على ${
+                                  bottleneckMode === 'rejected' ? 'المرفوض (C/D)' : 'قيد المراجعة (W)'
+                                }`}
+                                className="w-7 h-7 rounded-lg border border-[#E2E8F0] dark:border-[#2A2B30] flex items-center justify-center text-[#64748B] dark:text-[#A3A6B0] group-hover:text-[#1D4ED8] dark:group-hover:text-[#F8F9FA] group-hover:border-[#BFDBFE] dark:group-hover:border-[#555A69] group-hover:bg-[#EFF6FF] dark:group-hover:bg-[#2C2F38] transition-colors cursor-pointer"
                               >
                                 <ArrowUpLeft className="w-3.5 h-3.5" />
                               </button>
@@ -1742,17 +2000,24 @@ export const ExcelLogsDashboardView: React.FC<ExcelLogsDashboardViewProps> = ({
                           </div>
                         </div>
 
-                        {canOpenRowAction(row.project.id) && (
+                        {canOpenRowAction(row.project.id, {
+                          preferUploadCenter: row.isStandalone && !row.hasLog
+                        }) && (
                           <button
                             type="button"
-                            onClick={() => handleOpenRowAction(row.project.id)}
+                            onClick={() =>
+                              handleOpenRowAction(row.project.id, {
+                                preferUploadCenter: row.isStandalone && !row.hasLog,
+                                sourceLabel: `حداثة اللوجات والتنبيهات (${row.project.name})`
+                              })
+                            }
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#BFDBFE] dark:border-[#3F434F] bg-[#EFF6FF] dark:bg-[#1E2027] hover:bg-[#DBEAFE] dark:hover:bg-[#2C2F38] text-[11px] font-bold text-[#1D4ED8] dark:text-[#D6D8DE] dark:hover:text-[#F8F9FA] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
                           >
                             <span>
-                              {row.isStandalone
-                                ? 'تحديث الشيت'
-                                : row.hasLog
-                                  ? 'فتح اللوج'
+                              {row.hasLog
+                                ? 'فتح اللوج'
+                                : row.isStandalone
+                                  ? 'رفع الشيت'
                                   : 'رفع لوج'}
                             </span>
                             <ArrowUpLeft className="w-3 h-3" />

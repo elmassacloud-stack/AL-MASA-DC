@@ -29,6 +29,7 @@ import {
   prefetchTab,
   scheduleIdlePrefetch
 } from './utils/screenPrefetch';
+import { ExcelLogNavigationIntent } from './utils/excelLogAnalytics';
 
 // Lazy-loaded drawers & modals (loaded only when opened)
 const NotificationsDrawer = lazy(modalLoaders.notifications);
@@ -147,6 +148,8 @@ export default function App() {
     sheetName?: string;
     tick: number;
   } | null>(null);
+  const [dashboardExcelLogIntent, setDashboardExcelLogIntent] =
+    useState<ExcelLogNavigationIntent | null>(null);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem('dc_sidebar_collapsed') === '1';
@@ -623,6 +626,7 @@ export default function App() {
   const handleNavigateGlobalTab = useCallback(
     (tabId: string) => {
       if (currentUser && !canAccessTab(currentUser, tabId)) return;
+      setDashboardExcelLogIntent(null);
       setSelectedProjectId(null);
       setProjectSelectionTick((prev) => prev + 1);
       setActiveTab(tabId);
@@ -637,11 +641,29 @@ export default function App() {
         const targetProject = projects.find((p) => p.id === projectId) || null;
         if (!canAccessProjectArchive(currentUser, targetProject)) return;
       }
+      setDashboardExcelLogIntent(null);
       setSelectedProjectId(projectId);
       setProjectSelectionTick((prev) => prev + 1);
       setActiveTab(tabId);
     },
     [currentUser, projects]
+  );
+
+  const handleOpenExcelLogFromDashboard = useCallback(
+    (intent: ExcelLogNavigationIntent) => {
+      if (currentUser && !canAccessTab(currentUser, 'excel-logs')) return;
+      setPendingSearchTarget(null);
+      setDashboardExcelLogIntent(intent);
+      if (intent.isStandalone) {
+        setSelectedProjectId(null);
+      } else {
+        setSelectedProjectId(intent.projectId);
+      }
+      setProjectSelectionTick((prev) => prev + 1);
+      setActiveTab('excel-logs');
+      setIsMobileSidebarOpen(false);
+    },
+    [currentUser]
   );
 
   const handleCloseMobileSidebar = useCallback(() => {
@@ -650,6 +672,7 @@ export default function App() {
 
   const handleSelectGlobalSearchResult = (target: GlobalSearchResultTarget) => {
     if (!currentUser || !canAccessTab(currentUser, target.tabId)) return;
+    setDashboardExcelLogIntent(null);
 
     const tick = Date.now();
     if (target.projectId && isProjectScopedTab(target.tabId)) {
@@ -1172,6 +1195,13 @@ export default function App() {
                       ? pendingSearchTarget.tick
                       : undefined
                   }
+                  dashboardNavIntent={dashboardExcelLogIntent}
+                  onOpenDashboard={
+                    canAccessTab(currentUser, 'excel-logs-dashboard')
+                      ? () => handleNavigateGlobalTab('excel-logs-dashboard')
+                      : undefined
+                  }
+                  onDismissDashboardContext={() => setDashboardExcelLogIntent(null)}
                 />
               )}
 
@@ -1346,6 +1376,13 @@ export default function App() {
                       ? pendingSearchTarget.tick
                       : undefined
                   }
+                  dashboardNavIntent={dashboardExcelLogIntent}
+                  onOpenDashboard={
+                    canAccessTab(currentUser, 'excel-logs-dashboard')
+                      ? () => handleNavigateGlobalTab('excel-logs-dashboard')
+                      : undefined
+                  }
+                  onDismissDashboardContext={() => setDashboardExcelLogIntent(null)}
                 />
               )}
 
@@ -1440,9 +1477,7 @@ export default function App() {
               <ExcelLogsDashboardView
                 currentUser={currentUser}
                 projects={sidebarProjects}
-                onOpenProjectExcelLog={(projectId) =>
-                  handleSelectProjectTab(projectId, 'excel-logs')
-                }
+                onOpenProjectExcelLog={handleOpenExcelLogFromDashboard}
                 onOpenUploadCenter={() => handleNavigateGlobalTab('excel-logs-upload-center')}
               />
             )}
